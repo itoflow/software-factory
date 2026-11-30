@@ -1,0 +1,18 @@
+#!/bin/sh
+# Install: git config core.hooksPath hooks
+# 1. gitleaks on staged changes (secrets).
+# 2. factory leakcheck on staged files, when FACTORY_DENYLIST points at a private deny-list.
+set -e
+root=$(git rev-parse --show-toplevel)
+
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --staged --no-banner --redact "$root"
+else
+  echo "pre-commit: gitleaks not installed; secrets scan skipped (brew install gitleaks)" >&2
+fi
+
+if [ -n "$FACTORY_DENYLIST" ]; then
+  "$root/bin/factory" leakcheck --staged --repo "$root"
+else
+  echo "pre-commit: FACTORY_DENYLIST not set; deny-list check skipped" >&2
+fi

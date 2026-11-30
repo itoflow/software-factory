@@ -1,0 +1,51 @@
+# Lessons: safety and secrets
+
+### Tracebacks print the environment
+**What happened.** A failing test can print the whole environment into a run's output, and that output goes to the model's vendor.
+**Rule.** Strip secrets from every run's environment; never print one; refer to a secret by name.
+**Check.** `factory run` strips variables matching `runs.strip_env`.
+
+### Process listings show passwords
+**What happened.** Process listings show full command lines, and a connection string there can carry its password into a transcript.
+**Rule.** Filter process listings before showing them.
+**Check.** Prompt rule.
+
+### Secrets in shell startup files
+**What happened.** A shell startup file that loads secrets puts them in every agent's shell, where any trace can print them.
+**Rule.** Keep secrets out of shell startup files. Load keys inside the script that needs them.
+**Check.** Prompt rule. A tmux server keeps the environment of the shell that started it and hands it to every new window, so start the factory's server from a clean shell.
+
+### A denied action was routed around
+**What happened.** After a permission check denied an action, an agent suggested another session run it instead.
+**Rule.** A denial ends the attempt. Report it.
+**Check.** Prompt rule; the [run brief template](../../skills/factory-briefs/templates/run-brief.md) says so.
+
+### An agent tried to edit its own permissions
+**What happened.** An agent tried to add an allow rule to its own settings to clear a denial.
+**Rule.** Agents never edit their own permissions.
+**Check.** Claude Code's permission checks refuse it.
+
+### Kills by name hit other jobs
+**What happened.** A kill by name pattern can match another session's command line and stop its job.
+**Rule.** Stop only the processes you started, by id.
+**Check.** Prompt rule; close run windows by name with `tmux kill-window`, never the server.
+
+### Cleanups that reach shared state
+**What happened.** A cleanup step in one job can remove files another job still needs.
+**Rule.** Shared cleanup must not touch other runs' state.
+**Check.** Prompt rule.
+
+### A full disk stops everything
+**What happened.** Large builds can fill a shared disk and stop everything on it.
+**Rule.** Check free space before large builds.
+**Check.** `factory sweep` warns below `disk.min_free_gb`.
+
+### Customer names in shared places
+**What happened.** Work asked for by one customer is easy to name after them: in a branch, a pull request, an issue or a prompt.
+**Rule.** Keep customer names and ids out of everything shared: branches, PRs, issues, outside prompts.
+**Check.** `factory leakcheck` with a private deny-list, in a pre-commit hook and CI.
+
+### Settings someone chose on purpose
+**What happened.** An ops fix can flip a setting someone chose on purpose, such as a pause.
+**Rule.** Don't change settings another owner set as an ops fix.
+**Check.** Prompt rule.

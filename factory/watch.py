@@ -1,0 +1,228 @@
+"""The watcher: one cron job, every 2 minutes, no model tokens.
+
+Each pass:
+  1. Mail: a thread with unread bus mail older than nudge_after_s and an idle
+     pane gets one fixed line typed in, never the message itself. At most one
+     nudge per thread per nudge_cooldown_s. Mail stuck longer than
+     stuck_alert_s gets a bus alert to the Router.
+  2. Blocked panes: a pane on a permission menu or dialog for dialog_after_s
+     gets a tier-1 row on the owner's attention view (only the owner answers
+     permission prompts). A pane at a usage limit gets a row for the Router.
+     Rows close when the pane clears.
+  3. Runs: a run whose last.md has landed gets a due row for its owner. A run
+     whose window closed, or whose pane has not changed for run_idle_s, gets a
+     fallback last.md so nobody waits forever.
+
+  factory watch [--dry-run]
+
+Cron:  */2 * * * * FACTORY_HOME=... /path/to/factory watch >> <home>/watch.log 2>&1
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+from . import bus, panes, tracker
+from . import config as cfgmod
+from .threads import load_threads, windows
+from .timeutil import parse_ts
+
+WHO = "watch"
+
+
+def slug(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:40]
+
+
+def nudge_line(name: str) -> str:
+    q = shlex.quote(name)
+    return f"[factory bus, not the owner] You have unread messages: run FACTORY_WHO={q} factory bus inbox {q}"
+
+
+def notify(title: str, text: str) -> None:
+    if sys.platform == "darwin":
+        subprocess.run(["osascript", "-e", f"display notification {json.dumps(text)} with title {json.dumps(title)}"],
+                       capture_output=True, timeout=5)
+
+
+class Watcher:
+    def __init__(self, cfg, capture_fn=None, windows_fn=None, send_fn=None, notify_fn=None, clock=None, dry_run=False):
+        self.cfg = cfg
+        self.capture = capture_fn or (lambda target: panes.capture(target, ansi=True))
+        self.windows = windows_fn or (lambda: windows(cfg.session))
+        self.send = send_fn or panes.type_line
+        self.notify = notify_fn or (notify if cfg["watch"].get("notify", True) else (lambda *a: None))
+        self.clock = clock or time.time
+        self.dry = dry_run
+        self.state_path = cfg.path("watch_state.json")
+        try:
+            self.state = json.loads(self.state_path.read_text())
+        except (OSError, ValueError):
+            self.state = {}
+        self.log: list[str] = []
+        self._panes: dict[str, str | None] = {}
+
+    def pane(self, window: str) -> str | None:
+        if window not in self._panes:
+            self._panes[window] = self.capture(f"{self.cfg.session}:{window}")
+        return self._panes[window]
+
+    def say(self, line: str) -> None:
+        self.log.append(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock())) + " " + line)
+
+    # ---- 1. mail
+    def mail(self, threads, live) -> None:
+        b = self.cfg["bus"]
+        now = self.clock()
+        by_name = {t.name.lower(): t for t in threads}
+        for g in bus.unread_by_recipient(self.cfg.db):
+            name, age = g["recipient"], now - parse_ts(g["oldest_utc"]).timestamp()
+            if age < b["nudge_after_s"]:
+                continue
+            t = by_name.get(name)
+            reason = None
+            if t is None:
+                reason = "no thread of that name in threads.tsv"
+            elif live is None or t.window not in live:
+                reason = "its window is missing"
+            else:
+                st = panes.state(self.pane(t.window))
+                if st == "idle":
+                    if now - self.state.get(f"nudge:{name}", 0) >= b["nudge_cooldown_s"]:
+                        if not self.dry:
+                            self.send(f"{self.cfg.session}:{t.window}", nudge_line(name))
+                        self.state[f"nudge:{name}"] = now
+                        self.say(f"NUDGE {name} unread={g['unread']}")
+                    continue
+                reason = f"its pane is {st}"
+            if name == self.cfg["router"]["name"] or age < b["stuck_alert_s"]:
+                continue
+            if now - self.state.get(f"stuck:{name}", 0) < b["stuck_alert_cooldown_s"]:
+                continue
+            self.state[f"stuck:{name}"] = now
+            self.say(f"STUCK-MAIL {name}: {reason}")
+            if not self.dry:
+                bus.send(self.cfg.db, self.cfg["router"]["name"],
+                         f"Mail stuck: {name} has {g['unread']} unread for {int(age // 60)} min; {reason}. "
+                         "Look for a draft in its input box, a dialog, or a closed window.", sender=WHO)
+
+    # ---- 2. blocked panes
+    def blockers(self, con, threads, live) -> None:
+        now = self.clock()
+        after = self.cfg["watch"]["dialog_after_s"]
+        owner = self.cfg["owner"]["name"]
+        for t in threads:
+            if live is None or t.window not in live:
+                continue
+            st = panes.state(self.pane(t.window))
+            for kind in ("dialog", "limit"):
+                key, rid = f"{kind}:{t.name}", f"{kind}-{slug(t.name)}"
+                if st != kind:
+                    if key in self.state:
+                        del self.state[key]
+                        if not self.dry:
+                            tracker.ensure_closed(con, rid, WHO, f"{kind} cleared")
+                        self.say(f"CLEAR {rid}")
+                    continue
+                first = self.state.setdefault(key, now)
+                if now - first < after or self.state.get(key + ":raised"):
+                    continue
+                self.state[key + ":raised"] = True
+                self.say(f"RAISE {rid}")
+                if self.dry:
+                    continue
+                if kind == "dialog":
+                    ask = f"{t.name} has sat on a permission prompt or dialog in {self.cfg.session}:{t.window} since {fmt_s_ep(first)}. Only you can answer it, in its window."
+                    tracker.ensure_open(con, rid, WHO, f"{t.name} blocked on a dialog", tier=1, rank=0, kind="ask",
+                                        owner=owner, ask=ask, pick="Read it and answer in the window", next_check_utc="now")
+                    self.notify("Thread blocked", f"{t.name}: dialog in {t.window}")
+                else:
+                    tracker.ensure_open(con, rid, WHO, f"{t.name} hit a usage limit; move its work or wait for the reset",
+                                        kind="ask", owner=self.cfg["router"]["name"], next_check_utc="now")
+            for kind in ("dialog", "limit"):
+                if self.state.get(f"{kind}:{t.name}") is None:
+                    self.state.pop(f"{kind}:{t.name}:raised", None)
+
+    # ---- 3. runs
+    def runs(self, con, live) -> None:
+        root = self.cfg.path("runs")
+        if not root.exists():
+            return
+        now = self.clock()
+        for d in sorted(p for p in root.iterdir() if (p / "started").exists()):
+            name, last, win = d.name, d / "last.md", f"run-{d.name}"
+            if not last.exists() and live is not None:
+                tail = ""
+                if win not in live:
+                    reason = "The run's window closed before it wrote last.md."
+                else:
+                    cap = self.pane(win) or ""
+                    h = hashlib.md5(cap.encode()).hexdigest()
+                    seen = self.state.get(f"idle:{name}")
+                    if not seen or seen["h"] != h:
+                        self.state[f"idle:{name}"] = {"h": h, "t": now}
+                        continue
+                    if now - seen["t"] < self.cfg["watch"]["run_idle_s"]:
+                        continue
+                    reason = f"The run's window has not changed for {int((now - seen['t']) // 60)} min and it has not written last.md."
+                    tail = cap[-3000:]
+                self.state.pop(f"idle:{name}", None)
+                if not self.dry:
+                    last.write_text(f"# NO REPORT: fallback written by the watcher\n\n{reason} Read the window if it is still open, "
+                                    f"and look in {d} for files.\n\n" + (f"~~~\n{tail}\n~~~\n" if tail else ""))
+                    (d / "fallback").write_text(fmt_s_ep(now))
+                self.say(f"NO-REPORT {name}")
+            if last.exists() and (d / "fallback").exists() and not last.read_text().startswith("# NO REPORT"):
+                for m in ("reported", "fallback"):
+                    (d / m).unlink(missing_ok=True)
+            if last.exists() and not (d / "reported").exists():
+                try:
+                    owner = (d / "owner").read_text().strip() or self.cfg["router"]["name"]
+                except OSError:
+                    owner = self.cfg["router"]["name"]
+                self.say(f"RUN-DONE {name} -> {owner}")
+                if self.dry:
+                    continue
+                tracker.ensure_open(con, f"run-done-{slug(name)}", WHO, f"Run {name} finished: read {last}, act, close its window",
+                                    kind="run", owner=owner, waits_on=f"{owner}: read last.md", next_check_utc="now")
+                (d / "reported").write_text(fmt_s_ep(now))
+                self.notify("Run finished", f"{name} -> {owner}")
+
+    def run(self) -> list[str]:
+        threads = load_threads(self.cfg.threads_file)
+        live = self.windows()
+        live = set(live) if live is not None else None
+        con = tracker.connect(self.cfg.db)
+        con.executescript(bus.SCHEMA)
+        with con:
+            self.blockers(con, threads, live)
+            self.runs(con, live)
+        con.close()
+        self.mail(threads, live)
+        if not self.dry:
+            tmp = self.state_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.state, sort_keys=True))
+            tmp.replace(self.state_path)
+            self.cfg.path("watch.heartbeat").write_text(fmt_s_ep(self.clock()) + "\n")
+        return self.log
+
+
+def fmt_s_ep(epoch: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
+
+
+def main(argv=None, cfg=None) -> int:
+    cfg = cfg or cfgmod.load()
+    p = argparse.ArgumentParser(prog="factory watch", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--dry-run", action="store_true")
+    a = p.parse_args(argv)
+    cfg.home.mkdir(parents=True, exist_ok=True)
+    for line in Watcher(cfg, dry_run=a.dry_run).run():
+        print(line, flush=True)
+    return 0

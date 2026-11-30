@@ -1,0 +1,58 @@
+---
+name: factory-runs
+description: Start a one-shot job on another vendor's coding model (for example Codex) in its own visible tmux window, with secrets stripped from its environment, done when it writes last.md. Use for builds, test loops, code surveys, second-model reviews and leak checks that should not run inside a long-lived thread.
+---
+
+# Runs
+
+A run is a fresh agent with one brief and one result file. Long-lived threads
+get expensive as their context grows; a run starts clean, does the whole loop
+(build, test, fix), writes `last.md` and stops.
+
+```sh
+factory run codex review-login ~/code/app-review ~/.factory/briefs/review-login.md --effort high
+```
+
+- Opens window `run-review-login` in the factory session, in the given folder.
+- Writes `~/.factory/runs/review-login/` with `prompt.md`, `started`, `owner`.
+  The prompt gets one line added: write your final report to `last.md` there.
+- Removes every environment variable whose name looks like a secret
+  (`KEY|TOKEN|SECRET|PASSWORD|...`, set in the config) before the agent starts,
+  from both your shell and the tmux server's global environment. A test
+  traceback inside the run can't print what isn't there. The filter goes by
+  name, so a secret under an innocent name gets through.
+- The brief reaches the agent as a command-line argument, which other
+  processes of your user can see. Keep secrets out of briefs.
+- Refuses an effort outside the configured list. The cap lives in config, not
+  in anyone's memory.
+
+## When it ends
+
+The watcher sees `last.md` and opens a due row `run-done-<name>` for the run's
+owner (the thread that started it). Read `last.md` once, act, then close the
+window: `tmux kill-window -t factory:run-<name>`. Never kill the tmux server.
+
+If the window closes, or its screen doesn't change for 20 minutes, with no
+`last.md`, the watcher writes a fallback `last.md` starting `# NO REPORT` with
+the screen's tail, so nobody waits forever. If the agent later writes a real
+one, the watcher reports it again.
+
+## Rules
+
+- Don't poll a run. Read `last.md` once when the row comes due.
+- Follow-up rounds on the same work go to the same session (resume it), so the
+  agent keeps its reasons. An independent review gets a fresh run, so it isn't
+  anchored on the builder.
+- The reviewer comes from a different model family than the builder.
+- Give a review the whole why: the owner's words, the history, the spec and the
+  bar to judge by. A narrow brief gets a narrow review.
+- A permission check that denied you an action is not a reason to hand that
+  action to a run. Report the denial and stop.
+- Briefs for runs carry goal, scope, proof and the secret rules. Keep customer
+  names and internal ids out of them.
+
+Template for a run brief: [factory-briefs](../factory-briefs/SKILL.md).
+
+## Lessons
+
+[docs/lessons/runs.md](../../docs/lessons/runs.md)

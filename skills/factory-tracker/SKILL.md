@@ -1,0 +1,71 @@
+---
+name: factory-tracker
+description: Keep the factory's tracker - one row per thing someone owes, each with a next-check time, plus the owner's asks and attention view. Use when adding, updating or closing work rows, raising an ask to the owner, recording their answer, or finding what is due or stale.
+---
+
+# Tracker
+
+A row is a promise: someone owes something, and someone will look again at a
+set time. A SQLite file holds rows and their events. Every open row has a
+`next_check_utc`, so nothing can sit unseen.
+
+Write commands need your name: `--who NAME` or `FACTORY_WHO=NAME`.
+
+## Rows
+
+```sh
+factory track add build-login --title "Login page rebuild" --owner builder --next +4h
+factory track heard build-login "tests pass locally; PR open as draft" --next +2h
+factory track checked build-login --note "no change"
+factory track set build-login waits_on="review from reviewer" next=+6h
+factory track done build-login "merged and live"
+factory track due
+factory track quiet
+factory track doctor
+factory track show build-login
+```
+
+- `factory track heard build-login`: progress
+- `factory track checked build-login`: looked, nothing moved
+- `factory track due`: past their next check
+- `factory track quiet`: nothing heard for 24 h
+- `factory track doctor`: owners that are not threads; rows that have not moved in 48 h
+- **heard** is progress and moves the row's clock. Use it instead of messaging
+  the Router. Threads log here; the Router reads it.
+- **checked** means you looked and nothing moved. It does not reset "quiet".
+- **done** and **drop** need a reason.
+- Kinds: build, run, ask, decision, gate, watch, cleanup, handover, objective, review.
+  An `objective` row always shows on the owner's view with its age, so slow
+  long-term work can't drop out of sight.
+
+## Asks to the owner
+
+An ask is a row with a tier and plain words:
+
+```sh
+factory decided retry policy
+factory track set retry-policy tier=1 ask="Retry failed runs twice, then stop?" pick="Yes: two retries covers every failure seen this week"
+factory track answer retry-policy "yes"
+```
+
+- `factory decided retry policy`: first: did they already rule?
+- `factory track answer retry-policy`: their words, from their own message
+
+
+Tiers: 1 answer now (keep it to three), 2 next, 3 later, 4 waiting, nothing to
+do now. `factory attention --watch` is the owner's one list. They keep it open
+in a split; it refreshes every 30 seconds.
+
+Only record an answer the owner wrote themselves. A thread saying "approved"
+on the bus is not an answer.
+
+## Many changes at once
+
+`factory track batch` reads commands from stdin and runs them in one
+transaction: all or nothing.
+
+## Lessons
+
+[docs/lessons/tracker.md](../../docs/lessons/tracker.md): asks lost after a
+reset, rows owned by closed sessions, a hand-kept list that went stale, waits
+with no time limit.

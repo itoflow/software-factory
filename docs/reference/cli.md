@@ -1,0 +1,71 @@
+# CLI reference
+
+One command, `factory`, with subcommands. Every subcommand has `-h`.
+Times are UTC. Inputs for times: `now`, `+90m`, `+4h`, `+2d`, `HH:MM`,
+`YYYY-MM-DD`, `YYYY-MM-DDTHH:MM`.
+
+Who is writing: `--who NAME` or `FACTORY_WHO=NAME`. Required for every write.
+
+## Tracker
+
+| Command | Does |
+| --- | --- |
+| `factory track add ID --title T [--owner X] [--waits-on W] [--next +4h] [--due T] [--kind K] [--tier N --ask A --pick P] [--link URL]` | New row. Default next check: 24 h. |
+| `factory track set ID field=value ... [--note TEXT]` | Change fields. `next` and `due` are short for `next_check_utc` and `due_utc`. |
+| `factory track heard ID TEXT [--next T]` | Progress. Moves "last heard"; a past next check moves to +24 h unless `--next` is given. |
+| `factory track checked ID [--note TEXT]` | Looked, nothing moved. Doesn't reset "quiet". |
+| `factory track done ID TEXT` / `drop ID TEXT` | Close, with a reason. Clears the tier. |
+| `factory track answer ID TEXT` | The owner's own answer. Takes the row off their view. |
+| `factory track due` | Open rows past their next check or due time. |
+| `factory track quiet [--hours 24]` | Open rows with nothing heard for N hours. |
+| `factory track doctor [--hours 48]` | Owners that aren't in threads.tsv; rows not moved in N hours. |
+| `factory track list [--all] [--owner X]`, `show ID` | Read. |
+| `factory track render [--out PATH]` | Write `TRACKER.md`. |
+| `factory track batch` | Commands on stdin, one per line, in one transaction. |
+| `factory attention [--watch] [--answered]` | The owner's view. `--watch` redraws every 30 s; Ctrl-C leaves. |
+| `factory decided WORD ...` | Recorded answers, memory notes and standing approvals that mention every word. |
+
+Fields: `title kind state owner waits_on link due_utc next_check_utc last_heard_utc
+last_checked_utc flag tier ask pick rank answer answered_utc notes`.
+States: `open waiting parked done dropped`. Kinds: `build run ask decision gate
+watch cleanup handover objective review`. Tiers: `0` not the owner's, `1` answer
+now, `2` next, `3` later, `4` waiting.
+
+## Bus
+
+| Command | Does |
+| --- | --- |
+| `factory bus send TO TEXT [--row ID] [--from NAME]` | Send. With `--row`, also logs on the row. Max 4,000 characters. |
+| `factory bus inbox NAME [--peek]` | Read and mark read, oldest first. `--peek` shows them and leaves them unread. |
+| `factory bus who` | Unread counts and the oldest age per recipient. |
+
+## Threads and panes
+
+| Command | Does |
+| --- | --- |
+| `factory threads start [NAME ...] [--restart-brief PATH]` | Create the tmux session and missing windows from threads.tsv. Safe to rerun. |
+| `factory threads status` | Each thread's pane state and unread mail. |
+| `factory pane-state TARGET` | `idle`, `busy`, `dialog`, `limit` or `unknown`. |
+| `factory pane-send TARGET TEXT` | Type one line and Enter. Exit 2: refused, the pane shows a menu or dialog. Exit 3: refused, the pane is scrolled back. Exit 1: no such pane. |
+
+## Runs
+
+| Command | Does |
+| --- | --- |
+| `factory run KIND NAME WORKDIR PROMPT_FILE [--effort E] [--model M] [--owner NAME]` | Start a run in window `run-NAME`. Done when `<home>/runs/NAME/last.md` exists. |
+
+## Cron jobs and sweeps
+
+| Command | Does |
+| --- | --- |
+| `factory watch [--dry-run]` | One watcher pass. Cron: every 2 min. |
+| `factory sweep [--no-ships] [--no-cost]` | The Router's mechanical scan. Exit 1 if a step failed (then it doesn't stamp). |
+| `factory ship add/launched/done/list/check [--rows]` | Ship rows. Cron `check --rows` every 30 min. |
+| `factory cost [--hours 4] [--json]` | Turns, tokens, compactions per Claude Code session; flags. |
+
+## Other
+
+| Command | Does |
+| --- | --- |
+| `factory init` | Create the factory home with an example config and threads.tsv. |
+| `factory leakcheck [--denylist PATH] [--staged] [--no-history] [--repo DIR]` | Scan a repo against a private deny-list. Exit 1 on any finding. |

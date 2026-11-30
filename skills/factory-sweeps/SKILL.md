@@ -1,0 +1,62 @@
+---
+name: factory-sweeps
+description: Set up and read the factory's no-token checks - the 2-minute watcher (bus nudges, blocked panes, finished runs), the Router's sweep, and the cost sweep - and decide what belongs in cron instead of a prompt. Use when installing the factory's cron jobs or when a lapse keeps recurring.
+---
+
+# Sweeps and watchers
+
+Anything that needs no judgment runs as a plain cron job with no model
+behind it. It costs nothing, it doesn't forget, and it survives a thread
+being closed. Judgment stays with the Router.
+
+## Install
+
+Run `crontab -e` and add these two lines. The first runs the watcher every
+2 minutes; the second checks ships owed every 30 minutes.
+
+```text
+# every 2 minutes: nudges, blocked panes, finished runs
+*/2 * * * * FACTORY_HOME=$HOME/.factory $HOME/.local/bin/factory watch >> $HOME/.factory/watch.log 2>&1
+# every 30 minutes: ships owed (opens Router rows)
+*/30 * * * * FACTORY_HOME=$HOME/.factory $HOME/.local/bin/factory ship check --rows >> $HOME/.factory/ships.log 2>&1
+```
+
+Cron runs with a bare PATH. Give the full path to `factory`, and make sure
+`python3` in that PATH is 3.11+ (or set `FACTORY_PYTHON` in the cron line). Read
+the log after the first run: a cron line that never ran looks the same as one
+that found nothing.
+
+## The watcher (`factory watch`)
+
+| Sees | Does |
+| --- | --- |
+| Unread mail older than 2 min, pane idle | Types one fixed notice line, at most once per 10 min per thread |
+| Unread mail stuck for an hour | Bus alert to the Router |
+| Pane on a permission menu or dialog for 3 min | Tier-1 row on the owner's view; closes when the pane clears |
+| Pane at a usage limit | Row for the Router: move the work or wait |
+| A run's `last.md` | Due row for the run's owner |
+| A run window gone, or frozen 20 min, with no `last.md` | Fallback `last.md` and the same row |
+
+It writes `~/.factory/watch.heartbeat` each pass. If that file is old, the
+watcher isn't running.
+
+## The Router's sweep (`factory sweep`)
+
+The mechanical half of the hourly scan, in one command: disk, due rows, quiet
+rows, open asks, thread states, unread mail, finished runs, ships owed, cost.
+It stamps `~/.factory/.last_full_scan` only when every step ran; the owner's
+view marks itself stale after two hours. See [factory-router](../factory-router/SKILL.md).
+
+## The cost sweep (`factory cost`)
+
+Reads Claude Code's local transcripts and prints, per session: turns, tokens,
+compactions, models. Flags: a turn storm (a loop or polling inside a thread),
+compaction churn (the job is too big for one context; hand it to a fresh run),
+and expensive wakes (an idle thread woken to re-read its whole context). Money
+figures appear only if you put prices in the config.
+
+## When a lapse repeats
+
+If you write the same reminder twice, write a check instead: a cron line, a
+refusal in a script, a hook, a CI rule. Every row in the watcher table exists
+because a prompt rule failed at least once. See [docs/lessons/sweeps.md](../../docs/lessons/sweeps.md).

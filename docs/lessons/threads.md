@@ -1,0 +1,51 @@
+# Lessons: threads, tmux and panes
+
+### Typed keys can approve a permission menu
+**What happened.** Text typed into another agent's pane can land on an open permission menu, where a digit picks an option and Enter confirms it. That approves a command nobody read.
+**Rule.** Type into another pane only through the guarded sender. If it refuses, send nothing; the menu is the owner's to answer.
+**Check.** `factory pane-send` refuses on a menu or dialog (exit 2) and in scroll-back (exit 3).
+
+### A thread sat on a question in its own window
+**What happened.** A thread asked the owner a question as a dialog in its own window and waited. Its queued mail waited too. The hourly scan would have found it up to an hour late; the owner found it first.
+**Rule.** Questions for the owner go to the Router as messages, never as dialogs. Any pane stuck on a dialog reaches the owner within minutes.
+**Check.** `factory watch` turns a dialog shown for three minutes into a tier-1 row and closes it when the pane clears.
+
+### A reboot lost every thread
+**What happened.** After a restart, agent sessions were gone and their in-session timers with them. Session ids had to be dug out of transcript files.
+**Rule.** Every thread's session id is written down as soon as it starts. After a reboot, threads resume by id with a restart brief that says what was lost, and each re-arms its own timers.
+**Check.** `threads.tsv` holds session ids; `factory threads start --restart-brief` resumes them.
+
+### The registry said one model, the pane ran another
+**What happened.** A thread's model was changed in the registry, but the live session kept the old one until someone noticed.
+**Rule.** Change the live session in the same step as the registry.
+**Check.** Prompt rule. The Router compares the two in its scan.
+
+### The Router started building
+**What happened.** The Router spawned helpers for chores and read-only digging, which filled its context and made it the builder.
+**Rule.** The Router routes, decides and verifies. Work goes to the owning thread or to a fresh run with a brief.
+**Check.** Prompt rule in the Router skill.
+
+### The expensive design thread became a status channel
+**What happened.** The design thread got release timing, counts and ops questions, and filled the owner's view with them.
+**Rule.** The design thread gets only questions that change a design. Status, counts and ops go to the Router.
+**Check.** Prompt rule in each brief.
+
+### Two agents in one worktree
+**What happened.** Two agents writing in one checkout step on each other's edits, and one's commit can pick up the other's half-done work.
+**Rule.** One worktree per builder. If two must share, commit after both stop.
+**Check.** Prompt rule; `threads.tsv` gives each thread its own folder.
+
+### Background waits that never ended
+**What happened.** Shell waiters ran for many hours. Some busy-looped; some matched their own command line and could never exit.
+**Rule.** Every wait has a deadline and a sleep, and waits on a process id or a file, never on a name pattern.
+**Check.** Prompt rule.
+
+### Facts read from a stale checkout
+**What happened.** A file fact came from a shared local checkout weeks behind the remote.
+**Rule.** Fetch, then read facts from the remote branch. Never pull or reset a checkout other sessions share.
+**Check.** Prompt rule.
+
+### The launch prompt was swallowed
+**What happened.** A thread started with its prompt after a directory flag read the prompt as a second directory and sat idle.
+**Rule.** Put the prompt before such flags or after `--`, and look at the pane right after launch.
+**Check.** `factory threads start` passes the prompt from a file in a fixed position.

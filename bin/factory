@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run the factory CLI from a checkout, without installing it. Works through a symlink.
+real=$("${FACTORY_PYTHON:-python3}" -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$0")
+here=$(cd "$(dirname "$real")/.." && pwd)
+PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" exec "${FACTORY_PYTHON:-python3}" -m factory "$@"

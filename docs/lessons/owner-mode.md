@@ -1,0 +1,56 @@
+# Lessons: the owner
+
+### The owner was asked what they had already answered
+**What happened.** Agents guessed the owner's answers or asked again, relying on the owner's memory.
+**Rule.** Before any ask, check whether it was already answered.
+**Check.** `factory decided <words>`; the owner-mode skill is read before any ask.
+
+### Operational calls waited on the owner
+**What happened.** Branch targets, reruns and sequencing waited hours for the owner across time zones.
+**Rule.** Decide operational calls, log them, and report. Ask only what can't be undone or is the owner's by rule.
+**Check.** The owner-mode skill lists what is theirs.
+
+### An overloaded decision briefing
+**What happened.** The owner got a long list of dense items mixing today's merges with old questions.
+**Rule.** One decision at a time, most urgent first, in plain words, each with a pick.
+**Check.** `factory sweep` warns when more than three rows sit at tier 1.
+
+### A blocker held for the end-of-day summary
+**What happened.** A quick step only the owner could do was held for the end-of-day summary.
+**Rule.** Blockers only the owner can clear go to them at once.
+**Check.** Prompt rule; tier 1 exists for this.
+
+### Standing yeses asked again
+**What happened.** The owner gave standing approvals for recurring steps, but threads kept asking per case, or read them wider than given.
+**Rule.** Write each standing approval with its exact scope, date and words.
+**Check.** `standing-approvals.md` in the owner-mode skill; `factory decided` searches it.
+
+### An agent's rule presented as the owner's
+**What happened.** A ban an agent invented was presented as the owner's rule.
+**Rule.** Quote the owner before calling a rule theirs.
+**Check.** Prompt rule.
+
+### A teammate's work raised to the owner
+**What happened.** Decisions inside a teammate's work were relayed to the owner, and holds were proposed on a teammate's changes.
+**Rule.** A teammate's work is the teammate's to decide.
+**Check.** Prompt rule.
+
+### A loss offered before the cause was known
+**What happened.** The owner was asked to accept lost output, or pause failing work, before anyone looked for the cause.
+**Rule.** Find the cause before offering a loss or a pause.
+**Check.** Prompt rule.
+
+### Questions about one item
+**What happened.** The owner was asked whether to pause one run that kept failing.
+**Rule.** Turn a question about one item into a general fix; don't ask the owner to rule on single items.
+**Check.** Prompt rule.
+
+### Objection read as "drop it"
+**What happened.** The owner objected to the shape of one fix; the agent reverted the work and churned.
+**Rule.** Ask what is objected to before reversing work.
+**Check.** Prompt rule.
+
+### Manual approval for every step
+**What happened.** A multi-day job needed a human yes for each step, and agents proposed grinding through it.
+**Rule.** A job that needs a yes per step is a design problem. Flag it; don't polish the workaround.
+**Check.** Prompt rule.

@@ -1,0 +1,5 @@
+# name	window	agent	model	effort	cwd	session_id	brief
+# One line per thread, tab-separated. Empty session_id = start fresh; filled = resume.
+router	router	claude	opus	high	~/code/toy		~/.factory/briefs/router.md
+builder	builder	claude	sonnet	high	~/code/toy		~/.factory/briefs/builder.md
+reviewer	reviewer	codex		high	~/code/toy		~/.factory/briefs/reviewer.md

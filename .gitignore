@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+.venv/
+# private factory data never lives in this repo
+*.sqlite
+*.sqlite-*
+denylist*.txt

@@ -1,0 +1,72 @@
+# Config and files
+
+## Where things live
+
+Everything private lives in the **factory home**: `$FACTORY_HOME`, default
+`~/.factory`. Nothing private lives in this repo.
+
+| Path | What |
+| --- | --- |
+| `factory.toml` | Config. All keys optional. Example: [examples/factory.example.toml](../../examples/factory.example.toml) |
+| `threads.tsv` | One line per thread. Example: [examples/threads.example.tsv](../../examples/threads.example.tsv) |
+| `tracker.sqlite` | Rows, events, bus messages, ships. SQLite in WAL mode. |
+| `TRACKER.md` | Rendered by `track render` and `sweep`. Don't edit. |
+| `briefs/` | Your briefs. `briefs/restart.md` is used by `threads start` for resumed threads. |
+| `threads/<name>/prompt.md` | The header plus brief each thread was started with. |
+| `runs/<name>/` | One folder per run: `prompt.md`, `started`, `owner`, `kind`, `last.md`, and the watcher's marks `reported`, `fallback`. |
+| `watch_state.json`, `watch.heartbeat` | The watcher's memory and its last pass time. |
+| `.last_full_scan` | When the last full sweep finished. The attention view reads it. |
+
+## Environment
+
+| Variable | Does |
+| --- | --- |
+| `FACTORY_HOME` | The factory home. |
+| `FACTORY_CONFIG` | A config file elsewhere. |
+| `FACTORY_DB` | A tracker database elsewhere. |
+| `FACTORY_SESSION` | The tmux session name; overrides `[tmux] session`. |
+| `FACTORY_WHO` | Who is writing. Set per thread window by `threads start`. |
+| `FACTORY_PYTHON` | The Python the `bin/factory` shim runs (default `python3`). |
+| `FACTORY_DENYLIST` | The deny-list for `leakcheck`. |
+
+## factory.toml
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `home` | `~/.factory` | The factory home. |
+| `owner.name` | `owner` | How views and messages name the human. |
+| `owner.utc_offset_minutes` | `0` | Adds a local clock to the attention view. |
+| `tmux.session` | `factory` | The tmux session for threads and runs. |
+| `router.name` | `router` | The Router's bus name. |
+| `router.scan_stale_hours` | `2` | The attention view turns yellow after this. |
+| `router.keep_informed` | `{}` | Thread name to hours. The sweep warns when the Router has sent that thread nothing for longer. |
+| `tracker.quiet_hours`, `tracker.stall_hours` | `24`, `48` | For `quiet`, `doctor` and objective rows. |
+| `bus.max_chars` | `4000` | Longer messages are refused: send a file path. |
+| `bus.nudge_after_s`, `bus.nudge_cooldown_s` | `120`, `600` | When and how often the watcher nudges. |
+| `bus.stuck_alert_s` | `3600` | Unread this long: alert the Router. |
+| `watch.dialog_after_s` | `180` | A pane on a dialog this long goes on the owner's view. |
+| `watch.run_idle_s` | `1200` | A run window unchanged this long, without `last.md`, gets a fallback. |
+| `watch.notify` | `true` | macOS notifications for blocked panes and finished runs. |
+| `disk.path`, `disk.min_free_gb` | `/`, `20` | The sweep warns below this. |
+| `agents.<name>.start`, `.resume` | claude, codex, shell | Commands to start or resume a thread. Placeholders: `{name} {model} {effort} {session_id} {prompt_file}`. |
+| `runs.efforts` | `["high", "xhigh"]` | Efforts a run may use; anything else is refused. |
+| `runs.default_effort` | `high` | |
+| `runs.strip_env` | `KEY\|TOKEN\|SECRET\|...` | Regex on variable names removed before a run starts. |
+| `runs.kinds.<kind>.cmd` | codex | Placeholders: `{model_flag} {model} {effort} {workdir} {task_dir} {prompt_file}`. |
+| `ships.repo`, `ships.release_ref`, `ships.watch_days` | `.`, `origin/main`, `7` | For `ship check`. |
+| `memory.dir`, `memory.approvals` | empty | Where `decided` also searches. |
+| `cost.transcripts` | `~/.claude/projects` | Claude Code's transcript folder. |
+| `cost.prices.<family>` | empty | `input`, `output`, `cache_read`, `cache_write` per million tokens. |
+
+## threads.tsv
+
+Tab-separated: `name window agent model effort cwd session_id brief`. Lines
+starting with `#` are comments. Only `name` and `window` are required. Names
+must be unique; they are the bus name and the tracker owner name.
+
+## Database tables
+
+- `items`: one row per tracked thing. Columns as in the CLI fields list, plus `created_utc`, `updated_utc`.
+- `events`: `n, item_id, at_utc, who, text`. Every change logs one.
+- `messages`: `id, at_utc, sender, recipient, row_id, text, read_at`.
+- `ships`: `id, title, prs, after_release, watch, stage, merged_utc, released_utc, launched_utc, watch_until`.

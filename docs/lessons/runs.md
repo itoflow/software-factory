@@ -1,0 +1,51 @@
+# Lessons: runs on other models
+
+### Tracebacks print the environment
+**What happened.** A failing test can print the whole process environment into a run's output, which goes to another vendor's model.
+**Rule.** Every run starts with secret-looking variables removed from its environment.
+**Check.** `factory run` unsets every variable whose name matches `runs.strip_env`.
+
+### Hidden runs nobody could steer
+**What happened.** Headless runs wrote to sessions the owner couldn't see, and finished ones piled up.
+**Rule.** Every run is a visible tmux window the owner can type into, with one result file. Close the window once its result is read.
+**Check.** `factory run` opens `run-<name>`; the watcher opens a row when `last.md` lands.
+
+### Threads polled their runs
+**What happened.** Threads re-read a run's output again and again while it built, spending their own context on waiting.
+**Rule.** A run owns its loop: build, test, fix. The thread reads `last.md` once.
+**Check.** The watcher's due row is the only signal; prompt rule against polling.
+
+### A run finished without its result file
+**What happened.** A worker wrote its report to the screen but not to the file the waiter watched, and the waiter ran to its time limit.
+**Rule.** The brief names the result file. Anything waiting on a run also has a deadline.
+**Check.** The watcher writes a fallback `last.md` with the screen's tail when the window closes or freezes for 20 minutes.
+
+### Follow-ups lost the builder's reasons
+**What happened.** Follow-up rounds started fresh runs that re-read everything and lost why earlier changes were made.
+**Rule.** Follow-ups resume the builder's session. An independent review gets a fresh one so it isn't anchored.
+**Check.** Prompt rule; the run's session id is kept in its folder.
+
+### Same-family reviews missed things
+**What happened.** Builds reviewed only by the family that wrote them let judgment errors through.
+**Rule.** A build by one model family gets a review from another.
+**Check.** Prompt rule; the owner's merge gate asks for it.
+
+### A narrow brief got a narrow review
+**What happened.** A design review was launched with a narrow brief and tight limits, and its verdict missed the point.
+**Rule.** Give a review the whole why: the owner's words, history, spec, findings, and the bar to judge by. Run it with default settings.
+**Check.** Prompt rule; the run brief template has a Context section.
+
+### A denied action handed to a run
+**What happened.** After a permission check denied an action, a thread suggested another session run it.
+**Rule.** A denial ends the attempt. Report it; don't route around it.
+**Check.** Prompt rule in every brief.
+
+### Prompt files can run their own text
+**What happened.** An unquoted heredoc runs backticked text as commands while writing a prompt file.
+**Rule.** Write prompt files from a file or a quoted heredoc.
+**Check.** `factory run` takes a prompt file, never inline text.
+
+### Effort crept up
+**What happened.** A build ran at an effort the owner hadn't set.
+**Rule.** Efforts are capped in config, not in prompts.
+**Check.** `factory run` refuses an effort outside `runs.efforts`.

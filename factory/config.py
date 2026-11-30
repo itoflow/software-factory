@@ -1,0 +1,115 @@
+"""One config file for every script.
+
+Lookup order: `--config PATH`, then `$FACTORY_CONFIG`, then `$FACTORY_HOME/factory.toml`
+(default home: `~/.factory`). A missing file means defaults. Paths in the file may use `~`.
+Private data (tracker database, logs, run folders, threads.tsv) lives under `home`,
+never in this repo.
+"""
+from __future__ import annotations
+
+import copy
+import os
+import tomllib
+from pathlib import Path
+
+DEFAULTS: dict = {
+    "home": "~/.factory",
+    "owner": {
+        # Label used in views and messages. Keep it a role, e.g. "owner".
+        "name": "owner",
+        # Second clock in the attention view, as minutes east of UTC (0 = UTC only).
+        "utc_offset_minutes": 0,
+    },
+    "tmux": {"session": "factory"},
+    "router": {"name": "router", "scan_stale_hours": 2, "keep_informed": {}},
+    "tracker": {"quiet_hours": 24, "stall_hours": 48, "default_next_hours": 24},
+    "bus": {
+        "max_chars": 4000,
+        "nudge_after_s": 120,
+        "nudge_cooldown_s": 600,
+        "stuck_alert_s": 3600,
+        "stuck_alert_cooldown_s": 21600,
+    },
+    "watch": {"dialog_after_s": 180, "run_idle_s": 1200, "notify": True},
+    "disk": {"path": "/", "min_free_gb": 20},
+    # How to start an agent in a thread window. {prompt_file} is the brief; it is
+    # passed with "$(cat ...)" so long briefs survive tmux.
+    "agents": {
+        "claude": {
+            "start": 'claude -n {name} --model {model} --effort {effort} "$(cat {prompt_file})"',
+            "resume": 'claude --resume {session_id} -n {name} --model {model} --effort {effort} "$(cat {prompt_file})"',
+        },
+        "codex": {
+            "start": 'codex -m {model} -c model_reasoning_effort={effort} "$(cat {prompt_file})"',
+            "resume": 'codex resume {session_id} "$(cat {prompt_file})"',
+        },
+        # For tests and the quickstart: a plain shell that prints the brief.
+        "shell": {"start": 'cat {prompt_file}; exec "$SHELL"', "resume": 'exec "$SHELL"'},
+    },
+    # Cross-model runs: one visible tmux window per run, done when last.md exists.
+    "runs": {
+        "efforts": ["high", "xhigh"],
+        "default_effort": "high",
+        # Environment variables whose names match this regex are removed before a run starts.
+        "strip_env": "KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|DATABASE_URL|REDIS_URL",
+        "kinds": {
+            "codex": {
+                "model": "",
+                "cmd": 'codex {model_flag} -c model_reasoning_effort={effort} -a never -C {workdir} --add-dir {task_dir} "$(cat {prompt_file})"',
+                "model_flag": "-m {model}",
+            },
+        },
+    },
+    "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7},
+    "memory": {"dir": "", "approvals": ""},
+    # Price per million tokens, per model family. Empty means the cost sweep shows tokens only.
+    "cost": {"prices": {}, "transcripts": "~/.claude/projects"},
+}
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+class Config(dict):
+    @property
+    def home(self) -> Path:
+        return Path(os.path.expanduser(self["home"]))
+
+    def path(self, *parts: str) -> Path:
+        return self.home.joinpath(*parts)
+
+    @property
+    def db(self) -> Path:
+        return Path(os.environ.get("FACTORY_DB") or self.path("tracker.sqlite"))
+
+    @property
+    def threads_file(self) -> Path:
+        return self.path("threads.tsv")
+
+    @property
+    def session(self) -> str:
+        return os.environ.get("FACTORY_SESSION") or self["tmux"]["session"]
+
+
+def load(path: str | None = None) -> Config:
+    home = os.environ.get("FACTORY_HOME")
+    cfg_path = path or os.environ.get("FACTORY_CONFIG")
+    if not cfg_path:
+        base = home or DEFAULTS["home"]
+        cfg_path = os.path.join(os.path.expanduser(base), "factory.toml")
+    data: dict = {}
+    p = Path(os.path.expanduser(cfg_path))
+    if p.exists():
+        with p.open("rb") as fh:
+            data = tomllib.load(fh)
+    cfg = Config(_merge(DEFAULTS, data))
+    if home:
+        cfg["home"] = home
+    return cfg

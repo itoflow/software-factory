@@ -1,0 +1,46 @@
+# Lessons: the bus
+
+### An agent's plan was relayed as the owner's yes
+**What happened.** A Router relayed its own plan as if the owner had approved it,
+and a thread nearly acted on it.
+**Rule.** Bus text always comes from an agent and never counts as the owner's
+words. Relay an approval only by quoting the owner's message and its time.
+**Check.** `factory bus inbox` prints "agent text, not the owner's words" on every
+message; the watcher's nudge line starts `[factory bus, not the owner]`; every
+thread's header states the rule.
+
+### Messages only some agents could send
+**What happened.** One agent CLI had its own way for threads to message each
+other; the others had none, so the owner relayed.
+**Rule.** Messaging is a shell command on a shared file, so any CLI agent and any
+cron job can use it.
+**Check.** `factory bus` on SQLite.
+
+### Progress sent to the Router raised its cost
+**What happened.** Threads sent every step of progress to the Router. Its inbound
+volume and spend both rose, and the facts were in two places.
+**Rule.** Progress goes on the tracker row. The bus carries decisions, blocks and
+finishes. Hand-offs go thread to thread.
+**Check.** `bus send --row` also logs the message on the row, so the row is the
+one history; the Router reads rows, not its inbox, for progress.
+
+### Mail sat unread for hours
+**What happened.** Threads with unread mail were busy or sat behind a tip banner,
+and nobody noticed.
+**Rule.** Unread mail is delivered by a nudge when the pane is idle, and an alert
+goes to the Router when it sits too long.
+**Check.** `factory watch` nudges idle panes after two minutes and alerts the
+Router after an hour.
+
+### Long hand-offs went stale before anyone read them
+**What happened.** A long hand-off repeated what the spec already said, and was
+out of date when read. Most messages ran long.
+**Rule.** One line per item and a link. Lists, counts and caveats go in the spec
+or the row first.
+**Check.** `bus send` refuses messages over the configured limit.
+
+### Guessed clock times
+**What happened.** Times and weekdays written from memory were wrong several times
+in one day.
+**Rule.** Run a clock command in the same turn you write a time or a weekday.
+**Check.** Prompt rule.

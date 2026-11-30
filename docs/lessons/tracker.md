@@ -1,0 +1,85 @@
+# Lessons: tracker, asks and the Router
+
+### An ask in chat is an ask lost
+**What happened.** A question for the owner went out in chat, scrolled away, and
+nobody raised it again. A context reset dropped another one.
+**Rule.** Every question for the owner is a tracker row until they answer it. It
+survives resets, and it comes back in the next update, marked "asked again",
+until a recorded answer clears it.
+**Check.** Asks are rows with a tier; `factory sweep` lists open asks every scan;
+only `factory track answer` takes one off the view.
+
+### The owner's list must be generated, not kept by hand
+**What happened.** A hand-kept list of what waited on the owner went stale within
+days and showed answered and dropped items as open.
+**Rule.** The owner's view is rebuilt from the tracker. A new ask enters it the
+turn it is sent; an answer closes it the same turn.
+**Check.** `factory attention --watch` redraws from the database every 30 seconds.
+
+### A skipped scan looked like a quiet day
+**What happened.** The Router's hourly scan lapsed, and the owner's view kept
+showing old state as if it were current.
+**Rule.** The scan's mechanical half is one command, and it records when it last
+finished.
+**Check.** `factory sweep` stamps `.last_full_scan` only when every step ran; the
+attention view turns yellow and says STALE after two hours.
+
+### Rows owned by closed sessions sat for days
+**What happened.** A builder thread closed; its rows kept its name as owner, and
+the rows sat until the owner noticed.
+**Rule.** Every open row's owner is a live thread or a named person. A row owned
+by a closed thread gets a new owner in the scan that finds it.
+**Check.** `factory track doctor` lists owners that are not in threads.tsv, and rows
+that have not moved in 48 hours.
+
+### "Waiting on X" with no time
+**What happened.** Many open rows were past their own next-check time, and many
+waits named a condition but no time.
+**Rule.** Every wait has a time limit and something that alerts when it runs out.
+**Check.** Every row has a required `next_check_utc`; `factory track due` lists rows
+past it, and the sweep prints them each hour.
+
+### Slow goals dropped out of sight
+**What happened.** Long-term objectives disappeared from the owner's view because
+only day-to-day asks were refreshed.
+**Rule.** Objectives are their own rows, always shown, with the date each last
+moved. Log `heard` only when one really moved, so the age is true.
+**Check.** Rows of kind `objective` print on every attention view, yellow after 48 hours unmoved.
+
+### A settled question came back as new
+**What happened.** The Router raised an option the owner had rejected days before,
+because the old row was never closed.
+**Rule.** Before any item goes to the owner, look for an earlier ruling.
+**Check.** `factory decided <words>` searches recorded answers, memory and standing
+approvals; the Router's scan runs it before each ask.
+
+### Approved work with no builder
+**What happened.** Approved plans sat for days with no row, no builder and no
+named blocker. When a blocker cleared, nothing picked the work up.
+**Rule.** Every approved item gets a row naming a builder or a blocker. A cleared
+blocker gets a builder in the same scan.
+**Check.** Prompt rule in the Router's scan.
+
+### A gate that can't fire
+**What happened.** A wait depended on a signal that nothing would ever deliver,
+so it would have sat with nobody owning the gap.
+**Rule.** For each waiting row, name who delivers the gate, by when, and how
+they'll see it. A gate that can't fire goes back to the Router.
+**Check.** Prompt rule.
+
+### Too many "answer now" items
+**What happened.** The owner was handed long lists mixing small yeses with big
+decisions, and said the small ones were noise.
+**Rule.** Tier 1 holds at most three items, each a direction, scope, money or
+release call. Small yeses go in one batched line with a default, or the Router
+decides them.
+**Check.** `factory sweep` warns when more than three rows sit at tier 1.
+
+### One issue per problem
+**What happened.** Follow-ups were filed as new issues, and some duplicated
+older ones.
+**Rule.** A follow-up is a comment on the existing issue. File a new one only
+after searching every tracker with two or three wordings, and say what you
+searched.
+**Check.** A pre-tool hook can refuse an issue-create call whose body has no
+"Searched:" line. Not part of this repo.

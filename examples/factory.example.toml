@@ -1,0 +1,83 @@
+# Factory config. Copy to $FACTORY_HOME/factory.toml (default ~/.factory/factory.toml).
+# Every key is optional; these are the defaults unless marked "example".
+
+home = "~/.factory"            # private data: tracker.sqlite, threads.tsv, runs/, briefs/, logs
+
+[owner]
+name = "owner"                  # how views and messages name the human. Keep it a role.
+utc_offset_minutes = 0          # second clock in the attention view; e.g. 330 for UTC+5:30
+
+[tmux]
+session = "factory"
+
+[router]
+name = "router"
+scan_stale_hours = 2            # attention view turns yellow when the last sweep is older
+# Threads the Router must message at least every N hours; the sweep warns otherwise.
+# keep_informed = { <thread> = <hours> }
+
+[tracker]
+quiet_hours = 24
+stall_hours = 48
+
+[bus]
+max_chars = 4000                # long details go in a file; send the path
+nudge_after_s = 120
+nudge_cooldown_s = 600
+stuck_alert_s = 3600
+
+[watch]
+dialog_after_s = 180            # a pane on a permission menu this long goes on the owner's view
+run_idle_s = 1200               # a run window unchanged this long, with no last.md, gets a fallback report
+notify = true                   # macOS notification on blocked panes and finished runs
+
+[disk]
+path = "/"
+min_free_gb = 20
+
+# How a thread's agent starts. {prompt_file} holds the thread header plus its brief.
+[agents.claude]
+start  = 'claude -n {name} --model {model} --effort {effort} "$(cat {prompt_file})"'
+resume = 'claude --resume {session_id} -n {name} --model {model} --effort {effort} "$(cat {prompt_file})"'
+
+[agents.codex]
+start  = 'codex -m {model} -c model_reasoning_effort={effort} "$(cat {prompt_file})"'
+resume = 'codex resume {session_id} "$(cat {prompt_file})"'
+
+[agents.shell]                  # for the quickstart and tests
+start  = 'cat {prompt_file}; exec "$SHELL"'
+resume = 'exec "$SHELL"'
+
+[runs]
+efforts = ["high", "xhigh"]     # refuse anything else: a cap written down beats a cap remembered
+default_effort = "high"
+strip_env = "KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|DATABASE_URL|REDIS_URL"
+
+[runs.kinds.codex]
+model = ""                      # empty: the CLI's default model
+model_flag = "-m {model}"
+cmd = 'codex {model_flag} -c model_reasoning_effort={effort} -a never -C {workdir} --add-dir {task_dir} "$(cat {prompt_file})"'
+
+# example: a second vendor's CLI
+# [runs.kinds.gemini]
+# model = ""
+# model_flag = "--model {model}"
+# cmd = 'gemini {model_flag} --include-directories {task_dir} -i "$(cat {prompt_file})"'
+
+[ships]
+repo = "."                      # the product repo whose pull requests you ship
+release_ref = "origin/main"     # a merge commit here counts as released
+watch_days = 7
+
+[memory]
+dir = ""                        # example: "~/.claude/projects/<project>/memory"
+approvals = ""                  # example: "~/.claude/skills/owner-mode/standing-approvals.md"
+
+[cost]
+transcripts = "~/.claude/projects"
+# Price per million tokens by model family. Left empty, the sweep shows tokens only.
+# [cost.prices.opus]
+# input = 0.0
+# output = 0.0
+# cache_read = 0.0
+# cache_write = 0.0
