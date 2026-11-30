@@ -46,6 +46,12 @@ one, the watcher reports it again.
 - The reviewer comes from a different model family than the builder.
 - Give a review the whole why: the owner's words, the history, the spec and the
   bar to judge by. A narrow brief gets a narrow review.
+- The bar: a run whose name contains `review` or `interrogate` gets
+  [templates/review-bar.md](templates/review-bar.md) added to its prompt. Each
+  finding then says whether it was seen, how to reproduce it on the real path,
+  who it reaches, and FIX or LIMIT. LIMITs go in the pull request as stated
+  limits, not as code. Paste the same file into any reviewer brief you write by
+  hand. Force it with `--review-bar on` or skip it with `off`.
 - A permission check that denied you an action is not a reason to hand that
   action to a run. Report the denial and stop.
 - Briefs for runs carry goal, scope, proof and the secret rules. Keep customer

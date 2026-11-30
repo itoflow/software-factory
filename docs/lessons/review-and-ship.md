@@ -17,8 +17,8 @@
 
 ### Patches for cases nobody had seen
 **What happened.** Reviewers forced guards for unlikely inputs, adding branches for things that had never happened.
-**Rule.** For each finding: has it been seen, and how likely is it? Reproduce it before fixing.
-**Check.** Prompt rule; set the bar in the review brief.
+**Rule.** For each finding: has it been seen, can you reproduce it on the real path, and who does it reach? Fix those that pass with the simplest change; state the rest as limits on the pull request. Check the base branch first; many are already fixed.
+**Check.** `factory run` adds the [review bar](../../skills/factory-runs/templates/review-bar.md) to every run named for a review; paste it into reviewer briefs you write by hand.
 
 ### Findings cut from scope
 **What happened.** Findings from a failed check were cut from the change instead of fixed.

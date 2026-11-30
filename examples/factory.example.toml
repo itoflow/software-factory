@@ -52,6 +52,8 @@ resume = 'exec "$SHELL"'
 efforts = ["high", "xhigh"]     # refuse anything else: a cap written down beats a cap remembered
 default_effort = "high"
 strip_env = "KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|DATABASE_URL|REDIS_URL"
+review_names = "review|interrogate"   # these runs get the review bar added to their prompt
+review_bar = "builtin"                # or a path to your own bar, or "" for none
 
 [runs.kinds.codex]
 model = ""                      # empty: the CLI's default model

@@ -58,8 +58,22 @@ def build_command(cfg, kind: str, workdir: str, task_dir: Path, effort: str, mod
     return strip_env_prefix(cfg["runs"]["strip_env"], environ) + cmd
 
 
+BUILTIN_BAR = Path(__file__).resolve().parent.parent / "skills" / "factory-runs" / "templates" / "review-bar.md"
+
+
+def review_bar(cfg, name: str, mode: str = "auto") -> str:
+    """The review bar text for this run, or "". mode: auto (by name), on, off."""
+    src = cfg["runs"].get("review_bar", "builtin")
+    if mode == "off" or not src:
+        return ""
+    if mode == "auto" and not re.search(cfg["runs"].get("review_names") or "$^", name):
+        return ""
+    path = BUILTIN_BAR if src == "builtin" else Path(os.path.expanduser(src))
+    return path.read_text()
+
+
 def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: str | None = None,
-           model: str = "", owner: str | None = None) -> str:
+           model: str = "", owner: str | None = None, bar: str = "auto") -> str:
     effort = effort or cfg["runs"]["default_effort"]
     if effort not in cfg["runs"]["efforts"]:
         raise ValueError(f"effort must be one of {', '.join(cfg['runs']['efforts'])}")
@@ -80,6 +94,9 @@ def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: st
         raise ValueError(f"window {session}:{win} exists")
     task_dir.mkdir(parents=True)
     body = Path(prompt_file).read_text()
+    extra = review_bar(cfg, name, bar)
+    if extra:
+        body = body.rstrip() + "\n\n" + extra
     (task_dir / "prompt.md").write_text(
         body + f"\n\nWhen you finish, write your final report to {task_dir}/last.md, then stop and wait. "
         f"The {cfg['owner']['name']} may type to you in this window; those messages are instructions.\n")
@@ -96,9 +113,11 @@ def main(argv=None, cfg=None) -> int:
     p = argparse.ArgumentParser(prog="factory run", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("kind"); p.add_argument("name"); p.add_argument("workdir"); p.add_argument("prompt_file")
     p.add_argument("--effort"); p.add_argument("--model", default=""); p.add_argument("--owner")
+    p.add_argument("--review-bar", choices=("auto", "on", "off"), default="auto",
+                   help="add the review bar to the prompt (auto: when the name matches runs.review_names)")
     a = p.parse_args(argv)
     try:
-        print(launch(cfg, a.kind, a.name, a.workdir, a.prompt_file, a.effort, a.model, a.owner))
+        print(launch(cfg, a.kind, a.name, a.workdir, a.prompt_file, a.effort, a.model, a.owner, a.review_bar))
     except (ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

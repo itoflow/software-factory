@@ -54,7 +54,7 @@ now, `2` next, `3` later, `4` waiting.
 
 | Command | Does |
 | --- | --- |
-| `factory run KIND NAME WORKDIR PROMPT_FILE [--effort E] [--model M] [--owner NAME]` | Start a run in window `run-NAME`. Done when `<home>/runs/NAME/last.md` exists. |
+| `factory run KIND NAME WORKDIR PROMPT_FILE [--effort E] [--model M] [--owner NAME] [--review-bar auto\|on\|off]` | Start a run in window `run-NAME`. Done when `<home>/runs/NAME/last.md` exists. Review runs get the review bar. |
 
 ## Cron jobs and sweeps
 

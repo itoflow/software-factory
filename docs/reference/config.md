@@ -52,6 +52,8 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `runs.efforts` | `["high", "xhigh"]` | Efforts a run may use; anything else is refused. |
 | `runs.default_effort` | `high` | |
 | `runs.strip_env` | `KEY\|TOKEN\|SECRET\|...` | Regex on variable names removed before a run starts. |
+| `runs.review_names` | `review\|interrogate` | Runs whose name matches get the review bar. |
+| `runs.review_bar` | `builtin` | The bar's file: `builtin` (the template in `skills/factory-runs/templates/`), a path, or empty for none. |
 | `runs.kinds.<kind>.cmd` | codex | Placeholders: `{model_flag} {model} {effort} {workdir} {task_dir} {prompt_file}`. |
 | `ships.repo`, `ships.release_ref`, `ships.watch_days` | `.`, `origin/main`, `7` | For `ship check`. |
 | `memory.dir`, `memory.approvals` | empty | Where `decided` also searches. |

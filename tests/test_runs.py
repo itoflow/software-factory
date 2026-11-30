@@ -27,3 +27,14 @@ def test_launch_validates_before_touching_tmux(cfg, tmp_path):
         runs.launch(cfg, "codex", "ok", str(tmp_path / "missing"), str(prompt))
     with pytest.raises(ValueError, match="no \\[runs.kinds"):
         runs.build_command(cfg, "nope", "/w", tmp_path, "high", "")
+
+
+def test_review_runs_get_the_review_bar(cfg):
+    from factory import runs
+    assert "**Seen:**" in runs.review_bar(cfg, "review-login")
+    assert "**Repro:**" in runs.review_bar(cfg, "spec-interrogate")
+    assert runs.review_bar(cfg, "build-login") == ""
+    assert runs.review_bar(cfg, "build-login", "on") != ""
+    assert runs.review_bar(cfg, "review-login", "off") == ""
+    cfg["runs"]["review_bar"] = ""
+    assert runs.review_bar(cfg, "review-login") == ""

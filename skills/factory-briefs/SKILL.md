@@ -27,6 +27,7 @@ another vendor's model, [templates/run-brief.md](templates/run-brief.md).
 5. **Scope.** Which paths it may change, which it must not, and what it hands
    back instead of changing.
 6. **Proof.** What must run, where, and who reviews it (a different model family).
+   A review brief includes the [review bar](../factory-runs/templates/review-bar.md).
 7. **Limits.** What needs the owner's own words (merges, production writes,
    spend, anything outward). No secrets in the brief. Model and effort caps.
 8. **Report.** The exact bus command with the row id. A first report by a stated

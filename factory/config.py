@@ -52,6 +52,10 @@ DEFAULTS: dict = {
         "default_effort": "high",
         # Environment variables whose names match this regex are removed before a run starts.
         "strip_env": "KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|DATABASE_URL|REDIS_URL",
+        # Runs whose name matches this regex get the review bar added to their prompt.
+        # review_bar: a file path, or "builtin" for skills/factory-runs/templates/review-bar.md, or "" for none.
+        "review_names": "review|interrogate",
+        "review_bar": "builtin",
         "kinds": {
             "codex": {
                 "model": "",
