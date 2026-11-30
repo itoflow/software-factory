@@ -24,6 +24,14 @@ finishes. Hand-offs go thread to thread.
 **Check.** `bus send --row` also logs the message on the row, so the row is the
 one history; the Router reads rows, not its inbox, for progress.
 
+### Threads on the same part talked through the Router
+**What happened.** Threads working on the same part of the product passed news
+to each other through the Router, which slowed them and added to its load.
+**Rule.** Threads on the same part talk directly. When you change something the
+others depend on, tell the whole area at once.
+**Check.** `factory bus send @area` reaches every thread listed for that area in
+`threads.tsv`; each thread's header names its areas.
+
 ### Mail sat unread for hours
 **What happened.** Threads with unread mail were busy or sat behind a tip banner,
 and nobody noticed.

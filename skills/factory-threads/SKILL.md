@@ -12,15 +12,17 @@ it, and the owner can attach and type to any of them.
 
 `~/.factory/threads.tsv`, one line per thread, tab-separated:
 
-| name | window | agent | model | effort | cwd | session_id | brief |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| router | router | claude | opus | high | ~/code/app | | ~/.factory/briefs/router.md |
-| builder | builder | claude | sonnet | high | ~/code/app-builder | | ~/.factory/briefs/builder.md |
+| name | window | agent | model | effort | cwd | session_id | brief | areas |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| router | router | claude | opus | high | ~/code/app | | ~/.factory/briefs/router.md | |
+| builder | builder | claude | sonnet | high | ~/code/app-builder | | ~/.factory/briefs/builder.md | billing |
 
 - `name` is the thread's bus name and its owner name on tracker rows: one name everywhere.
 - `agent` picks the start and resume commands from `[agents.<agent>]` in the config.
 - Empty `session_id`: start a new session. Filled: resume it. Write the id in
   as soon as a thread starts, so a reboot brings it back where it was.
+- `areas` (optional) lists the parts of the work a thread shares with others;
+  see [factory-bus](../factory-bus/SKILL.md#areas).
 - Give each builder its own git worktree as `cwd`. Two agents committing in one
   worktree step on each other.
 

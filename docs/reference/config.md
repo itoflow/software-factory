@@ -60,8 +60,9 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 
 ## threads.tsv
 
-Tab-separated: `name window agent model effort cwd session_id brief`. Lines
-starting with `#` are comments. Only `name` and `window` are required. Names
+Tab-separated: `name window agent model effort cwd session_id brief areas`.
+Lines starting with `#` are comments. Only `name` and `window` are required.
+`areas` is a comma-separated list for `factory bus send @area`. Names
 must be unique; they are the bus name and the tracker owner name.
 
 ## Database tables

@@ -3,6 +3,8 @@
 Any agent that can run a shell command can use it: Claude Code, Codex, Gemini, a cron job.
 
   factory bus send TO TEXT [--row ID]     (sender: --from NAME or FACTORY_WHO)
+  factory bus send @AREA TEXT [--row ID]  one copy to every thread in that area, except you
+  factory bus areas [AREA]                list areas and their threads (threads.tsv, last column)
   factory bus inbox NAME [--peek]         read and mark read, oldest first
   factory bus who                         who has unread mail, and how old
 
@@ -72,6 +74,21 @@ def send(db_path, to: str, text: str, sender: str | None, row: str | None = None
         con.close()
 
 
+def send_area(db_path, area: str, members: dict[str, list[str]], text: str, sender: str | None,
+              row: str | None = None, max_chars: int = 4000) -> list[tuple[str, int]]:
+    """Fan one message out to every thread listed for an area, except the sender. The row logs it once."""
+    area = area.strip().lower().lstrip("@")
+    who = (sender or os.environ.get("FACTORY_WHO") or "").strip().lower()
+    if area not in members:
+        raise BusError(f"no threads list the area '{area}' in threads.tsv", 2)
+    to = [m for m in members[area] if m != who]
+    if not to:
+        return []
+    body = f"[@{area}] {text}"
+    first = send(db_path, to[0], body, sender, row, max_chars)
+    return [(to[0], first)] + [(m, send(db_path, m, body, sender, None, max_chars)) for m in to[1:]]
+
+
 def inbox(db_path, name: str, peek: bool = False) -> list[dict]:
     name = (name or "").strip().lower()
     if not name:
@@ -116,9 +133,21 @@ def main(argv=None, cfg=None) -> int:
     s = sub.add_parser("send"); s.add_argument("to"); s.add_argument("text"); s.add_argument("--row"); s.add_argument("--from", dest="sender")
     s = sub.add_parser("inbox"); s.add_argument("name"); s.add_argument("--peek", action="store_true")
     sub.add_parser("who")
+    s = sub.add_parser("areas"); s.add_argument("area", nargs="?")
     a = p.parse_args(argv)
     try:
-        if a.cmd == "send":
+        if a.cmd in ("send", "areas"):
+            from .threads import areas_map, load_threads
+            members = areas_map(load_threads(cfg.threads_file)) if cfg.threads_file.exists() else {}
+        if a.cmd == "send" and a.to.startswith("@"):
+            sent = send_area(cfg.db, a.to, members, a.text, a.sender, a.row, cfg["bus"]["max_chars"])
+            print(f"sent {a.to.lower()} to " + (", ".join(f"{m} #{n}" for m, n in sent) or "nobody (no other threads there)"))
+        elif a.cmd == "areas":
+            want = (a.area or "").lower().lstrip("@")
+            for area in sorted(members):
+                if not want or area == want:
+                    print(f"@{area}\t{', '.join(members[area])}")
+        elif a.cmd == "send":
             n = send(cfg.db, a.to, a.text, a.sender, a.row, cfg["bus"]["max_chars"])
             print(f"sent #{n} to {a.to.lower()}" + (f" (row {a.row})" if a.row else ""))
         elif a.cmd == "inbox":

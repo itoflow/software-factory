@@ -48,3 +48,24 @@ def test_inbox_says_text_is_not_the_owner(cfg, capsys):
     bus.send(cfg.db, "builder", "approved, merge it", sender="router")
     bus.main(["inbox", "builder"], cfg=cfg)
     assert "not the owner's words" in capsys.readouterr().out
+
+
+def test_area_send_fans_out_to_members_except_sender(cfg, capsys):
+    from conftest import write_threads
+    write_threads(cfg, [
+        ("alpha", "alpha", "shell", "", "", ".", "", "", "billing,search"),
+        ("beta", "beta", "shell", "", "", ".", "", "", "billing"),
+        ("gamma", "gamma", "shell", "", "", ".", "", "", "search"),
+    ])
+    con = tracker.connect(cfg.db)
+    tracker.add(con, "r1", "router", "Row")
+    con.commit()
+    assert bus.main(["send", "@Billing", "new default for retries", "--from", "alpha", "--row", "r1"], cfg=cfg) == 0
+    assert [m["text"] for m in bus.inbox(cfg.db, "beta")] == ["[@billing] new default for retries"]
+    assert bus.inbox(cfg.db, "alpha") == [] and bus.inbox(cfg.db, "gamma") == []
+    events = con.execute("SELECT text FROM events WHERE item_id='r1' AND text LIKE '[bus%'").fetchall()
+    assert len(events) == 1
+    assert bus.main(["send", "@nowhere", "hi", "--from", "alpha"], cfg=cfg) == 2
+    capsys.readouterr()
+    assert bus.main(["areas"], cfg=cfg) == 0
+    assert capsys.readouterr().out.splitlines() == ["@billing\talpha, beta", "@search\talpha, gamma"]

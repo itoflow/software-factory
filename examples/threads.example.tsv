@@ -1,5 +1,6 @@
-# name	window	agent	model	effort	cwd	session_id	brief
+# name	window	agent	model	effort	cwd	session_id	brief	areas
 # One line per thread, tab-separated. Empty session_id = start fresh; filled = resume.
-router	router	claude	opus	high	~/code/toy		~/.factory/briefs/router.md
-builder	builder	claude	sonnet	high	~/code/toy		~/.factory/briefs/builder.md
-reviewer	reviewer	codex		high	~/code/toy		~/.factory/briefs/reviewer.md
+# areas: comma-separated parts of the work; 'factory bus send @area' reaches the others listed there.
+router	router	claude	opus	high	~/code/toy		~/.factory/briefs/router.md	
+builder	builder	claude	sonnet	high	~/code/toy		~/.factory/briefs/builder.md	calc
+reviewer	reviewer	codex		high	~/code/toy		~/.factory/briefs/reviewer.md	calc

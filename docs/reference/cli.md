@@ -38,6 +38,8 @@ now, `2` next, `3` later, `4` waiting.
 | `factory bus send TO TEXT [--row ID] [--from NAME]` | Send. With `--row`, also logs on the row. Max 4,000 characters. |
 | `factory bus inbox NAME [--peek]` | Read and mark read, oldest first. `--peek` shows them and leaves them unread. |
 | `factory bus who` | Unread counts and the oldest age per recipient. |
+| `factory bus send @AREA TEXT [--row ID]` | One copy to every other thread listed for that area in threads.tsv. |
+| `factory bus areas [AREA]` | Areas and their threads. |
 
 ## Threads and panes
 
