@@ -21,6 +21,9 @@
 
 - No merges, no production writes.
 - Do not read environment dumps, build logs or command records that may hold secrets.
+  Build, hook and test-runner logs can carry credentials: read them only with grep for
+  target names, FAILED/PASSED lines or counts. Never print a whole log, the environment,
+  or a full invocation command line.
 - Use placeholder names in examples.
 
 ## Report

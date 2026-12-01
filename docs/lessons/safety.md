@@ -5,6 +5,11 @@
 **Rule.** Strip secrets from every run's environment; never print one; refer to a secret by name.
 **Check.** `factory run` strips variables matching `runs.strip_env`.
 
+### Build logs carry credentials
+**What happened.** Build, hook and test-runner logs can include credentials and full command lines. Printed whole into an agent's context, they go to the model's vendor.
+**Rule.** Read those logs only with grep for target names, FAILED/PASSED lines or counts. Never print a whole log, the environment, or a full command line.
+**Check.** Prompt rule; the [run brief template](../../skills/factory-briefs/templates/run-brief.md) carries it into every run.
+
 ### Process listings show passwords
 **What happened.** Process listings show full command lines, and a connection string there can carry its password into a transcript.
 **Rule.** Filter process listings before showing them.
