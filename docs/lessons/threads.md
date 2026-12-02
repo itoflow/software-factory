@@ -49,3 +49,13 @@
 **What happened.** A thread started with its prompt after a directory flag read the prompt as a second directory and sat idle.
 **Rule.** Put the prompt before such flags or after `--`, and look at the pane right after launch.
 **Check.** `factory threads start` passes the prompt from a file in a fixed position.
+
+### Cron has a short PATH
+**What happened.** The watcher ran from cron and could not find tmux, which lived in a package manager's folder. Nudges failed for several minutes until someone noticed.
+**Rule.** Scripts run from cron must find their tools without the login PATH.
+**Check.** `factory pane-send` also looks in the usual install folders for tmux.
+
+### A color code read as dim text
+**What happened.** The pane reader drops dim text, because an empty input box shows a dim hint. A full-color code (`38;2;r;g;b`) contains a "2", which was read as "dim", so every prompt line with that color vanished and busy panes read as having no prompt.
+**Rule.** Parse terminal codes by parameter; a 2 inside a color code is not dim.
+**Check.** `panes.strip_dim` and its tests.

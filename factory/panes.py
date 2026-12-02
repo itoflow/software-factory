@@ -36,7 +36,7 @@ PROMPT_RE = re.compile(r"^\s*│?\s*(❯|›|>(?!>))(.*?)\s*│?\s*$")
 # A bare ">" prompt counts only inside an agent's TUI, not a shell continuation line.
 TUI_RE = re.compile(r"esc to cancel|shift\+tab|ctrl\+[a-z]|[╭╰│]", re.IGNORECASE)
 EMPTY = {"", "type a message...", "type your message...", "ask anything...", "send a message..."}
-ANSI_DIM_RE = re.compile(r"\x1b\[(?:[0-9;]*;)?2(?:;[0-9;]*)?m.*?(?=\x1b\[(?:0|22)?m|$)")
+SGR_RE = re.compile(r"\x1b\[([0-9;]*)m")
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 TAIL = 15
 
@@ -47,8 +47,13 @@ class Refused(Exception):
         self.message, self.code = message, code
 
 
+TMUX_DIRS = ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")
+
+
 def _tmux() -> str:
-    return shutil.which("tmux") or "tmux"
+    # cron runs with a short PATH that often lacks the package manager's bin folder.
+    found = shutil.which("tmux") or next((p for d in TMUX_DIRS if os.access(p := os.path.join(d, "tmux"), os.X_OK)), None)
+    return found or "tmux"
 
 
 def _env() -> dict:
@@ -74,6 +79,34 @@ def type_line(target: str, text: str) -> None:
     subprocess.run([_tmux(), "send-keys", "-t", target, "Enter"], check=True, env=_env(), timeout=10)
 
 
+def strip_dim(line: str) -> str:
+    """Drop dim text (SGR 2): placeholder text in an input box, not something typed.
+
+    A "2" counts as dim only as its own parameter. Inside a color code
+    (38;2;r;g;b, 48;5;n) it is not, and reading it as dim hides real prompts.
+    """
+    out, dim, pos = [], False, 0
+    for m in SGR_RE.finditer(line):
+        if not dim:
+            out.append(line[pos:m.start()])
+        params = m.group(1).split(";") if m.group(1) else ["0"]
+        i = 0
+        while i < len(params):
+            p = params[i]
+            if p in ("38", "48", "58") and i + 1 < len(params) and params[i + 1] in ("2", "5"):
+                i += 5 if params[i + 1] == "2" else 3
+                continue
+            if p == "2":
+                dim = True
+            elif p in ("", "0", "22"):
+                dim = False
+            i += 1
+        pos = m.end()
+    if not dim:
+        out.append(line[pos:])
+    return "".join(out)
+
+
 def _tail(text: str) -> tuple[list[str], list[str]]:
     raw = text.splitlines()
     plain = [ANSI_RE.sub("", ln) for ln in raw]
@@ -97,7 +130,7 @@ def state(text: str | None) -> str:
         return "busy"
     prompts = []
     for ln in raw:
-        m = PROMPT_RE.match(ANSI_RE.sub("", ANSI_DIM_RE.sub("", ln)))
+        m = PROMPT_RE.match(ANSI_RE.sub("", strip_dim(ln)))
         if m:
             prompts.append((m.group(1), m.group(2).strip()))
     if prompts and prompts[-1][1].lower() in EMPTY and (prompts[-1][0] != ">" or TUI_RE.search(joined)):

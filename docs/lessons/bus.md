@@ -52,3 +52,8 @@ or the row first.
 in one day.
 **Rule.** Run a clock command in the same turn you write a time or a weekday.
 **Check.** Prompt rule.
+
+### Mail to a name nobody reads
+**What happened.** Messages were sent to a row id and to a misspelled thread name. The bus took them, no window matched, and they sat unread for hours while the sender waited.
+**Rule.** Send only to a mailbox someone reads: a thread, the Router or the owner.
+**Check.** `factory bus send` refuses any other name (exit 2) and lists the known ones; `--any` is for a script that reads its own inbox. The watcher also alerts the Router about mail to a name with no thread.

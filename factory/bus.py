@@ -126,11 +126,33 @@ def fmt_age(seconds: float) -> str:
     return f"{h}h" if h < 48 else f"{h // 24}d"
 
 
+def known_names(cfg) -> set[str]:
+    """Names that have a mailbox someone reads: threads, the Router, the owner and bus.extra_names."""
+    from .threads import load_threads
+    names = {cfg["router"]["name"].lower(), cfg["owner"]["name"].lower()}
+    names |= {n.lower() for n in cfg["bus"].get("extra_names", [])}
+    if cfg.threads_file.exists():
+        names |= {t.name.lower() for t in load_threads(cfg.threads_file)}
+    return names
+
+
+def check_recipient(cfg, to: str) -> None:
+    # Mail to a name nobody reads (a row id, a typo) sits unread and nobody is told.
+    if not cfg.threads_file.exists():
+        return
+    known = known_names(cfg)
+    if to.strip().lower() not in known:
+        raise BusError(f"no mailbox named {to!r}: it is not a thread in threads.tsv, the Router or the owner, "
+                       f"so nobody would read it. Known: {', '.join(sorted(known))}. "
+                       "Fix the name, add the thread, or pass --any.", code=2)
+
+
 def main(argv=None, cfg=None) -> int:
     cfg = cfg or cfgmod.load()
     p = argparse.ArgumentParser(prog="factory bus", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("send"); s.add_argument("to"); s.add_argument("text"); s.add_argument("--row"); s.add_argument("--from", dest="sender")
+    s.add_argument("--any", action="store_true", help="send to a name that is not a thread, the Router or the owner")
     s = sub.add_parser("inbox"); s.add_argument("name"); s.add_argument("--peek", action="store_true")
     sub.add_parser("who")
     s = sub.add_parser("areas"); s.add_argument("area", nargs="?")
@@ -148,6 +170,8 @@ def main(argv=None, cfg=None) -> int:
                 if not want or area == want:
                     print(f"@{area}\t{', '.join(members[area])}")
         elif a.cmd == "send":
+            if not a.any:
+                check_recipient(cfg, a.to)
             n = send(cfg.db, a.to, a.text, a.sender, a.row, cfg["bus"]["max_chars"])
             print(f"sent #{n} to {a.to.lower()}" + (f" (row {a.row})" if a.row else ""))
         elif a.cmd == "inbox":

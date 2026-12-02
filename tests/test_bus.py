@@ -69,3 +69,14 @@ def test_area_send_fans_out_to_members_except_sender(cfg, capsys):
     capsys.readouterr()
     assert bus.main(["areas"], cfg=cfg) == 0
     assert capsys.readouterr().out.splitlines() == ["@billing\talpha, beta", "@search\talpha, gamma"]
+
+
+def test_send_refuses_a_name_nobody_reads(cfg, capsys):
+    from conftest import write_threads
+    write_threads(cfg, [["alpha", "alpha", "shell", "-", "-", "-", "-", "-"]])
+    assert bus.main(["send", "alpah", "hi", "--from", "router"], cfg=cfg) == 2
+    assert "no mailbox named 'alpah'" in capsys.readouterr().err
+    assert bus.inbox(cfg.db, "alpah") == []
+    assert bus.main(["send", "alpha", "hi", "--from", "router"], cfg=cfg) == 0
+    assert bus.main(["send", "Router", "hi", "--from", "alpha"], cfg=cfg) == 0
+    assert bus.main(["send", "some-script", "hi", "--from", "alpha", "--any"], cfg=cfg) == 0

@@ -26,6 +26,10 @@ factory bus who
 - Start with a tag (BLOCK, FINISH, READY, ASK), give the row id, your pick, and
   keep it short. Details go in a file or the row; send the path.
 - `--row ID` also logs the message on that row, so the history lives in one place.
+- Send to a thread name, the Router or the owner. A row id or a typo would sit
+  unread with nobody told, so `send` refuses it and lists the known names.
+  `--any` is for a script that reads its own inbox; better, list it in
+  `bus.extra_names`.
 
 ## Areas
 
