@@ -21,6 +21,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -58,12 +59,31 @@ class Git:
             return None
         pr = json.loads(out)["data"]["repository"]["pullRequest"]
         _, checks = self._run("gh", "pr", "checks", number, "--json", "bucket", "-q", "[.[].bucket]")
+        _, view = self._run("gh", "pr", "view", number, "--json", "files,body")
+        v = json.loads(view or "{}")
         return {"head": pr["headRefOid"][:11], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
                 "open_threads": sum(not t["isResolved"] for t in pr["reviewThreads"]["nodes"]),
-                "checks": json.loads(checks or "[]")}
+                "checks": json.loads(checks or "[]"),
+                "files": [f["path"] for f in v.get("files") or []], "body": v.get("body") or ""}
 
 
-def ready_report(number: str, d: dict) -> tuple[list[str], bool]:
+def pair_blocks(d: dict, pairs: list[dict]) -> list[str]:
+    """ships.pairs: a change to paths matching 'touch' must also change a path matching 'need',
+    or say why not in a PR-body line starting with 'line' (for example "Runtime B:")."""
+    out = []
+    for p in pairs:
+        hit = [f for f in d.get("files", []) if re.search(p["touch"], f)]
+        if not hit or any(re.search(p["need"], f) for f in d.get("files", [])):
+            continue
+        tag = p["line"].rstrip(":") + ":"
+        if re.search(rf"^\W*{re.escape(tag)}", d.get("body", ""), re.IGNORECASE | re.MULTILINE):
+            continue
+        out.append(f"BLOCK: changes {len(hit)} file(s) matching {p['touch']!r} and none matching {p['need']!r}. "
+                   f"Change both, or add a PR-body line '{tag} <why it needs no change>'")
+    return out
+
+
+def ready_report(number: str, d: dict, pairs: list[dict] | None = None) -> tuple[list[str], bool]:
     counts = {b: d["checks"].count(b) for b in sorted(set(d["checks"]))}
     lines = [f"#{number} head={d['head']} draft={str(d['draft']).lower()} merge={d['merge']} "
              f"unresolved_threads={d['open_threads']} checks: " + (" ".join(f"{k}={v}" for k, v in counts.items()) or "none")]
@@ -75,6 +95,7 @@ def ready_report(number: str, d: dict) -> tuple[list[str], bool]:
         lines.append("BLOCK: checks failing or still running")
     if d["merge"] == "DIRTY":
         lines.append("BLOCK: conflicts with the base branch")
+    lines += pair_blocks(d, pairs or [])
     if d["merge"] == "UNKNOWN":
         lines.append("NOTE: mergeability not computed yet; run again in a minute")
     return lines, not any(x.startswith("BLOCK") for x in lines)
@@ -186,7 +207,7 @@ def main(argv=None, cfg=None, git=None) -> int:
         if d is None:
             print(f"could not read pull request {a.number} with gh", file=sys.stderr)
             return 2
-        lines, ok = ready_report(a.number.lstrip("#"), d)
+        lines, ok = ready_report(a.number.lstrip("#"), d, cfg["ships"].get("pairs", []))
         print("\n".join(lines))
         return 0 if ok else 1
     if a.cmd == "list":

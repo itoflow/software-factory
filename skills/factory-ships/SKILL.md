@@ -27,6 +27,9 @@ watching (the launch step was seen working), done.
 - Before you say "merge-ready", run `factory ship ready N` and paste its first
   line. It must show draft=false, unresolved_threads=0 and no failing or
   running checks.
+- During a move from one runtime to another, list the pair in `ships.pairs`:
+  `ship ready` then blocks a change to the old side alone unless the PR body
+  says why the new side needs nothing.
 - After a batch of merges, check that every change you queued merged or is
   still queued. A merge queue can drop an entry when others merge first.
 - You own what you build through production. Add the ship row with

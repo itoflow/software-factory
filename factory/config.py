@@ -70,7 +70,8 @@ DEFAULTS: dict = {
             },
         },
     },
-    "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7},
+    # pairs: [{touch = "regex", need = "regex", line = "Prefix:"}] for 'ship ready' (see ships.pair_blocks).
+    "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": []},
     "memory": {"dir": "", "approvals": ""},
     # Price per million tokens, per model family. Empty means the cost sweep shows tokens only.
     "cost": {"prices": {}, "transcripts": "~/.claude/projects"},

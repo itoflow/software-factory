@@ -70,3 +70,14 @@ def test_ready_blocks_on_threads_drafts_and_checks():
     assert ok and lines[0] == "#9 head=abc draft=false merge=CLEAN unresolved_threads=0 checks: pass=2 skipping=1"
     lines, ok = ships.ready_report("9", {**d, "open_threads": 3, "checks": ["pass", "pending"]})
     assert not ok and "BLOCK: 3 unresolved review thread(s)" in lines and "BLOCK: checks failing or still running" in lines
+
+
+def test_ready_blocks_a_change_to_one_side_of_a_pair():
+    pairs = [{"touch": "^old/", "need": "^new/", "line": "New:"}]
+    d = {"head": "a", "draft": False, "merge": "CLEAN", "open_threads": 0, "checks": ["pass"],
+         "files": ["old/agent.py", "README.md"], "body": "Fixes x."}
+    lines, ok = ships.ready_report("3", d, pairs)
+    assert not ok and lines[1].startswith("BLOCK: changes 1 file(s) matching '^old/'")
+    assert ships.ready_report("3", {**d, "files": ["old/a.py", "new/a.py"]}, pairs)[1]
+    assert ships.ready_report("3", {**d, "body": "Fixes x.\n\nNew: reads the same config, no change needed."}, pairs)[1]
+    assert ships.ready_report("3", {**d, "files": ["docs/x.md"]}, pairs)[1]

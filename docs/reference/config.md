@@ -63,6 +63,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `runs.review_bar` | `builtin` | The bar's file: `builtin` (the template in `skills/factory-runs/templates/`), a path, or empty for none. |
 | `runs.kinds.<kind>.cmd` | codex | Placeholders: `{model_flag} {model} {effort} {workdir} {task_dir} {prompt_file}`. |
 | `ships.repo`, `ships.release_ref`, `ships.watch_days` | `.`, `origin/main`, `7` | For `ship check`. |
+| `ships.pairs` | `[]` | For `ship ready`: each `{touch, need, line}` blocks a PR that changes `touch` paths and no `need` path, unless its body has a line starting with `line`. |
 | `memory.dir`, `memory.approvals` | empty | Where `decided` also searches. |
 | `cost.transcripts` | `~/.claude/projects` | Claude Code's transcript folder. |
 | `cost.prices.<family>` | empty | `input`, `output`, `cache_read`, `cache_write` per million tokens. |

@@ -71,6 +71,12 @@ cmd = 'codex {model_flag} -c model_reasoning_effort={effort} -a never -C {workdi
 repo = "."                      # the product repo whose pull requests you ship
 release_ref = "origin/main"     # a merge commit here counts as released
 watch_days = 7
+# While work moves from one runtime to another, a change to the old one alone is half done.
+# 'ship ready' blocks a PR that touches 'touch' paths and no 'need' path, unless its body has a line starting with 'line'.
+# [[ships.pairs]]
+# touch = "^runtime-old/"
+# need = "^runtime-new/"
+# line = "Runtime-new:"
 
 [promise]
 overdue_list_hours = 24         # the sweep lists promises this late for the Router

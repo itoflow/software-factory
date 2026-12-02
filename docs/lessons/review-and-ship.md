@@ -74,3 +74,8 @@
 **What happened.** Several changes were queued to merge together. When others merged first, the queue quietly dropped one entry, and it sat unmerged while everyone thought it was done.
 **Rule.** After each batch of merges, read the queue and check that every change you queued either merged or is still in it.
 **Check.** Prompt rule; `factory ship check` shows a ship still "building" after its batch.
+
+### Half a change during a move
+**What happened.** While the product's agents moved from one runtime to another, changes kept landing on the old runtime alone, so the new one fell behind.
+**Rule.** While a move runs, build for the new side first. A change to the old side alone isn't done: change the new side in the same pull request, or say in it why the new side needs nothing.
+**Check.** `ships.pairs` in the config; `factory ship ready` blocks the pull request until one of the two is there.
