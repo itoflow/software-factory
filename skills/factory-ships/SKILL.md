@@ -24,6 +24,10 @@ factory ship done login
 Stages: building, merged, released (the merge commit is on the release ref),
 watching (the launch step was seen working), done.
 
+- You take your own pull request to merge-ready: mark it ready, fix CI and
+  review feedback, run `ship ready`, add the ship row. If your safety check
+  refuses a routine step (marking ready, re-running checks), send it to the
+  Router to run. Don't wait on the owner; the merge itself stays theirs.
 - Before you say "merge-ready", run `factory ship ready N` and paste its first
   line. It must show draft=false, unresolved_threads=0 and no failing or
   running checks.

@@ -79,3 +79,8 @@
 **What happened.** While the product's agents moved from one runtime to another, changes kept landing on the old runtime alone, so the new one fell behind.
 **Rule.** While a move runs, build for the new side first. A change to the old side alone isn't done: change the new side in the same pull request, or say in it why the new side needs nothing.
 **Check.** `ships.pairs` in the config; `factory ship ready` blocks the pull request until one of the two is there.
+
+### Pull requests that waited on the owner for routine steps
+**What happened.** Threads left their pull requests as drafts, or stopped when a safety check refused a routine step such as marking a PR ready or re-running checks, and asked the owner to do it.
+**Rule.** The thread that opens a pull request takes it to merge-ready itself: marks it ready, fixes CI and review feedback, runs the ready check and registers the ship. If its own safety check refuses a routine pipeline step, it sends the step to the Router, which runs it. Merges, production writes, releases, keys and spend stay the owner's.
+**Check.** Prompt rule; `factory ship ready N` shows what is still open.
