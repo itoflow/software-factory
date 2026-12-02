@@ -39,3 +39,8 @@
 **What happened.** The owner saw only asks and blocks, and couldn't tell which lanes were moving.
 **Rule.** Each update gives one line per active lane before the asks, built from rows, not by waking threads.
 **Check.** `factory track list` and the sweep output; prompt rule for the update.
+
+### Findings that never reached the other threads
+**What happened.** Threads found things other threads needed: a fault class, a changed default. Each told the Router, and the Router, busy routing, did not cross-link them.
+**Rule.** Hand cross-linking to a Planner thread, on a timer, with the raw traffic.
+**Check.** `factory digest` from cron writes new bus traffic (and new pull requests) to a file and sends the Planner one fixed line.

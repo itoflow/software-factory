@@ -3,8 +3,8 @@
   factory sweep [--no-ships] [--no-cost]
 
 Prints one short report: disk, due rows, quiet rows, the owner's open asks,
-thread windows, unread mail, finished runs nobody read, ships owed, and the
-cost line. It stamps <home>/.last_full_scan only when every step ran, and the
+thread windows, unread mail, finished runs nobody read, promises past due
+(and their owners told, once a day), ships owed, and the cost line. It stamps <home>/.last_full_scan only when every step ran, and the
 attention view marks itself STALE when that stamp is old. So a skipped scan
 shows on the owner's screen instead of passing in silence.
 
@@ -67,6 +67,13 @@ def run(cfg, ships: bool = True, cost: bool = True) -> tuple[list[str], bool]:
                        and tracker.find(con, f"run-done-{d.name}")["state"] in tracker.OPEN]
         if unread_runs:
             out.append(f"== finished runs not yet read: {', '.join(sorted(unread_runs))}")
+    try:
+        from . import promise as promisemod
+        out.append("== promises:")
+        out += ["   " + x for x in promisemod.check(cfg)[:20]]
+    except Exception as e:
+        out.append(f"!! promise check failed: {e}")
+        ok = False
     if ships:
         try:
             from . import ships as shipsmod

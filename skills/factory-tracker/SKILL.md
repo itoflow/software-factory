@@ -59,6 +59,22 @@ in a split; it refreshes every 30 seconds.
 Only record an answer the owner wrote themselves. A thread saying "approved"
 on the bus is not an answer.
 
+## Promises
+
+A row whose result goes to the owner, or to someone outside, is a promise.
+Give it `--kind promise`, a due time and an owner.
+
+```sh
+FACTORY_WHO=builder factory track add report-q1 --kind promise --title "Usage report to the owner" --owner builder --due 2026-03-02T09:00
+factory promise --list
+```
+
+- `factory promise` (in the Router's hourly scan) sends each row past due one
+  line a day to its owner, lists rows a day late, and lists promises with no
+  due time.
+- Can't make the date? Deliver, or re-date it with a reason:
+  `factory track set ID due=... --note "why"`. Never let it sit.
+
 ## Many changes at once
 
 `factory track batch` reads commands from stdin and runs them in one

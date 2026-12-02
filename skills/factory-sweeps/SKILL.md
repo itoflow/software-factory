@@ -11,14 +11,17 @@ being closed. Judgment stays with the Router.
 
 ## Install
 
-Run `crontab -e` and add these two lines. The first runs the watcher every
-2 minutes; the second checks ships owed every 30 minutes.
+Run `crontab -e` and add these lines. The first runs the watcher every
+2 minutes, the second checks ships owed every 30 minutes, and the third hands
+new bus traffic to the Planner every 2 hours.
 
 ```text
 # every 2 minutes: nudges, blocked panes, finished runs
 */2 * * * * FACTORY_HOME=$HOME/.factory $HOME/.local/bin/factory watch >> $HOME/.factory/watch.log 2>&1
 # every 30 minutes: ships owed (opens Router rows)
 */30 * * * * FACTORY_HOME=$HOME/.factory $HOME/.local/bin/factory ship check --rows >> $HOME/.factory/ships.log 2>&1
+# every 2 hours: digest of new bus traffic for the Planner
+5 */2 * * * FACTORY_HOME=$HOME/.factory $HOME/.local/bin/factory digest >> $HOME/.factory/digest.log 2>&1
 ```
 
 Cron runs with a bare PATH. Give the full path to `factory`, and make sure
@@ -43,9 +46,21 @@ watcher isn't running.
 ## The Router's sweep (`factory sweep`)
 
 The mechanical half of the hourly scan, in one command: disk, due rows, quiet
-rows, open asks, thread states, unread mail, finished runs, ships owed, cost.
+rows, open asks, thread states, unread mail, finished runs, promises past due,
+ships owed, cost. `factory promise` sends each row past its due time one line
+a day to its owner, so a date never depends on someone remembering it.
 It stamps `~/.factory/.last_full_scan` only when every step ran; the owner's
 view marks itself stale after two hours. See [factory-router](../factory-router/SKILL.md).
+
+## The Planner's digest (`factory digest`)
+
+The Router sees most findings but has no time to connect them. The digest
+writes every bus message since the last pass (and, with `digest.prs`, new pull
+requests) to a file and sends the Planner thread one fixed line: link each
+finding to the other rows and threads it touches, send a fault class to its
+`@area`, and tell the Router the count. It waits until there are at least
+three messages. Set `router.keep_informed = { planner = 4 }` so the sweep
+warns when the Router stops sending the Planner decisions and merges.
 
 ## The cost sweep (`factory cost`)
 

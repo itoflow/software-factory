@@ -25,6 +25,7 @@ max_chars = 4000                # long details go in a file; send the path
 nudge_after_s = 120
 nudge_cooldown_s = 600
 stuck_alert_s = 3600
+extra_names = []                # mailboxes that are not threads; 'bus send' refuses other unknown names
 
 [watch]
 dialog_after_s = 180            # a pane on a permission menu this long goes on the owner's view
@@ -70,6 +71,14 @@ cmd = 'codex {model_flag} -c model_reasoning_effort={effort} -a never -C {workdi
 repo = "."                      # the product repo whose pull requests you ship
 release_ref = "origin/main"     # a merge commit here counts as released
 watch_days = 7
+
+[promise]
+overdue_list_hours = 24         # the sweep lists promises this late for the Router
+
+[digest]
+planner = "planner"             # who links findings across rows and threads
+min_messages = 3
+prs = false                     # also list pull requests opened since the last pass
 
 [memory]
 dir = ""                        # example: "~/.claude/projects/<project>/memory"

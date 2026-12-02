@@ -48,3 +48,25 @@ def test_watch_until_takes_a_relative_time(cfg):
     assert ships.main(["launched", "g", "--watch-until", "+7d"], cfg=cfg) == 0
     until = tracker.connect(cfg.db).execute("SELECT watch_until FROM ships WHERE id='g'").fetchone()[0]
     assert until == (dt.datetime.now(dt.UTC) + dt.timedelta(days=7)).date().isoformat()
+
+
+def test_owner_gets_the_row_and_one_line(cfg):
+    assert ships.main(["add", "g", "--title", "G", "--prs", "5", "--owner", "Builder", "--after-release", "turn it on"], cfg=cfg) == 0
+    con = ships.connect(cfg.db)
+    git = FakeGit()
+    git.prs["5"] = ("MERGED", "s5")
+    git.on_release.add("s5")
+    out = ships.check(con, git, rows=True)
+    assert "told builder: ship-owed-g" in out
+    assert tracker.get(con, "ship-owed-g")["owner"] == "builder"
+    ships.check(con, git, rows=True)
+    from factory import bus
+    assert [m["text"][:10] for m in bus.inbox(cfg.db, "builder")] == ["SHIP CHECK"]
+
+
+def test_ready_blocks_on_threads_drafts_and_checks():
+    d = {"head": "abc", "draft": False, "merge": "CLEAN", "open_threads": 0, "checks": ["pass", "pass", "skipping"]}
+    lines, ok = ships.ready_report("9", d)
+    assert ok and lines[0] == "#9 head=abc draft=false merge=CLEAN unresolved_threads=0 checks: pass=2 skipping=1"
+    lines, ok = ships.ready_report("9", {**d, "open_threads": 3, "checks": ["pass", "pending"]})
+    assert not ok and "BLOCK: 3 unresolved review thread(s)" in lines and "BLOCK: checks failing or still running" in lines

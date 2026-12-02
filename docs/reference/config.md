@@ -16,6 +16,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `runs/<name>/` | One folder per run: `prompt.md`, `started`, `owner`, `kind`, `last.md`, and the watcher's marks `reported`, `fallback`. |
 | `watch_state.json`, `watch.heartbeat` | The watcher's memory and its last pass time. |
 | `.last_full_scan` | When the last full sweep finished. The attention view reads it. |
+| `.digest_state.json`, `digests/` | The digest's last message id and pass time, and the digest files. |
 
 ## Environment
 
@@ -44,6 +45,12 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `bus.max_chars` | `4000` | Longer messages are refused: send a file path. |
 | `bus.nudge_after_s`, `bus.nudge_cooldown_s` | `120`, `600` | When and how often the watcher nudges. |
 | `bus.stuck_alert_s` | `3600` | Unread this long: alert the Router. |
+| `bus.extra_names` | `[]` | Mailboxes that are not threads but are read, such as a script that polls its inbox. Other names are refused. |
+| `promise.overdue_list_hours` | `24` | `promise` lists rows this late for the Router. |
+| `digest.planner` | `planner` | Who gets the digest line. |
+| `digest.min_messages` | `3` | Fewer new messages (and no new pull requests): wait for the next pass. |
+| `digest.skip_senders` | watch, ship-check, promise, digest | Machine senders left out of the digest. |
+| `digest.prs` | `false` | Also list pull requests opened since the last pass (`gh pr list` in `ships.repo`). |
 | `watch.dialog_after_s` | `180` | A pane on a dialog this long goes on the owner's view. |
 | `watch.run_idle_s` | `1200` | A run window unchanged this long, without `last.md`, gets a fallback. |
 | `watch.notify` | `true` | macOS notifications for blocked panes and finished runs. |

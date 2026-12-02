@@ -10,7 +10,9 @@
   factory run ...          start a cross-model run in its own window
   factory watch            the 2-minute cron pass: nudges, blocked panes, finished runs
   factory sweep            the Router's mechanical scan
-  factory ship ...         follow a feature from merge to users
+  factory ship ...         follow a feature from merge to users; 'ship ready N' before saying merge-ready
+  factory promise          dated rows past due: one line a day to the owner of each
+  factory digest           hand new bus traffic and pull requests to the Planner
   factory cost             token use per session, and wasteful patterns
   factory leakcheck        scan a repo against a private deny-list
   factory init             create the factory home with an example config
@@ -101,6 +103,10 @@ def main(argv=None) -> int:
         from .sweep import main as m
     elif cmd == "ship":
         from .ships import main as m
+    elif cmd == "promise":
+        from .promise import main as m
+    elif cmd == "digest":
+        from .digest import main as m
     elif cmd == "cost":
         from .cost import main as m
     elif cmd == "leakcheck":

@@ -28,14 +28,14 @@ Who is writing: `--who NAME` or `FACTORY_WHO=NAME`. Required for every write.
 Fields: `title kind state owner waits_on link due_utc next_check_utc last_heard_utc
 last_checked_utc flag tier ask pick rank answer answered_utc notes`.
 States: `open waiting parked done dropped`. Kinds: `build run ask decision gate
-watch cleanup handover objective review`. Tiers: `0` not the owner's, `1` answer
+watch cleanup handover objective review promise`. Tiers: `0` not the owner's, `1` answer
 now, `2` next, `3` later, `4` waiting.
 
 ## Bus
 
 | Command | Does |
 | --- | --- |
-| `factory bus send TO TEXT [--row ID] [--from NAME]` | Send. With `--row`, also logs on the row. Max 4,000 characters. |
+| `factory bus send TO TEXT [--row ID] [--from NAME] [--any]` | Send. With `--row`, also logs on the row. Max 4,000 characters. Refuses (exit 2) a name that is not a thread, the Router, the owner or in `bus.extra_names`, unless `--any`. |
 | `factory bus inbox NAME [--peek]` | Read and mark read, oldest first. `--peek` shows them and leaves them unread. |
 | `factory bus who` | Unread counts and the oldest age per recipient. |
 | `factory bus send @AREA TEXT [--row ID]` | One copy to every other thread listed for that area in threads.tsv. |
@@ -62,7 +62,11 @@ now, `2` next, `3` later, `4` waiting.
 | --- | --- |
 | `factory watch [--dry-run]` | One watcher pass. Cron: every 2 min. |
 | `factory sweep [--no-ships] [--no-cost]` | The Router's mechanical scan. Exit 1 if a step failed (then it doesn't stamp). |
-| `factory ship add/launched/done/list/check [--rows]` | Ship rows. Cron `check --rows` every 30 min. |
+| `factory ship add ID --title T [--prs N,N] [--owner NAME] [--after-release S] [--watch S]` | Register a ship before asking for the merge. The owner (default: the Router) gets its owed rows. |
+| `factory ship launched/done/list/check [--rows]` | Ship rows. Cron `check --rows` every 30 min; it opens owed rows for the owner and sends them one line. |
+| `factory ship ready N` | What "merge-ready" must show for pull request N. Exit 1 names each blocker: draft, unresolved threads, failing or running checks, conflicts. Needs `gh`. |
+| `factory promise [--dry-run] [--list]` | Dated rows past due: one bus line a day to each row's owner; lists rows a day late and `promise` rows with no due time. In the hourly scan. |
+| `factory digest [--dry-run]` | New bus messages (and, with `digest.prs`, new pull requests) to a file; one line to the Planner. Cron every few hours. |
 | `factory cost [--hours 4] [--json]` | Turns, tokens, compactions per Claude Code session; flags. |
 
 ## Other

@@ -3,9 +3,15 @@
 Stages: building -> merged -> released (merge commit on the release ref) ->
 watching (launched: the step that turns it on was seen working) -> done.
 A merged pull request is not a shipped feature. When a feature is released but
-not launched, 'check --rows' opens a due row for the Router naming the owed step.
+not launched, 'check --rows' opens a due row for the ship's owner naming the
+owed step, and sends the owner one bus line. Whoever registers a ship owns it
+through release, launch and the watch after; the Router is only the default.
 
-  factory ship add ID --title T --prs 12,13 --after-release "turn on the flag" --watch "daily users > 0"
+'ready N' prints what "merge-ready" must show for pull request N: not a draft,
+no unresolved review threads, no failing or running checks, no conflicts.
+
+  factory ship add ID --title T --prs 12,13 --owner NAME --after-release "turn on the flag" --watch "daily users > 0"
+  factory ship ready N
   factory ship launched ID [--watch-until +7d|YYYY-MM-DD]
   factory ship done ID | list | check [--rows]
 """
@@ -40,6 +46,39 @@ class Git:
         r = subprocess.run(args, cwd=self.repo, capture_output=True, text=True, timeout=60)
         return r.returncode, r.stdout.strip()
 
+    def ready(self, number: str) -> dict | None:
+        q = ("query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){"
+             "headRefOid isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
+        rc, repo = self._run("gh", "repo", "view", "--json", "owner,name", "-q", '.owner.login + "/" + .name')
+        if rc or "/" not in repo:
+            return None
+        o, n = repo.split("/", 1)
+        rc, out = self._run("gh", "api", "graphql", "-f", f"query={q}", "-f", f"o={o}", "-f", f"n={n}", "-F", f"p={number}")
+        if rc:
+            return None
+        pr = json.loads(out)["data"]["repository"]["pullRequest"]
+        _, checks = self._run("gh", "pr", "checks", number, "--json", "bucket", "-q", "[.[].bucket]")
+        return {"head": pr["headRefOid"][:11], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
+                "open_threads": sum(not t["isResolved"] for t in pr["reviewThreads"]["nodes"]),
+                "checks": json.loads(checks or "[]")}
+
+
+def ready_report(number: str, d: dict) -> tuple[list[str], bool]:
+    counts = {b: d["checks"].count(b) for b in sorted(set(d["checks"]))}
+    lines = [f"#{number} head={d['head']} draft={str(d['draft']).lower()} merge={d['merge']} "
+             f"unresolved_threads={d['open_threads']} checks: " + (" ".join(f"{k}={v}" for k, v in counts.items()) or "none")]
+    if d["draft"]:
+        lines.append("BLOCK: still a draft")
+    if d["open_threads"]:
+        lines.append(f"BLOCK: {d['open_threads']} unresolved review thread(s)")
+    if counts.get("fail") or counts.get("pending"):
+        lines.append("BLOCK: checks failing or still running")
+    if d["merge"] == "DIRTY":
+        lines.append("BLOCK: conflicts with the base branch")
+    if d["merge"] == "UNKNOWN":
+        lines.append("NOTE: mergeability not computed yet; run again in a minute")
+    return lines, not any(x.startswith("BLOCK") for x in lines)
+
     def fetch(self) -> bool:
         remote, _, branch = self.ref.partition("/")
         return self._run("git", "fetch", "-q", remote, branch)[0] == 0 if branch else True
@@ -58,7 +97,15 @@ class Git:
 def connect(db):
     con = tracker.connect(db)
     con.execute(SCHEMA)
+    if "owner" not in [r[1] for r in con.execute("PRAGMA table_info(ships)")]:
+        con.execute("ALTER TABLE ships ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
     return con
+
+
+def _owe(con, rid: str, owner: str, router: str, title: str, notices: list) -> None:
+    """Open the row for the ship's owner; on first open, queue one line to an owner who is not the Router."""
+    if tracker.ensure_open(con, rid, WHO, title, kind="ask", owner=owner, next_check_utc="now") != "kept" and owner != router:
+        notices.append((owner, rid, f"SHIP CHECK: {title}. Yours to do; report to {router} when done."))
 
 
 def check(con, git, rows: bool = False, router: str = "router") -> list[str]:
@@ -66,6 +113,7 @@ def check(con, git, rows: bool = False, router: str = "router") -> list[str]:
     if not git.fetch():
         lines.append("git fetch failed; the release stage may be stale")
     t = fmt(now())
+    notices: list = []
     for s in con.execute("SELECT * FROM ships WHERE stage != 'done' ORDER BY id").fetchall():
         prs = [p.strip().lstrip("#") for p in s["prs"].split(",") if p.strip()]
         stage = s["stage"]
@@ -88,15 +136,15 @@ def check(con, git, rows: bool = False, router: str = "router") -> list[str]:
             lines.append(f"{'WATCH ENDS' if ended else 'WATCHING'}  {s['id']}: {s['watch']} (until {s['watch_until']})")
         if rows:
             owed_id, end_id = f"ship-owed-{s['id']}", f"ship-watch-end-{s['id']}"
+            owner = s["owner"] or router
             if stage == "released":
-                tracker.ensure_open(con, owed_id, WHO, f"Ship {s['id']} is released but not launched. Do now: "
-                                    f"{s['after_release'] or 'name the launch step'}; then 'factory ship launched {s['id']}'",
-                                    kind="ask", owner=router, next_check_utc="now")
+                _owe(con, owed_id, owner, router, f"Ship {s['id']} is released but not launched. Do now: "
+                     f"{s['after_release'] or 'name the launch step'}; then 'factory ship launched {s['id']}'", notices)
             else:
                 tracker.ensure_closed(con, owed_id, WHO, "ship moved on")
             if ended:
-                tracker.ensure_open(con, end_id, WHO, f"Ship {s['id']} watch ended: read the result ({s['watch']}), "
-                                    f"then 'factory ship done {s['id']}'", kind="ask", owner=router, next_check_utc="now")
+                _owe(con, end_id, owner, router, f"Ship {s['id']} watch ended: read the result ({s['watch']}), "
+                     f"then 'factory ship done {s['id']}'", notices)
             else:
                 tracker.ensure_closed(con, end_id, WHO, "watch still running")
     if rows:
@@ -104,6 +152,12 @@ def check(con, git, rows: bool = False, router: str = "router") -> list[str]:
             tracker.ensure_closed(con, f"ship-owed-{d['id']}", WHO, "ship done")
             tracker.ensure_closed(con, f"ship-watch-end-{d['id']}", WHO, "ship done")
     con.commit()
+    if notices:
+        from . import bus
+        db = con.execute("PRAGMA database_list").fetchone()[2]
+        for owner, rid, text in notices:
+            bus.send(db, owner, text, WHO)
+            lines.append(f"told {owner}: {rid}")
     return lines or ["ships: nothing owed"]
 
 
@@ -113,6 +167,8 @@ def main(argv=None, cfg=None, git=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("add"); s.add_argument("id"); s.add_argument("--title", required=True)
     s.add_argument("--prs", default=""); s.add_argument("--after-release", default=""); s.add_argument("--watch", default="")
+    s.add_argument("--owner", default="", help="who follows it to users (default: the Router)")
+    s = sub.add_parser("ready"); s.add_argument("number")
     s = sub.add_parser("launched"); s.add_argument("id"); s.add_argument("--watch-until")
     s = sub.add_parser("done"); s.add_argument("id")
     sub.add_parser("list")
@@ -124,17 +180,26 @@ def main(argv=None, cfg=None, git=None) -> int:
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
         print("\n".join(check(con, git, a.rows, cfg["router"]["name"])))
         return 0
+    if a.cmd == "ready":
+        git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
+        d = git.ready(a.number.lstrip("#"))
+        if d is None:
+            print(f"could not read pull request {a.number} with gh", file=sys.stderr)
+            return 2
+        lines, ok = ready_report(a.number.lstrip("#"), d)
+        print("\n".join(lines))
+        return 0 if ok else 1
     if a.cmd == "list":
-        for s in con.execute("SELECT id, stage, prs, title FROM ships ORDER BY stage, id"):
-            print(f"{s['stage']:9} {s['id']:24} {s['prs']:12} {s['title']}")
+        for s in con.execute("SELECT id, stage, prs, owner, title FROM ships ORDER BY stage, id"):
+            print(f"{s['stage']:9} {s['id']:24} {s['prs']:12} {s['owner'] or cfg['router']['name']:10} {s['title']}")
         return 0
     if a.cmd != "add" and not con.execute("SELECT 1 FROM ships WHERE id=?", (a.id,)).fetchone():
         print(f"no ship {a.id!r}", file=sys.stderr)
         return 1
     with con:
         if a.cmd == "add":
-            con.execute("INSERT INTO ships (id,title,prs,after_release,watch,updated_utc) VALUES (?,?,?,?,?,?)",
-                        (a.id, a.title, a.prs, a.after_release, a.watch, t))
+            con.execute("INSERT INTO ships (id,title,prs,after_release,watch,owner,updated_utc) VALUES (?,?,?,?,?,?,?)",
+                        (a.id, a.title, a.prs, a.after_release, a.watch, a.owner.lower(), t))
         elif a.cmd == "launched":
             until = (parse_when(a.watch_until) or "")[:10] or (dt.date.today() + dt.timedelta(days=cfg["ships"]["watch_days"])).isoformat()
             con.execute("UPDATE ships SET stage='watching', launched_utc=?, watch_until=?, updated_utc=? WHERE id=?", (t, until, t, a.id))

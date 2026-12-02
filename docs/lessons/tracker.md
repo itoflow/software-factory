@@ -83,3 +83,8 @@ after searching every tracker with two or three wordings, and say what you
 searched.
 **Check.** A pre-tool hook can refuse an issue-create call whose body has no
 "Searched:" line. Not part of this repo.
+
+### A promise with no date
+**What happened.** A result promised to the owner had no due time. It slipped for days and only came up when the owner asked.
+**Rule.** A row whose result goes to the owner or outside is a promise: it has a due time and an owner. Deliver it on time, or re-date it with a reason.
+**Check.** `factory promise`: a row past due tells its owner once a day, rows a day late show in the Router's scan, and a `promise` row with no due time is listed.

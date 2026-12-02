@@ -29,7 +29,13 @@ DEFAULTS: dict = {
         "nudge_cooldown_s": 600,
         "stuck_alert_s": 3600,
         "stuck_alert_cooldown_s": 21600,
+        # Mailboxes that are not threads but are read (a script that polls its inbox, say).
+        "extra_names": [],
     },
+    # factory promise: a dated row past due gets one bus line a day to its owner.
+    "promise": {"overdue_list_hours": 24},
+    # factory digest: hand new bus traffic (and new pull requests) to the Planner thread.
+    "digest": {"planner": "planner", "min_messages": 3, "skip_senders": ["watch", "ship-check", "promise", "digest"], "prs": False},
     "watch": {"dialog_after_s": 180, "run_idle_s": 1200, "notify": True},
     "disk": {"path": "/", "min_free_gb": 20},
     # How to start an agent in a thread window. {prompt_file} is the brief; it is
