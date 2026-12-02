@@ -54,3 +54,8 @@
 **What happened.** A multi-day job needed a human yes for each step, and agents proposed grinding through it.
 **Rule.** A job that needs a yes per step is a design problem. Flag it; don't polish the workaround.
 **Check.** Prompt rule.
+
+### An ask that recorded facts already answered
+**What happened.** A thread said two environments shared one key and asked the owner to rule on the risk. The notes already recorded the opposite, and the Router passed the ask on without checking.
+**Rule.** Before raising an ask, check the thread's claim against recorded facts: memory, earlier answers, the config. An ask built on a wrong claim costs the owner a reply and their trust.
+**Check.** `factory decided WORDS` searches recorded answers and memory; the Router runs it before any ask goes on the owner's view.

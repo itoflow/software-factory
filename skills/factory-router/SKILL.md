@@ -25,10 +25,13 @@ Every hour (a cron line or your own timer types "run the scan" into your pane):
    `no window`, act now. A permission prompt is the owner's: it is already on
    their view. A thread waiting on you gets your answer in this scan.
 4. **Asks.** Before anything goes to the owner, run `factory decided <two words>`.
-   If they already ruled, act on the ruling. Otherwise raise it once, as a row:
+   If they already ruled, act on the ruling. Check the thread's claim against
+   recorded facts (memory, earlier answers, the config) before passing it on:
+   an ask built on a wrong claim wastes the owner's reply. Otherwise raise it once, as a row:
    `factory track set ID tier=1 ask="..." pick="..."`. Keep tier 1 to three rows.
-5. **Ships.** Each `RELEASED, NOT LAUNCHED` line names a step owed now. Do it or
-   send it to its owner in this scan.
+5. **Promises and ships.** A promise a day late is yours to chase: deliver or
+   re-date with a reason. Each `RELEASED, NOT LAUNCHED` line names a step owed
+   now; its owner already has a row and a line, so check they act on it.
 6. **Cost.** Act on each flag in the same scan: stop waking idle threads,
    close finished ones, hand a churning thread's work to a fresh run.
 7. **Update.** End with one short message to the owner: what waits on them
@@ -62,6 +65,10 @@ to answer it.
 - Don't relay between threads. Tell them to message each other and log on
   the row.
 - When three fixes pile up on one mechanism, stop and ask for a simpler design.
+- A repo-wide CI or security failure that no thread caused goes to its owner
+  as a flag, with the evidence. Threads don't pick the fix or add exceptions.
+- After a batch of merges, check the merge queue: an entry can drop out when
+  others merge first.
 
 See [lessons for the Router and tracker](../../docs/lessons/tracker.md) and
 [roles](../../docs/explanation/roles.md).
@@ -73,3 +80,5 @@ See [lessons for the Router and tracker](../../docs/lessons/tracker.md) and
 3. `factory threads start`.
 4. Add the watcher to cron ([factory-sweeps](../factory-sweeps/SKILL.md)).
 5. Ask the owner to keep `factory attention --watch` open in a split.
+6. Write one entry file every agent reads first, whatever its model
+   ([template](templates/START_HERE.md)). Point each brief at it.

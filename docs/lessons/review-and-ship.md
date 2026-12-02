@@ -54,3 +54,23 @@
 **What happened.** Releases were handed to feature threads, and nobody checked the whole production surface afterwards.
 **Rule.** One thread owns releases and checks every changed surface on staging, then production.
 **Check.** Prompt rule; see [roles](../explanation/roles.md).
+
+### Merge-ready with open review threads
+**What happened.** A pull request was reported merge-ready while three review threads were still unresolved. The owner found them.
+**Rule.** Before saying "merge-ready", run the check and paste its first line: not a draft, no unresolved threads, no failing or running checks, no conflicts.
+**Check.** `factory ship ready N` exits 1 and names each blocker.
+
+### Merged is not the end of the job
+**What happened.** Features reached production and nobody ran the check that showed users had them, because the thread that built it thought the Router would.
+**Rule.** Whoever builds a feature owns it through release, launch and the watch after.
+**Check.** `factory ship add ... --owner NAME`; `ship check --rows` opens the owed row for that owner and sends them one line.
+
+### A repo-wide failure you didn't cause
+**What happened.** A security scan and a CI job failed on every branch for a reason no open change caused. A thread picked its own fix and added an exception to get its change through.
+**Rule.** A repo-wide CI or security failure you didn't cause goes to its owner as a flag, with the evidence. Don't pick the fix and don't add an exception.
+**Check.** Prompt rule.
+
+### A merge queue can drop an entry
+**What happened.** Several changes were queued to merge together. When others merged first, the queue quietly dropped one entry, and it sat unmerged while everyone thought it was done.
+**Rule.** After each batch of merges, read the queue and check that every change you queued either merged or is still in it.
+**Check.** Prompt rule; `factory ship check` shows a ship still "building" after its batch.
