@@ -11,7 +11,10 @@ ours. Names, paths and anything about our product stay out. A private
 deny-list and a second-model review check that.
 
 In this phase the two can drift. When we change our private setup, we copy
-the change here by hand.
+the change here by hand. So that this never waits on someone remembering, a
+daily cron script (no model call) lists the private factory files changed since
+the last push here and sends the thread that keeps this repo one line to port
+them.
 
 ## Phase 2: our factory runs on this repo
 
