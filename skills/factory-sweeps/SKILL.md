@@ -22,6 +22,8 @@ new bus traffic to the Planner every 2 hours.
 */30 * * * * FACTORY_HOME=$HOME/.factory $HOME/.local/bin/factory ship check --rows >> $HOME/.factory/ships.log 2>&1
 # every 2 hours: digest of new bus traffic for the Planner
 5 */2 * * * FACTORY_HOME=$HOME/.factory $HOME/.local/bin/factory digest >> $HOME/.factory/digest.log 2>&1
+# once a day: remove git worktrees nobody needs (run once without --apply first and read the list)
+8 3 * * * FACTORY_HOME=$HOME/.factory $HOME/.local/bin/factory reap --apply >> $HOME/.factory/reap.log 2>&1
 ```
 
 Cron runs with a bare PATH. Give the full path to `factory`, and make sure
@@ -39,6 +41,7 @@ that found nothing.
 | Pane at a usage limit | Row for the Router: move the work or wait |
 | A run's `last.md` | Due row for the run's owner |
 | A run window gone, or frozen 20 min, with no `last.md` | Fallback `last.md` and the same row |
+| Free disk under `disk.min_free_gb` | Bus alert to the Router (repeats every 6 h while low); one line when it recovers |
 
 It writes `~/.factory/watch.heartbeat` each pass. If that file is old, the
 watcher isn't running.
@@ -61,6 +64,15 @@ finding to the other rows and threads it touches, send a fault class to its
 `@area`, and tell the Router the count. It waits until there are at least
 three messages. Set `router.keep_informed = { planner = 4 }` so the sweep
 warns when the Router stops sending the Planner decisions and merges.
+
+## The worktree reaper (`factory reap`)
+
+Agents open a worktree per task and rarely remove one; each holds a checkout
+and its build output. `reap` removes a worktree only when it is clean, its
+HEAD is on a remote branch, no thread, pane or process uses it, and its pull
+requests are all merged or closed (or it has none and is older than
+`reap.min_age_days`). It re-checks just before removing, never forces, and
+never touches remote branches. Each kept worktree prints its reason.
 
 ## The cost sweep (`factory cost`)
 

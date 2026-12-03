@@ -37,7 +37,9 @@ DEFAULTS: dict = {
     # factory digest: hand new bus traffic (and new pull requests) to the Planner thread.
     "digest": {"planner": "planner", "min_messages": 3, "skip_senders": ["watch", "ship-check", "promise", "digest"], "prs": False},
     "watch": {"dialog_after_s": 180, "run_idle_s": 1200, "notify": True},
-    "disk": {"path": "/", "min_free_gb": 20},
+    "disk": {"path": "/", "min_free_gb": 20, "alert_cooldown_s": 21600, "recover_margin_gb": 5},
+    # factory reap: worktrees with no open PR and no commits younger than this are candidates.
+    "reap": {"repos": [], "min_age_days": 7},
     # How to start an agent in a thread window. {prompt_file} is the brief; it is
     # passed with "$(cat ...)" so long briefs survive tmux.
     "agents": {

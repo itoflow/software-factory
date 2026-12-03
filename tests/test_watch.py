@@ -102,3 +102,19 @@ def test_frozen_run_window_gets_a_fallback_after_idle_time(setup):
     clock.t += cfg["watch"]["run_idle_s"] + 1
     make(cfg, panes_, clock, []).run()
     assert "has not changed" in (d / "last.md").read_text()
+
+
+def test_disk_low_alerts_once_then_recovers(cfg):
+    from factory import bus, watch
+    free = [5.0]
+    w = watch.Watcher(cfg, windows_fn=lambda: set(), capture_fn=lambda t: None, clock=lambda: 1000.0, free_gb_fn=lambda: free[0])
+    w.disk()
+    w.disk()
+    msgs = bus.inbox(cfg.db, "router")
+    assert len(msgs) == 1 and msgs[0]["text"].startswith("DISK LOW: 5 GB")
+    free[0] = 22.0
+    w.disk()
+    assert bus.inbox(cfg.db, "router") == []
+    free[0] = 30.0
+    w.disk()
+    assert bus.inbox(cfg.db, "router")[0]["text"].startswith("Disk recovered")

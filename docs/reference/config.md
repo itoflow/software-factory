@@ -54,7 +54,9 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `watch.dialog_after_s` | `180` | A pane on a dialog this long goes on the owner's view. |
 | `watch.run_idle_s` | `1200` | A run window unchanged this long, without `last.md`, gets a fallback. |
 | `watch.notify` | `true` | macOS notifications for blocked panes and finished runs. |
-| `disk.path`, `disk.min_free_gb` | `/`, `20` | The sweep warns below this. |
+| `disk.path`, `disk.min_free_gb` | `/`, `20` | The sweep warns below this, and the watcher alerts the Router. |
+| `disk.alert_cooldown_s`, `disk.recover_margin_gb` | `21600`, `5` | The watcher repeats a low-disk alert this often, and says "recovered" once free space is this far above the floor. |
+| `reap.repos`, `reap.min_age_days` | `[]`, `7` | Repos `reap` checks (default: `ships.repo`); a branch with no pull request is kept until its last commit is this old. |
 | `agents.<name>.start`, `.resume` | claude, codex, shell | Commands to start or resume a thread. Placeholders: `{name} {model} {effort} {session_id} {prompt_file}`. |
 | `runs.efforts` | `["high", "xhigh"]` | Efforts a run may use; anything else is refused. |
 | `runs.default_effort` | `high` | |

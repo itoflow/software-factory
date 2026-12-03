@@ -42,8 +42,13 @@
 
 ### A full disk stops everything
 **What happened.** Large builds can fill a shared disk and stop everything on it.
-**Rule.** Check free space before large builds.
-**Check.** `factory sweep` warns below `disk.min_free_gb`.
+**Rule.** Check free space before large builds. Know what grows, and clear it before the disk fills.
+**Check.** `factory sweep` warns below `disk.min_free_gb`, and `factory watch` alerts the Router within two minutes of crossing it. An hourly check was too slow: the disk filled between two scans.
+
+### Worktrees pile up
+**What happened.** Agents opened a worktree for each task and left it behind. Hundreds built up, each with a checkout and build output, and they took a large share of the disk.
+**Rule.** Remove a worktree once nothing needs it: clean, its commits on the remote, nobody working in it, its pull requests closed. Keep it if any of that is unclear.
+**Check.** `factory reap` lists each worktree with its reason to keep it; `--apply` from cron removes the rest.
 
 ### Customer names in shared places
 **What happened.** Work asked for by one customer is easy to name after them: in a branch, a pull request, an issue or a prompt.

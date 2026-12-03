@@ -12,6 +12,10 @@ Each pass:
   3. Runs: a run whose last.md has landed gets a due row for its owner. A run
      whose window closed, or whose pane has not changed for run_idle_s, gets a
      fallback last.md so nobody waits forever.
+  4. Disk: free space under disk.min_free_gb sends the Router one alert (again
+     every disk.alert_cooldown_s while it stays low), and one line when it
+     recovers. A full disk can corrupt the tracker database, so an hourly scan
+     is too slow to catch it.
 
   factory watch [--dry-run]
 
@@ -24,6 +28,7 @@ import hashlib
 import json
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -52,7 +57,8 @@ def notify(title: str, text: str) -> None:
 
 
 class Watcher:
-    def __init__(self, cfg, capture_fn=None, windows_fn=None, send_fn=None, notify_fn=None, clock=None, dry_run=False):
+    def __init__(self, cfg, capture_fn=None, windows_fn=None, send_fn=None, notify_fn=None, clock=None, dry_run=False,
+                 free_gb_fn=None):
         self.cfg = cfg
         self.capture = capture_fn or (lambda target: panes.capture(target, ansi=True))
         self.windows = windows_fn or (lambda: windows(cfg.session))
@@ -60,6 +66,7 @@ class Watcher:
         self.notify = notify_fn or (notify if cfg["watch"].get("notify", True) else (lambda *a: None))
         self.clock = clock or time.time
         self.dry = dry_run
+        self.free_gb = free_gb_fn or (lambda: shutil.disk_usage(cfg["disk"]["path"]).free / 1e9)
         self.state_path = cfg.path("watch_state.json")
         try:
             self.state = json.loads(self.state_path.read_text())
@@ -194,6 +201,27 @@ class Watcher:
                 (d / "reported").write_text(fmt_s_ep(now))
                 self.notify("Run finished", f"{name} -> {owner}")
 
+    # ---- 4. disk
+    def disk(self) -> None:
+        try:
+            free = self.free_gb()
+        except OSError:
+            return
+        d, now, router = self.cfg["disk"], self.clock(), self.cfg["router"]["name"]
+        if free < d["min_free_gb"]:
+            if "disk:low" in self.state and now - self.state["disk:low"] < d["alert_cooldown_s"]:
+                return
+            self.state["disk:low"] = now
+            self.say(f"DISK LOW {free:.0f} GB")
+            if not self.dry:
+                bus.send(self.cfg.db, router, f"DISK LOW: {free:.0f} GB free on {d['path']} (floor {d['min_free_gb']} GB). "
+                         "Find what grows and have its owner clear it; 'factory reap' lists worktrees safe to remove.", sender=WHO)
+        elif "disk:low" in self.state and free >= d["min_free_gb"] + d["recover_margin_gb"]:
+            del self.state["disk:low"]
+            self.say(f"DISK OK {free:.0f} GB")
+            if not self.dry:
+                bus.send(self.cfg.db, router, f"Disk recovered: {free:.0f} GB free on {d['path']}.", sender=WHO)
+
     def run(self) -> list[str]:
         threads = load_threads(self.cfg.threads_file)
         live = self.windows()
@@ -205,6 +233,7 @@ class Watcher:
             self.runs(con, live)
         con.close()
         self.mail(threads, live)
+        self.disk()
         if not self.dry:
             tmp = self.state_path.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.state, sort_keys=True))
