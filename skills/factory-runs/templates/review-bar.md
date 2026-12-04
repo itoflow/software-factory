@@ -9,3 +9,12 @@ Report each finding with:
 For a FIX, propose the simplest change; removing code counts. Don't propose new mechanisms, settings or layers for a LIMIT. Check whether the problem is already fixed on the base branch before reporting it.
 
 A path real users reach is not test tooling: fix those, and don't shrink the scope to dodge a real finding.
+
+**Shared rules first.** For each rule the change adds or edits (how a record is
+opened, how a value or a time window is computed, which service handles a
+case, what counts as missing data, a check or a limit), name the module that
+already owns that rule. If the change re-implements it, wraps it in its own
+filter, or branches on something the owner already decides, report it as a
+FIX: call the owner, or change the owner for every caller. When two modules
+each hold a copy of a rule and neither is the owner, the change is blocked
+until whoever owns the design names one.

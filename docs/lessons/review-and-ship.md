@@ -84,3 +84,13 @@
 **What happened.** Threads left their pull requests as drafts, or stopped when a safety check refused a routine step such as marking a PR ready or re-running checks, and asked the owner to do it.
 **Rule.** The thread that opens a pull request takes it to merge-ready itself: marks it ready, fixes CI and review feedback, runs the ready check and registers the ship. If its own safety check refuses a routine pipeline step, it sends the step to the Router, which runs it. Merges, production writes, releases, keys and spend stay the owner's.
 **Check.** Prompt rule; `factory ship ready N` shows what is still open.
+
+### A second copy of a shared rule
+**What happened.** A change needed a rule another module already owned. It wrote its own copy, which handled one case differently. The planner and the design review both missed it; only a later check caught it.
+**Rule.** Every rule has one owner module. A change that needs it calls the owner or changes the owner for every caller. Two copies with no named owner block the change until the design owner names one.
+**Check.** The review bar asks each review run to name the owner of every rule the change adds or edits.
+
+### A merge restarted a long job
+**What happened.** A long job ran on a service that redeploys whenever files under its watch paths change. A merge that touched those paths redeployed the service and ended the job partway through.
+**Rule.** While a long job runs, check each merge against the watch paths of the service running it, and hold the merges that touch them, or plan the restart.
+**Check.** Prompt rule; a small script can compare a pull request's files with the service's watch paths.
