@@ -49,3 +49,8 @@
 **What happened.** A build ran at an effort the owner hadn't set.
 **Rule.** Efforts are capped in config, not in prompts.
 **Check.** `factory run` refuses an effort outside `runs.efforts`.
+
+### A rule in the brief did not stop a local database
+**What happened.** Every run brief said not to start a local test database on the shared machine. Runs started them anyway, and each left behind one of the machine's few shared-memory slots. When they filled, every thread's database tests failed. A first fix that only put stand-ins on `PATH` did nothing: the agent CLI runs each command in a login shell, which rebuilds `PATH` from the user's startup files.
+**Rule.** When a brief rule fails once, make the action fail. Test the block inside a real run, not only in your own shell.
+**Check.** `runs.refuse` gives each listed program a stand-in that prints where to run instead and exits 97; zsh startup files put the stand-ins first again after the user's own.

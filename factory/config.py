@@ -64,6 +64,9 @@ DEFAULTS: dict = {
         # review_bar: a file path, or "builtin" for skills/factory-runs/templates/review-bar.md, or "" for none.
         "review_names": "review|interrogate",
         "review_bar": "builtin",
+        # Programs a run may not start (for example a local database server that leaks shared memory on a
+        # shared machine). Each gets a stand-in, first on PATH, that prints the message and exits 97.
+        "refuse": {"programs": [], "message": ""},
         "kinds": {
             "codex": {
                 "model": "",
@@ -73,7 +76,8 @@ DEFAULTS: dict = {
         },
     },
     # pairs: [{touch = "regex", need = "regex", line = "Prefix:"}] for 'ship ready' (see ships.pair_blocks).
-    "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": []},
+    # ci_bases: the base branches CI tests pull requests into; 'ship ready' blocks any other base. [] turns it off.
+    "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": [], "ci_bases": ["main"]},
     "memory": {"dir": "", "approvals": ""},
     # Price per million tokens, per model family. Empty means the cost sweep shows tokens only.
     "cost": {"prices": {}, "transcripts": "~/.claude/projects"},

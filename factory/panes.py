@@ -18,13 +18,22 @@ import sys
 import time
 
 # A permission menu, confirm dialog or sign-in prompt. Covers Claude Code, Codex and Gemini CLIs.
+# Each phrase counts only where a menu puts it: at the start of a line, after spaces, box or menu marks and an
+# optional option number. Footer words may follow up to three other hints joined by " · ". So an agent's reply
+# that quotes "Enter to confirm" inside a sentence is not a menu, while the same menu wrapped in a 40-column
+# pane still is. Case matters: some CLIs print a lowercase "esc to cancel" footer on every idle screen.
+LEAD = r"^[ \t\xa0│┃|▌▐>❯›•]*(?:\d+\.\s+)?"
+HINTS = r"(?:[^\"'`“”‘’·\n]{0,40}·\s*){0,3}"
 DIALOG_RE = re.compile(
-    # "Esc to cancel" is matched case-sensitively: some CLIs print a lowercase "esc to cancel" footer on every idle screen.
-    r"(?-i:Enter to confirm|Esc to cancel)|Do you want to (?:proceed|make|allow|run)|Run this command\?"
-    r"|Requesting permission|Allow (?:this|command|once)|Yes, allow|always allow|Approve\?"
-    r"|Paste the authorization code|trust the contents|\(y/n\)"
-    r"|^\s*(?:>|❯|›)\s*\d\.\s+(?:Yes|Allow|Approve)",
-    re.IGNORECASE | re.MULTILINE,
+    LEAD + HINTS + r"(?:Enter to (?:confirm|save)|Esc to cancel|Press enter to (?:confirm|continue))"
+    r"|" + LEAD + r"[^\n\"'`“”]{0,60}\((?:Enter to confirm|Esc to cancel)\)\s*$"  # a title: "Select model (Esc to cancel)"
+    r"|" + LEAD + r"(?:Do you want to (?:proceed|make|allow|run)|Would you like to (?:run|make|allow|proceed)"
+    r"|Run this command\?|Requesting permission|Allow (?:this|command|once)|Yes,? (?:and )?(?:always )?allow"
+    r"|Approve\?|Paste the authorization code|Do you trust (?:the contents|the files in this folder)|Trust this folder\?)"
+    r"|[(\[](?:y/n|Y/n|y/N)[)\]]\s*:?\s*$"  # a yes/no question ends its line
+    r"|^\s*[❯›●]\s*\d+\.\s"  # the cursor on any numbered option, wherever the cursor sits
+    r"|^\s*>\s*\d+\.\s+(?:Yes|Allow|Approve)",
+    re.MULTILINE,
 )
 LIMIT_RE = re.compile(r"hit your .*limit|out of (?:usage )?credits|usage limit reached|rate limit.*resets", re.IGNORECASE)
 BUSY_RE = re.compile(

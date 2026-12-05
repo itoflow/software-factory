@@ -59,3 +59,8 @@
 **What happened.** The pane reader drops dim text, because an empty input box shows a dim hint. A full-color code (`38;2;r;g;b`) contains a "2", which was read as "dim", so every prompt line with that color vanished and busy panes read as having no prompt.
 **Rule.** Parse terminal codes by parameter; a 2 inside a color code is not dim.
 **Check.** `panes.strip_dim` and its tests.
+
+### An agent's reply read as a menu
+**What happened.** A thread's reply quoted the words "Enter to confirm" and "Esc to cancel". The stuck-prompt alert and the send check both took the pane for a permission menu. In a narrow pane the real menu wraps, so loose patterns were tempting.
+**Rule.** A menu phrase counts only where a menu draws it: at the start of a line, after box marks or an option number, or behind other footer hints. Test real menus at narrow and wide widths, and prose that quotes them.
+**Check.** `panes.DIALOG_RE`, with tests for a 40-column menu, a cursor on the last option, a picker footer, and a quoting reply.

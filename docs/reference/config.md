@@ -63,8 +63,10 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `runs.strip_env` | `KEY\|TOKEN\|SECRET\|...` | Regex on variable names removed before a run starts. |
 | `runs.review_names` | `review\|interrogate` | Runs whose name matches get the review bar. |
 | `runs.review_bar` | `builtin` | The bar's file: `builtin` (the template in `skills/factory-runs/templates/`), a path, or empty for none. |
+| `runs.refuse.programs`, `runs.refuse.message` | `[]`, `""` | Programs a run may not start. Each gets a stand-in, first on `PATH` (and again after zsh's startup files), that prints the message and exits 97. |
 | `runs.kinds.<kind>.cmd` | codex | Placeholders: `{model_flag} {model} {effort} {workdir} {task_dir} {prompt_file}`. |
 | `ships.repo`, `ships.release_ref`, `ships.watch_days` | `.`, `origin/main`, `7` | For `ship check`. |
+| `ships.ci_bases` | `["main"]` | For `ship ready`: the base branches CI tests pull requests into. A pull request on any other base (a stacked one) is blocked, because its tests never ran. `[]` turns the check off. |
 | `ships.pairs` | `[]` | For `ship ready`: each `{touch, need, line}` blocks a PR that changes `touch` paths and no `need` path, unless its body has a line starting with `line`. |
 | `memory.dir`, `memory.approvals` | empty | Where `decided` also searches. |
 | `cost.transcripts` | `~/.claude/projects` | Claude Code's transcript folder. |

@@ -94,3 +94,8 @@
 **What happened.** A long job ran on a service that redeploys whenever files under its watch paths change. A merge that touched those paths redeployed the service and ended the job partway through.
 **Rule.** While a long job runs, check each merge against the watch paths of the service running it, and hold the merges that touch them, or plan the restart.
 **Check.** Prompt rule; a small script can compare a pull request's files with the service's watch paths.
+
+### A stacked pull request looked green
+**What happened.** CI ran its test workflows only on pull requests into the main branches. A pull request stacked on another feature branch showed one passing check and four skipped, so the merge-ready check passed it with its tests never run. Several pull requests sat in that state.
+**Rule.** A pull request is merge-ready only on a base CI tests. Retarget it once the one below merges, then read the checks again.
+**Check.** `factory ship ready` blocks any base outside `ships.ci_bases`.

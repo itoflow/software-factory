@@ -44,3 +44,13 @@
 **What happened.** Threads found things other threads needed: a fault class, a changed default. Each told the Router, and the Router, busy routing, did not cross-link them.
 **Rule.** Hand cross-linking to a Planner thread, on a timer, with the raw traffic.
 **Check.** `factory digest` from cron writes new bus traffic (and new pull requests) to a file and sends the Planner one fixed line.
+
+### A cap that never fired
+**What happened.** The disk kept filling on busy build nights. The clean-up job capped the build cache, but the cache refilled between runs to just under the cap and never reached it. Unused container volumes, which the job never touched, held five times more.
+**Rule.** Before tuning a limit, measure what fills the disk, by kind. Remove a new kind of data only with the owner's word, with a dry run first.
+**Check.** Prompt rule.
+
+### A guess read as a fact
+**What happened.** A scan named the run behind a leaked resource by matching times. The run had made nothing; a database had started and stopped cleanly in the same minutes.
+**Rule.** Say how a sweep knows what it reports. When it matches by time, the line says it is a guess, and a resource whose owner still runs is in use, not leaked.
+**Check.** Prompt rule.

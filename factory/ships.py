@@ -49,7 +49,7 @@ class Git:
 
     def ready(self, number: str) -> dict | None:
         q = ("query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){"
-             "headRefOid isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
+             "headRefOid baseRefName isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
         rc, repo = self._run("gh", "repo", "view", "--json", "owner,name", "-q", '.owner.login + "/" + .name')
         if rc or "/" not in repo:
             return None
@@ -61,10 +61,25 @@ class Git:
         _, checks = self._run("gh", "pr", "checks", number, "--json", "bucket", "-q", "[.[].bucket]")
         _, view = self._run("gh", "pr", "view", number, "--json", "files,body")
         v = json.loads(view or "{}")
-        return {"head": pr["headRefOid"][:11], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
+        return {"head": pr["headRefOid"][:11], "base": pr["baseRefName"], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
                 "open_threads": sum(not t["isResolved"] for t in pr["reviewThreads"]["nodes"]),
                 "checks": json.loads(checks or "[]"),
                 "files": [f["path"] for f in v.get("files") or []], "body": v.get("body") or ""}
+
+
+    def fetch(self) -> bool:
+        remote, _, branch = self.ref.partition("/")
+        return self._run("git", "fetch", "-q", remote, branch)[0] == 0 if branch else True
+
+    def pr(self, number: str) -> tuple[str | None, str | None]:
+        rc, out = self._run("gh", "pr", "view", number, "--json", "state,mergeCommit")
+        if rc:
+            return None, None
+        d = json.loads(out)
+        return d["state"], (d.get("mergeCommit") or {}).get("oid")
+
+    def released(self, sha: str) -> bool:
+        return self._run("git", "merge-base", "--is-ancestor", sha, self.ref)[0] == 0
 
 
 def pair_blocks(d: dict, pairs: list[dict]) -> list[str]:
@@ -83,12 +98,19 @@ def pair_blocks(d: dict, pairs: list[dict]) -> list[str]:
     return out
 
 
-def ready_report(number: str, d: dict, pairs: list[dict] | None = None) -> tuple[list[str], bool]:
+def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
+                 ci_bases: list[str] | None = None) -> tuple[list[str], bool]:
     counts = {b: d["checks"].count(b) for b in sorted(set(d["checks"]))}
-    lines = [f"#{number} head={d['head']} draft={str(d['draft']).lower()} merge={d['merge']} "
+    base = f" base={d['base']}" if d.get("base") else ""
+    lines = [f"#{number}{base} head={d['head']} draft={str(d['draft']).lower()} merge={d['merge']} "
              f"unresolved_threads={d['open_threads']} checks: " + (" ".join(f"{k}={v}" for k, v in counts.items()) or "none")]
     if d["draft"]:
         lines.append("BLOCK: still a draft")
+    # CI often runs its test workflows only on pull requests into a few branches. A stacked pull request
+    # (based on another feature branch) then shows a short, all-green rollup: its tests never ran.
+    if ci_bases and d.get("base") and d["base"] not in ci_bases:
+        lines.append(f"BLOCK: base is {d['base']}, not {' or '.join(ci_bases)}: CI does not test pull requests into this base. "
+                     "Retarget it once the one below merges")
     if d["open_threads"]:
         lines.append(f"BLOCK: {d['open_threads']} unresolved review thread(s)")
     if counts.get("fail") or counts.get("pending"):
@@ -99,20 +121,6 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None) -> tuple
     if d["merge"] == "UNKNOWN":
         lines.append("NOTE: mergeability not computed yet; run again in a minute")
     return lines, not any(x.startswith("BLOCK") for x in lines)
-
-    def fetch(self) -> bool:
-        remote, _, branch = self.ref.partition("/")
-        return self._run("git", "fetch", "-q", remote, branch)[0] == 0 if branch else True
-
-    def pr(self, number: str) -> tuple[str | None, str | None]:
-        rc, out = self._run("gh", "pr", "view", number, "--json", "state,mergeCommit")
-        if rc:
-            return None, None
-        d = json.loads(out)
-        return d["state"], (d.get("mergeCommit") or {}).get("oid")
-
-    def released(self, sha: str) -> bool:
-        return self._run("git", "merge-base", "--is-ancestor", sha, self.ref)[0] == 0
 
 
 def connect(db):
@@ -207,7 +215,7 @@ def main(argv=None, cfg=None, git=None) -> int:
         if d is None:
             print(f"could not read pull request {a.number} with gh", file=sys.stderr)
             return 2
-        lines, ok = ready_report(a.number.lstrip("#"), d, cfg["ships"].get("pairs", []))
+        lines, ok = ready_report(a.number.lstrip("#"), d, cfg["ships"].get("pairs", []), cfg["ships"].get("ci_bases", []))
         print("\n".join(lines))
         return 0 if ok else 1
     if a.cmd == "list":

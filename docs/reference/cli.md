@@ -64,7 +64,7 @@ now, `2` next, `3` later, `4` waiting.
 | `factory sweep [--no-ships] [--no-cost]` | The Router's mechanical scan. Exit 1 if a step failed (then it doesn't stamp). |
 | `factory ship add ID --title T [--prs N,N] [--owner NAME] [--after-release S] [--watch S]` | Register a ship before asking for the merge. The owner (default: the Router) gets its owed rows. |
 | `factory ship launched/done/list/check [--rows]` | Ship rows. Cron `check --rows` every 30 min; it opens owed rows for the owner and sends them one line. |
-| `factory ship ready N` | What "merge-ready" must show for pull request N. Exit 1 names each blocker: draft, unresolved threads, failing or running checks, conflicts. Needs `gh`. |
+| `factory ship ready N` | What "merge-ready" must show for pull request N. Exit 1 names each blocker: draft, a base CI doesn't test (`ships.ci_bases`), unresolved threads, failing or running checks, conflicts. Needs `gh`. |
 | `factory promise [--dry-run] [--list]` | Dated rows past due: one bus line a day to each row's owner; lists rows a day late and `promise` rows with no due time. In the hourly scan. |
 | `factory digest [--dry-run]` | New bus messages (and, with `digest.prs`, new pull requests) to a file; one line to the Planner. Cron every few hours. |
 | `factory reap [--apply] [--repo DIR ...]` | List git worktrees nobody needs; `--apply` removes them (clean, HEAD on a remote branch, not in use, PRs merged or closed, or no PR and older than `reap.min_age_days`). Cron once a day. |

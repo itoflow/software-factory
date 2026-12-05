@@ -17,6 +17,7 @@ import argparse
 import os
 import re
 import shlex
+import shutil
 import sys
 from pathlib import Path
 
@@ -45,6 +46,43 @@ def _env_with_tmux_globals() -> dict:
     return env
 
 
+def refuse_prefix(cfg) -> str:
+    """Environment that puts the refusing stand-ins first on PATH, or "" when runs.refuse lists no programs.
+
+    A rule in the prompt ("don't start a local database") was not enough: a run started one anyway and
+    leaked a shared machine resource. The stand-ins make the program fail fast with the configured message.
+    Agent CLIs run each command in a login shell, which rebuilds PATH from the user's startup files, so PATH
+    alone does not hold; ZDOTDIR points zsh at startup files that load the user's own and then put the
+    stand-ins first again. Bash login shells are not covered.
+    """
+    if not cfg["runs"].get("refuse", {}).get("programs"):
+        return ""
+    d = cfg.path("runs", ".refuse")
+    return f"FACTORY_USER_ZDOTDIR=\"${{ZDOTDIR:-$HOME}}\" ZDOTDIR={shlex.quote(str(d / 'zdotdir'))} PATH={shlex.quote(str(d / 'bin'))}:\"$PATH\" "
+
+
+def write_refuse(cfg) -> None:
+    """Write the stand-ins and the zsh startup files that refuse_prefix points at."""
+    r = cfg["runs"].get("refuse", {})
+    if not r.get("programs"):
+        return
+    d = cfg.path("runs", ".refuse")
+    shutil.rmtree(d / "bin", ignore_errors=True)  # a program taken off the list must work again
+    (d / "bin").mkdir(parents=True, exist_ok=True)
+    (d / "zdotdir").mkdir(parents=True, exist_ok=True)
+    msg = r.get("message") or "refused in factory runs (runs.refuse in factory.toml)"
+    for prog in r["programs"]:
+        if not re.match(r"^[A-Za-z0-9._-]+$", prog):
+            raise ValueError(f"runs.refuse.programs: not a program name: {prog!r}")
+        p = d / "bin" / prog
+        p.write_text(f'#!/bin/sh\necho "${{0##*/}}: "{shlex.quote(msg)} >&2\nexit 97\n')
+        p.chmod(0o755)
+    first = f'export PATH={shlex.quote(str(d / "bin"))}:"$PATH"\n'
+    # Load the user's own file from where zsh would have looked, then put the stand-ins first again.
+    for name in (".zshenv", ".zprofile", ".zshrc", ".zlogin"):
+        (d / "zdotdir" / name).write_text(f'[ -f "$FACTORY_USER_ZDOTDIR/{name}" ] && . "$FACTORY_USER_ZDOTDIR/{name}"\n' + first)
+
+
 def build_command(cfg, kind: str, workdir: str, task_dir: Path, effort: str, model: str, environ=None) -> str:
     kinds = cfg["runs"]["kinds"]
     if kind not in kinds:
@@ -55,7 +93,7 @@ def build_command(cfg, kind: str, workdir: str, task_dir: Path, effort: str, mod
     model_flag = k.get("model_flag", "").format(model=q(model)) if model else ""
     cmd = k["cmd"].format(model_flag=model_flag, model=q(model), effort=q(effort), workdir=q(workdir),
                           task_dir=q(str(task_dir)), prompt_file=q(str(task_dir / "prompt.md")))
-    return strip_env_prefix(cfg["runs"]["strip_env"], environ) + cmd
+    return strip_env_prefix(cfg["runs"]["strip_env"], environ) + refuse_prefix(cfg) + cmd
 
 
 BUILTIN_BAR = Path(__file__).resolve().parent.parent / "skills" / "factory-runs" / "templates" / "review-bar.md"
@@ -103,6 +141,7 @@ def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: st
     (task_dir / "started").write_text(fmt_s(now()) + "\n")
     (task_dir / "owner").write_text((owner or os.environ.get("FACTORY_WHO") or cfg["router"]["name"]) + "\n")
     (task_dir / "kind").write_text(kind + "\n")
+    write_refuse(cfg)
     cmd = build_command(cfg, kind, workdir, task_dir, effort, model, environ=_env_with_tmux_globals())
     _tmux("new-window", "-d", "-t", f"{session}:", "-n", win, "-c", workdir, cmd)
     return f"started {session}:{win} in {workdir} ({kind}, {effort}); done when {task_dir}/last.md exists"

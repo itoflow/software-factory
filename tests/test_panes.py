@@ -16,6 +16,61 @@ def test_state(text, want):
     assert panes.state(text) == want
 
 
+# A permission menu in a 40-column pane: the command wraps, the footer still starts its line.
+NARROW_MENU = """ Bash command
+   mkdir -p /tmp/probe/a and rmdir
+   /tmp/probe/a
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for
+      mkdir -p commands in
+      /home/me/project
+   3. No
+ Esc to cancel · Tab to amend
+"""
+# Codex approval overlay with the cursor moved to the last row.
+CODEX_NO_ROW = """• I'll create the probe file.
+  Would you like to run the following command?
+  $ touch /tmp/probe
+  1. Yes, proceed (y)
+  2. Yes, and don't ask again for this command in this session (p)
+› 3. No, and tell Codex what to do differently (esc)
+  Press enter to confirm or esc to cancel
+"""
+# A picker whose key words sit behind three other footer hints.
+PICKER = """  Select model
+    1.  Default (recommended)
+  ❯ 2.  Small and fast
+  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel
+"""
+# An agent's own reply that quotes menu words mid-sentence: not a menu.
+PROSE = """⏺ Trust-menu gap: the send script would type into the trust menu. My pick is to refuse on "Enter to confirm" and "Esc to cancel".
+  Asked whether to proceed, the run said Do you want to proceed? was never shown.
+  The overlay title ends in (Esc to cancel) on that screen, which is fine.
+❯ 
+"""
+
+
+# Gemini CLI's folder-trust dialog draws its cursor as a filled circle.
+GEMINI_TRUST = """ Do you trust the files in this folder?
+ ● 1. Trust folder
+   2. Trust parent folder
+   3. Don't trust
+"""
+
+
+@pytest.mark.parametrize("text", [NARROW_MENU, CODEX_NO_ROW, PICKER, GEMINI_TRUST, "  Select model (Esc to cancel)\n"])
+def test_real_menus_are_dialogs_at_any_width(text):
+    assert panes.state(text) == "dialog"
+    with pytest.raises(panes.Refused):
+        _send(text)
+
+
+def test_prose_quoting_menu_words_is_not_a_menu():
+    assert panes.state(PROSE) == "idle"
+    assert _send(PROSE) == [("s:w", "hello")]
+
+
 def test_dim_ghost_text_counts_as_empty():
     ghost = "out\n\x1b[0m❯ \x1b[2mTry \"fix the tests\"\x1b[0m\n"
     assert panes.state(ghost) == "idle"

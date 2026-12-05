@@ -81,3 +81,19 @@ def test_ready_blocks_a_change_to_one_side_of_a_pair():
     assert ships.ready_report("3", {**d, "files": ["old/a.py", "new/a.py"]}, pairs)[1]
     assert ships.ready_report("3", {**d, "body": "Fixes x.\n\nNew: reads the same config, no change needed."}, pairs)[1]
     assert ships.ready_report("3", {**d, "files": ["docs/x.md"]}, pairs)[1]
+
+
+def test_ready_blocks_a_stacked_pull_request_whose_tests_never_ran():
+    d = {"head": "a", "base": "feature/layer-1", "draft": False, "merge": "CLEAN", "open_threads": 0,
+         "checks": ["pass", "skipping", "skipping", "skipping", "skipping"]}
+    lines, ok = ships.ready_report("7", d, ci_bases=["main", "develop"])
+    assert not ok and lines[0].startswith("#7 base=feature/layer-1 ")
+    assert lines[1].startswith("BLOCK: base is feature/layer-1, not main or develop")
+    assert ships.ready_report("7", {**d, "base": "develop"}, ci_bases=["main", "develop"])[1]
+    assert ships.ready_report("7", d, ci_bases=[])[1]
+
+
+def test_git_answers_the_questions_ship_check_asks():
+    # A refactor once left these methods inside a function after its return, so the real Git had none.
+    for name in ("ready", "fetch", "pr", "released"):
+        assert callable(getattr(ships.Git, name, None)), name

@@ -1,3 +1,6 @@
+import shutil
+import subprocess
+
 import pytest
 
 from factory import runs
@@ -38,3 +41,32 @@ def test_review_runs_get_the_review_bar(cfg):
     assert runs.review_bar(cfg, "review-login", "off") == ""
     cfg["runs"]["review_bar"] = ""
     assert runs.review_bar(cfg, "review-login") == ""
+
+
+def test_refused_programs_fail_fast_even_in_a_login_shell(cfg, tmp_path):
+    cfg["runs"]["refuse"] = {"programs": ["initdb", "pg_ctl"], "message": "run database tests on the remote runner"}
+    assert runs.refuse_prefix({"runs": {"refuse": {"programs": []}}}) == ""
+    runs.write_refuse(cfg)
+    cmd = runs.build_command(cfg, "codex", str(tmp_path), tmp_path / "t", "high", "", environ={})
+    prefix = cmd.split("codex ", 1)[0]
+    assert "ZDOTDIR=" in prefix
+    out = subprocess.run(["/bin/sh", "-c", prefix + "initdb --version"], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 97 and "initdb: run database tests on the remote runner" in out.stderr
+    if shutil.which("zsh"):  # agent CLIs run commands as 'zsh -lc', which rebuilds PATH from startup files
+        out = subprocess.run(["/bin/sh", "-c", prefix + "zsh -lc 'pg_ctl status; echo rc=$?; command -v sh'"],
+                             capture_output=True, text=True, timeout=30, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
+        assert "rc=97" in out.stdout and out.stdout.strip().endswith("/sh")
+
+
+def test_a_program_taken_off_the_list_works_again(cfg):
+    cfg["runs"]["refuse"] = {"programs": ["initdb", "pg_ctl"]}
+    runs.write_refuse(cfg)
+    cfg["runs"]["refuse"] = {"programs": ["initdb"]}
+    runs.write_refuse(cfg)
+    assert sorted(p.name for p in cfg.path("runs", ".refuse", "bin").iterdir()) == ["initdb"]
+
+
+def test_refuse_rejects_a_program_name_with_a_path(cfg):
+    cfg["runs"]["refuse"] = {"programs": ["../x"]}
+    with pytest.raises(ValueError):
+        runs.write_refuse(cfg)
