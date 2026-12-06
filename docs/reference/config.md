@@ -47,6 +47,9 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `bus.stuck_alert_s` | `3600` | Unread this long: alert the Router. |
 | `bus.extra_names` | `[]` | Mailboxes that are not threads but are read, such as a script that polls its inbox. Other names are refused. |
 | `promise.overdue_list_hours` | `24` | `promise` lists rows this late for the Router. |
+| `lanes.weekday_hours`, `lanes.weekend_hours` | `24`, `48` | How long an objective's owner may go without reporting on it before `lanes` asks. |
+| `watches` | `[]` | `[[watches]]` entries for `liveness`: `name`, `owner`, `log`, `match` (text in the command line), optional `until` (UTC), `quiet_min` (default 45; 0 judges the process only) and `done` (a regex for a line meaning it finished). |
+| `tracker.ask_words` | `60` | The attention view shows this many words of an ask, then where to read the rest. |
 | `digest.planner` | `planner` | Who gets the digest line. |
 | `digest.min_messages` | `3` | Fewer new messages (and no new pull requests): wait for the next pass. |
 | `digest.skip_senders` | watch, ship-check, promise, digest | Machine senders left out of the digest. |

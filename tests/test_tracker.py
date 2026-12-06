@@ -133,3 +133,10 @@ def test_render_writes_markdown(con):
 def test_next_check_default(con):
     tracker.add(con, "a", "router", "A")
     assert tracker.get(con, "a")["next_check_utc"] <= parse_when("+25h")
+
+
+def test_attention_cuts_a_long_ask_to_a_phone_screen(con, cfg):
+    tracker.add(con, "big", "router", "Big", tier=1, ask=" ".join(f"w{i}" for i in range(300)))
+    view = " ".join(tracker.attention(con, cfg, width=100).split())
+    assert "w58 w59 ... detail: factory track show big" in view
+    assert "w60" not in view

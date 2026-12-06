@@ -35,7 +35,13 @@ DIALOG_RE = re.compile(
     r"|^\s*>\s*\d+\.\s+(?:Yes|Allow|Approve)",
     re.MULTILINE,
 )
-LIMIT_RE = re.compile(r"hit your .*limit|out of (?:usage )?credits|usage limit reached|rate limit.*resets", re.IGNORECASE)
+# A usage-limit dialog is a line of its own that names when the limit resets ("You've hit your weekly limit ·
+# resets 9am"). Matching the words anywhere held a pane as limited because a reply quoted them. "out of credits"
+# is left out: a usage screen prints it on a normal page.
+LIMIT_RE = re.compile(
+    LEAD + r"(?:⎿\s*)?(?:You've hit your [A-Za-z0-9 -]{1,30}? limit|[A-Za-z0-9 -]{1,30}? limit reached)\s*[·∙•:,-]?\s*(?:it\s+)?resets?\b",
+    re.MULTILINE | re.IGNORECASE,
+)
 BUSY_RE = re.compile(
     r"esc to interrupt|ctrl\+c to interrupt|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]"
     r"|^\s*(?:Thinking|Working|Generating)\b(?:\.\.\.|…|\s*\(\d)|^\s*[·✢✳✶✻✽]\s+\S+…",

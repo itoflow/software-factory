@@ -99,3 +99,13 @@
 **What happened.** CI ran its test workflows only on pull requests into the main branches. A pull request stacked on another feature branch showed one passing check and four skipped, so the merge-ready check passed it with its tests never run. Several pull requests sat in that state.
 **Rule.** A pull request is merge-ready only on a base CI tests. Retarget it once the one below merges, then read the checks again.
 **Check.** `factory ship ready` blocks any base outside `ships.ci_bases`.
+
+### A large change passed a check unread
+**What happened.** A pull request with 360 changed files passed a check that looks at which files changed. The file list it read stopped at the first 100.
+**Rule.** Read every changed file name. `gh pr view --json files` stops at 100; the REST list, paged, has them all.
+**Check.** `factory ship ready` reads the paged list, with a test of a 360-file change.
+
+### Evidence through the owner's browser
+**What happened.** A thread that walked a feature in the owner's own browser recorded a GIF. The recording left temporary files, and maybe a save box, in the owner's downloads.
+**Rule.** In the owner's browser, evidence is screenshots only: no recordings, downloads or save dialogs. A dialog blocks the browser for every session until the owner closes it.
+**Check.** Prompt rule.

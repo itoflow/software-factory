@@ -11,6 +11,9 @@ from tests.conftest import BUSY, DRAFT, IDLE_CLAUDE, LIMIT, MENU
     ("Edit file?\n Enter to confirm · Esc to cancel\n", "dialog"),
     ("$ echo 'unclosed\n> \n", "unknown"),
     ("result\n› \n", "idle"),
+    # A reply that quotes the limit wording mid-sentence is not a limit dialog.
+    ("● The supervisor matched \"You've hit your weekly limit\" in my reply.\n❯ \n", "idle"),
+    ("  ⎿  Session limit reached ∙ resets 3pm\n❯ \n", "limit"),
 ])
 def test_state(text, want):
     assert panes.state(text) == want

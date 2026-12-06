@@ -59,3 +59,8 @@
 **What happened.** A thread said two environments shared one key and asked the owner to rule on the risk. The notes already recorded the opposite, and the Router passed the ask on without checking.
 **Rule.** Before raising an ask, check the thread's claim against recorded facts: memory, earlier answers, the config. An ask built on a wrong claim costs the owner a reply and their trust.
 **Check.** `factory decided WORDS` searches recorded answers and memory; the Router runs it before any ask goes on the owner's view.
+
+### What a thread does while the owner is away
+**What happened.** Threads parked choices they could have settled and kept busy with filler while waiting on things only the owner could do.
+**Rule.** A choice between options is settled by testing the options locally and recording the evidence; it is not parked. A step only the owner can take is written on the row with the thread's pick, and the thread stops: no filler work. Otherwise the next piece comes from the thread's own objective.
+**Check.** Prompt rule.

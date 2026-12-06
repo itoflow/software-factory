@@ -64,3 +64,13 @@
 **What happened.** A thread's reply quoted the words "Enter to confirm" and "Esc to cancel". The stuck-prompt alert and the send check both took the pane for a permission menu. In a narrow pane the real menu wraps, so loose patterns were tempting.
 **Rule.** A menu phrase counts only where a menu draws it: at the start of a line, after box marks or an option number, or behind other footer hints. Test real menus at narrow and wide widths, and prose that quotes them.
 **Check.** `panes.DIALOG_RE`, with tests for a 40-column menu, a cursor on the last option, a picker footer, and a quoting reply.
+
+### A limit match that was not a limit
+**What happened.** The watcher held a pane as "at its usage limit" and stopped nudging it, because the thread's own reply quoted the words "You've hit your weekly limit".
+**Rule.** A pane state comes from the dialog's own line, not from words anywhere on screen. The limit dialog starts its line and says when the limit resets.
+**Check.** `panes.LIMIT_RE` is anchored to the start of a line and needs "resets"; a test feeds it a quoted reply.
+
+### Retiring a thread
+**What happened.** Three threads finished their work. Mail to their names would have gone unread, and their windows stayed open.
+**Rule.** To retire a thread: write a hand-off file, move its threads.tsv line to a retired list with the date and its resume command, point its bus name at the Router, and end its session from an idle pane. Never kill a pane that is working.
+**Check.** Prompt rule.

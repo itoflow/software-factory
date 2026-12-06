@@ -12,6 +12,8 @@
   factory sweep            the Router's mechanical scan
   factory ship ...         follow a feature from merge to users; 'ship ready N' before saying merge-ready
   factory promise          dated rows past due: one line a day to the owner of each
+  factory lanes            objectives whose owner has not reported on them: one line a day
+  factory liveness         overnight watch scripts whose log went quiet or whose process is gone
   factory digest           hand new bus traffic and pull requests to the Planner
   factory cost             token use per session, and wasteful patterns
   factory reap [--apply]   list, or remove, git worktrees nobody needs
@@ -106,6 +108,10 @@ def main(argv=None) -> int:
         from .ships import main as m
     elif cmd == "promise":
         from .promise import main as m
+    elif cmd == "lanes":
+        from .lanes import main as m
+    elif cmd == "liveness":
+        from .liveness import main as m
     elif cmd == "digest":
         from .digest import main as m
     elif cmd == "reap":

@@ -22,7 +22,8 @@ DEFAULTS: dict = {
     },
     "tmux": {"session": "factory"},
     "router": {"name": "router", "scan_stale_hours": 2, "keep_informed": {}},
-    "tracker": {"quiet_hours": 24, "stall_hours": 48, "default_next_hours": 24},
+    # ask_words: the attention view shows this many words of an ask, then "... detail: factory track show ID".
+    "tracker": {"quiet_hours": 24, "stall_hours": 48, "default_next_hours": 24, "ask_words": 60},
     "bus": {
         "max_chars": 4000,
         "nudge_after_s": 120,
@@ -34,8 +35,12 @@ DEFAULTS: dict = {
     },
     # factory promise: a dated row past due gets one bus line a day to its owner.
     "promise": {"overdue_list_hours": 24},
+    # factory lanes: an objective whose owner has not reported on it for this long gets one bus line a day.
+    "lanes": {"weekday_hours": 24, "weekend_hours": 48},
+    # factory liveness: overnight watch scripts, [[watches]] with name, owner, log, match, until, quiet_min, done.
+    "watches": [],
     # factory digest: hand new bus traffic (and new pull requests) to the Planner thread.
-    "digest": {"planner": "planner", "min_messages": 3, "skip_senders": ["watch", "ship-check", "promise", "digest"], "prs": False},
+    "digest": {"planner": "planner", "min_messages": 3, "skip_senders": ["watch", "ship-check", "promise", "digest", "lanes", "liveness"], "prs": False},
     "watch": {"dialog_after_s": 180, "run_idle_s": 1200, "notify": True},
     "disk": {"path": "/", "min_free_gb": 20, "alert_cooldown_s": 21600, "recover_margin_gb": 5},
     # factory reap: worktrees with no open PR and no commits younger than this are candidates.

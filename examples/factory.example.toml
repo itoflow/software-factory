@@ -81,6 +81,20 @@ watch_days = 7
 [promise]
 overdue_list_hours = 24         # the sweep lists promises this late for the Router
 
+[lanes]
+weekday_hours = 24              # an objective's owner reports on it at least this often
+weekend_hours = 48
+
+# Overnight watch scripts the sweep checks (factory liveness).
+# [[watches]]
+# name = "nightly-limit"
+# owner = "alpha"
+# log = "~/.factory/logs/nightly-limit.log"
+# match = "nightly_limit_watch.py"   # text in its command line
+# until = "2026-01-02T09:00Z"        # optional: ignored after this
+# quiet_min = 45                     # optional: 0 = it writes on a schedule, judge the process only
+# done = "FINISHED|GAVE UP"          # optional: a log line that means it finished on purpose
+
 [digest]
 planner = "planner"             # who links findings across rows and threads
 min_messages = 3

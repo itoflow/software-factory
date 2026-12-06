@@ -59,3 +59,8 @@
 **What happened.** An ops fix can flip a setting someone chose on purpose, such as a pause.
 **Rule.** Don't change settings another owner set as an ops fix.
 **Check.** Prompt rule.
+
+### A read that wrote
+**What happened.** A read-only probe asked a cloud service for an object by name, in the wrong namespace. On that service, asking for an object by name starts it, and starting it writes its schema. The read left a new, empty object in production.
+**Rule.** Where a read by name can create what it names, every read goes through one helper. The caller names the kind of object, never a raw namespace. The name must be on that kind's list, built from the system of record and never by hand. Only one SELECT, and a daily budget. A hook refuses any such call the helper did not build.
+**Check.** Prompt rule here. Our private copy has the helper, its tests and the hook.

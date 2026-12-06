@@ -54,3 +54,33 @@
 **What happened.** A scan named the run behind a leaked resource by matching times. The run had made nothing; a database had started and stopped cleanly in the same minutes.
 **Rule.** Say how a sweep knows what it reports. When it matches by time, the line says it is a guess, and a resource whose owner still runs is in use, not leaked.
 **Check.** Prompt rule.
+
+### An objective that sat still
+**What happened.** A thread that owned a long-term objective took on a second job. The objective went a day without moving, and every check stayed green: the thread was busy, its rows had owners, nothing was past due.
+**Rule.** The owner of an objective reports progress on that objective at least once a working day. Work on something else does not count, and neither does someone else editing the row.
+**Check.** `factory lanes` in the sweep: an owner silent past the limit (24 h, 48 h at the weekend) gets one bus line a day. An objective in state `waiting` on an outside blocker is listed but not nudged.
+
+### A watch that died at night
+**What happened.** Threads left scripts watching things overnight: a limit check, a scheduled read. A reboot would have stopped both in silence, and nobody would have known until morning.
+**Rule.** Every overnight watch is listed with its log and its command line, so the sweep can see when it stops.
+**Check.** `factory liveness` in the sweep: a log quiet past its limit, or a process that is gone, gets one bus line a day to the owner. A watch that writes on a schedule is judged by its process only, and a "done" line in its log means it finished on purpose.
+
+### A keep list that went stale
+**What happened.** A clean-up job removed a container image that a paused local stack still needed. The image was not in use by any container at that moment, and it was missing from a hand-kept list of images to keep.
+**Rule.** Work out what to keep from live state: anything a container uses, anything built after a still-running stack started, anything a shared booking file names. A hand list is a backstop, not the rule. If the job cannot read live state, it removes nothing.
+**Check.** Prompt rule. Our clean-up job does this, with a test that replays the removal.
+
+### A clean-up step that held its lock for an hour
+**What happened.** A clean-up job searched whole folder trees for old log files and once took fifty minutes, holding the lock that every later run waited on. Another thread had to free disk by hand.
+**Rule.** Bound every step with a timeout. List the exact paths a tool writes to instead of walking trees. Release the main lock before a slow optional step.
+**Check.** Prompt rule.
+
+### A crontab rewrite that read a failure as "missing"
+**What happened.** A script checked whether a cron line was present with `crontab -l | grep -q` under `pipefail`. `grep -q` exits at its first match, `crontab` got SIGPIPE, the pipe failed, and the script added the line again. Duplicates piled up.
+**Rule.** Read the crontab once into a variable and check its exit code. An empty or failed read writes nothing. Append a missing line; never rewrite the whole table from a guess.
+**Check.** Prompt rule, with a test in our private copy.
+
+### A test that passed only on the day it was written
+**What happened.** A once-a-day check was tested with a simulated "now". The message bus stamps real time, so the test passed on the day it was written and failed the next day.
+**Rule.** When a check compares a simulated time with real timestamps, count a stamp later than the simulated time as "already sent".
+**Check.** `factory promise`, `lanes` and `liveness` count any message stamped on or after the start of the simulated day.

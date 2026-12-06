@@ -59,12 +59,16 @@ class Git:
             return None
         pr = json.loads(out)["data"]["repository"]["pullRequest"]
         _, checks = self._run("gh", "pr", "checks", number, "--json", "bucket", "-q", "[.[].bucket]")
-        _, view = self._run("gh", "pr", "view", number, "--json", "files,body")
+        _, view = self._run("gh", "pr", "view", number, "--json", "body")
         v = json.loads(view or "{}")
+        # 'gh pr view --json files' stops at 100 files; the REST list, paged, has them all.
+        rc, files = self._run("gh", "api", "--paginate", f"repos/{o}/{n}/pulls/{number}/files", "-q", ".[].filename")
+        if rc:
+            return None
         return {"head": pr["headRefOid"][:11], "base": pr["baseRefName"], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
                 "open_threads": sum(not t["isResolved"] for t in pr["reviewThreads"]["nodes"]),
                 "checks": json.loads(checks or "[]"),
-                "files": [f["path"] for f in v.get("files") or []], "body": v.get("body") or ""}
+                "files": [f for f in files.splitlines() if f], "body": v.get("body") or ""}
 
 
     def fetch(self) -> bool:

@@ -303,8 +303,16 @@ def attention(con, cfg, color: bool = False, width: int | None = None, show_answ
                        "AND COALESCE(kind,'') != 'objective' ORDER BY tier, COALESCE(rank, 50), created_utc").fetchall()
     goals = open_rows(con, "kind = 'objective'")
 
+    words = int(cfg["tracker"].get("ask_words") or 60)
+
+    def capped(r, text, n=None):
+        # Readable on a phone: a long ask shows its first words and where the rest is.
+        w = (text or "").split()
+        n = n or words
+        return text if len(w) <= n else " ".join(w[:n]) + f" ... detail: factory track show {r['id']}"
+
     def label(r):
-        return r["ask"] or r["title"]
+        return capped(r, r["ask"] or r["title"])
 
     def wrap(text, w):
         return textwrap.wrap(text, max(20, w)) or [""]
@@ -323,7 +331,7 @@ def attention(con, cfg, color: bool = False, width: int | None = None, show_answ
                 out.append(("  * " if i == 0 else "    ") + part + end)
             for word, f in (("Owner", "owner"), ("Now", "waits_on"), ("Next", "pick")):
                 if r[f]:
-                    out.extend("    " + cyan(p) for p in wrap(f"{word}: {r[f]}", width - 4))
+                    out.extend("    " + cyan(p) for p in wrap(f"{word}: {capped(r, r[f], words * 2 // 3)}", width - 4))
         out.append("")
 
     k, shown_goals = 0, False
@@ -346,7 +354,7 @@ def attention(con, cfg, color: bool = False, width: int | None = None, show_answ
                 out.append((first if i == 0 else pad) + part + (dim(tail) if i == len(body) - 1 else ""))
             if r["pick"]:
                 word = "Why" if tier == 4 else "Pick"
-                out.extend(pad + cyan(p) for p in wrap(f"{word}: {r['pick']}", width - len(pad)))
+                out.extend(pad + cyan(p) for p in wrap(f"{word}: {capped(r, r['pick'], words * 2 // 3)}", width - len(pad)))
         out.append("")
     if not shown_goals:
         emit_goals()
