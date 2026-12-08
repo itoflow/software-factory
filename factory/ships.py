@@ -8,7 +8,8 @@ owed step, and sends the owner one bus line. Whoever registers a ship owns it
 through release, launch and the watch after; the Router is only the default.
 
 'ready N' prints what "merge-ready" must show for pull request N: not a draft,
-no unresolved review threads, no failing or running checks, no conflicts.
+no unresolved review threads, no failing or running checks, no conflicts. With
+ships.agent_text_paths set, it also checks the agent text the PR adds (see agenttext.py).
 
   factory ship add ID --title T --prs 12,13 --owner NAME --after-release "turn on the flag" --watch "daily users > 0"
   factory ship ready N
@@ -25,8 +26,8 @@ import re
 import subprocess
 import sys
 
+from . import agenttext, tracker
 from . import config as cfgmod
-from . import tracker
 from .timeutil import fmt, now, parse_when
 
 WHO = "ship-check"
@@ -35,6 +36,19 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS ships (
   after_release TEXT NOT NULL DEFAULT '', watch TEXT NOT NULL DEFAULT '',
   stage TEXT NOT NULL DEFAULT 'building', merged_utc TEXT, released_utc TEXT,
   launched_utc TEXT, watch_until TEXT, updated_utc TEXT)"""
+
+
+def paged_json(text: str) -> list:
+    """The items of 'gh api --paginate' output: one JSON array per page, back to back. Walk them with raw_decode.
+    Splitting on '][' with a regex cut inside patch text that holds those two characters."""
+    items, dec, i = [], json.JSONDecoder(), 0
+    while True:
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i >= len(text):
+            return items
+        page, i = dec.raw_decode(text, i)
+        items.extend(page)
 
 
 class Git:
@@ -47,7 +61,7 @@ class Git:
         r = subprocess.run(args, cwd=self.repo, capture_output=True, text=True, timeout=60)
         return r.returncode, r.stdout.strip()
 
-    def ready(self, number: str) -> dict | None:
+    def ready(self, number: str, patches: bool = False) -> dict | None:
         q = ("query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){"
              "headRefOid baseRefName isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
         rc, repo = self._run("gh", "repo", "view", "--json", "owner,name", "-q", '.owner.login + "/" + .name')
@@ -65,7 +79,13 @@ class Git:
         rc, files = self._run("gh", "api", "--paginate", f"repos/{o}/{n}/pulls/{number}/files", "-q", ".[].filename")
         if rc:
             return None
-        return {"head": pr["headRefOid"][:11], "base": pr["baseRefName"], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
+        pages = []
+        if patches:  # the same list with each file's diff, for the agent-text check
+            rc, raw = self._run("gh", "api", "--paginate", f"repos/{o}/{n}/pulls/{number}/files")
+            if rc:
+                return None
+            pages = paged_json(raw)
+        return {"head": pr["headRefOid"][:11], "patches": pages, "base": pr["baseRefName"], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
                 "open_threads": sum(not t["isResolved"] for t in pr["reviewThreads"]["nodes"]),
                 "checks": json.loads(checks or "[]"),
                 "files": [f for f in files.splitlines() if f], "body": v.get("body") or ""}
@@ -103,7 +123,7 @@ def pair_blocks(d: dict, pairs: list[dict]) -> list[str]:
 
 
 def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
-                 ci_bases: list[str] | None = None) -> tuple[list[str], bool]:
+                 ci_bases: list[str] | None = None, agent_text: dict | None = None) -> tuple[list[str], bool]:
     counts = {b: d["checks"].count(b) for b in sorted(set(d["checks"]))}
     base = f" base={d['base']}" if d.get("base") else ""
     lines = [f"#{number}{base} head={d['head']} draft={str(d['draft']).lower()} merge={d['merge']} "
@@ -122,6 +142,11 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     if d["merge"] == "DIRTY":
         lines.append("BLOCK: conflicts with the base branch")
     lines += pair_blocks(d, pairs or [])
+    if agent_text and agent_text.get("agent_text_paths"):
+        try:
+            lines += agenttext.check(d.get("patches", []), d.get("body", ""), agent_text)
+        except Exception as e:  # fail closed: a check that crashed has not passed the pull request
+            lines.append(f"BLOCK: the agent-text check could not run ({type(e).__name__}); read the added agent text by hand")
     if d["merge"] == "UNKNOWN":
         lines.append("NOTE: mergeability not computed yet; run again in a minute")
     return lines, not any(x.startswith("BLOCK") for x in lines)
@@ -215,11 +240,12 @@ def main(argv=None, cfg=None, git=None) -> int:
         return 0
     if a.cmd == "ready":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
-        d = git.ready(a.number.lstrip("#"))
+        text_cfg = cfg["ships"] if cfg["ships"].get("agent_text_paths") else None
+        d = git.ready(a.number.lstrip("#"), patches=bool(text_cfg))
         if d is None:
             print(f"could not read pull request {a.number} with gh", file=sys.stderr)
             return 2
-        lines, ok = ready_report(a.number.lstrip("#"), d, cfg["ships"].get("pairs", []), cfg["ships"].get("ci_bases", []))
+        lines, ok = ready_report(a.number.lstrip("#"), d, cfg["ships"].get("pairs", []), cfg["ships"].get("ci_bases", []), text_cfg)
         print("\n".join(lines))
         return 0 if ok else 1
     if a.cmd == "list":

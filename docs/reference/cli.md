@@ -23,7 +23,8 @@ Who is writing: `--who NAME` or `FACTORY_WHO=NAME`. Required for every write.
 | `factory track render [--out PATH]` | Write `TRACKER.md`. |
 | `factory track batch` | Commands on stdin, one per line, in one transaction. |
 | `factory attention [--watch] [--answered]` | The owner's view. `--watch` redraws every 30 s; Ctrl-C leaves. |
-| `factory decided WORD ...` | Recorded answers, memory notes and standing approvals that mention every word. |
+| `factory decided WORD ...` | Recorded answers, memory notes and standing approvals that mention every word, then an "Owner said before" block from `said` (left out when there are no transcripts). |
+| `factory said PHRASE [PHRASE ...]` | What the owner typed in agent session transcripts (Claude Code and Codex), newest first, `said.hits` per phrase. The first run builds the search index (minutes for many gigabytes); later runs read only added bytes. Skips tool results, injected text, bus nudges and runs the factory started. |
 
 Fields: `title kind state owner waits_on link due_utc next_check_utc last_heard_utc
 last_checked_utc flag tier ask pick rank answer answered_utc notes`.
@@ -64,7 +65,8 @@ now, `2` next, `3` later, `4` waiting.
 | `factory sweep [--no-ships] [--no-cost]` | The Router's mechanical scan. Exit 1 if a step failed (then it doesn't stamp). |
 | `factory ship add ID --title T [--prs N,N] [--owner NAME] [--after-release S] [--watch S]` | Register a ship before asking for the merge. The owner (default: the Router) gets its owed rows. |
 | `factory ship launched/done/list/check [--rows]` | Ship rows. Cron `check --rows` every 30 min; it opens owed rows for the owner and sends them one line. |
-| `factory ship ready N` | What "merge-ready" must show for pull request N. Exit 1 names each blocker: draft, a base CI doesn't test (`ships.ci_bases`), unresolved threads, failing or running checks, conflicts. Needs `gh`. |
+| `factory ship ready N` | What "merge-ready" must show for pull request N. Exit 1 names each blocker: draft, a base CI doesn't test (`ships.ci_bases`), unresolved threads, failing or running checks, conflicts. With `ships.agent_text_paths` set, it also lists the agent text the PR adds, warns on lines fitted to the tests, and blocks without a `Held-out prompts:` line in the body. Needs `gh`. |
+| `factory pre-ready [WORKTREE] [--list]` | Run the gates a draft pull request skips: the steps of one CI job (`preready.job`, `step_prefix`), every pre-push hook that takes no file names, and `preready.extra`. Prints PASS, FAIL, SKIP or NOT RUN per gate and at most 8 filtered lines per failure. Exit 1 on any FAIL or NOT RUN. `--list` shows the gates without running them. |
 | `factory lanes [--dry-run]` | Objectives whose owner has not reported on them for `lanes.weekday_hours` (`weekend_hours` on Saturday and Sunday): one bus line a day to the owner. Rows in state `waiting` are listed, not nudged. In the hourly scan. |
 | `factory liveness [--dry-run]` | Overnight watch scripts listed under `[[watches]]`: a log quiet past `quiet_min` or a process that is gone gets one bus line a day to the owner. In the hourly scan. |
 | `factory promise [--dry-run] [--list]` | Dated rows past due: one bus line a day to each row's owner; lists rows a day late and `promise` rows with no due time. In the hourly scan. |
@@ -77,4 +79,5 @@ now, `2` next, `3` later, `4` waiting.
 | Command | Does |
 | --- | --- |
 | `factory init` | Create the factory home with an example config and threads.tsv. |
+| `factory ps [NAME]` | Your processes: pid, age, command name, working folder. Never their arguments or environment, which can hold keys. `NAME` keeps commands whose name contains it. |
 | `factory leakcheck [--denylist PATH] [--staged] [--no-history] [--repo DIR]` | Scan a repo against a private deny-list. Exit 1 on any finding. |

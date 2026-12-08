@@ -11,9 +11,9 @@
 **Check.** Prompt rule; the [run brief template](../../skills/factory-briefs/templates/run-brief.md) carries it into every run.
 
 ### Process listings show passwords
-**What happened.** Process listings show full command lines, and a connection string there can carry its password into a transcript.
-**Rule.** Filter process listings before showing them.
-**Check.** Prompt rule.
+**What happened.** A full process listing printed another process's whole command line, with an API key and service tokens in it, into a session log. Command lines and environments can hold secrets, and a transcript may go to a model vendor.
+**Rule.** List processes without their arguments or environment: pid, age, command name, working folder. Never `ps aux`, `ps -ef`, `ps -o args` or lsof with names.
+**Check.** `factory ps [NAME]` asks for those four columns only; its test starts a process with a secret in its arguments and proves the secret never reaches the output.
 
 ### Secrets in shell startup files
 **What happened.** A shell startup file that loads secrets puts them in every agent's shell, where any trace can print them.
@@ -54,6 +54,11 @@
 **What happened.** Work asked for by one customer is easy to name after them: in a branch, a pull request, an issue or a prompt.
 **Rule.** Keep customer names and ids out of everything shared: branches, PRs, issues, outside prompts.
 **Check.** `factory leakcheck` with a private deny-list, in a pre-commit hook and CI.
+
+### A read aimed at the wrong environment
+**What happened.** A read-only probe for a by-name object store was meant for staging but went to the production account's namespace, which held no such objects. Reading by name creates the object, so the probe wrote an empty one there.
+**Rule.** Keep one map from each environment to its account and namespace, and aim every read through it. Take the list of object names allowed from the database for that environment, never by hand. A read whose environment, account and namespace do not agree is refused.
+**Check.** Prompt rule here. Our private copy has the map, the allow list and a hook.
 
 ### Settings someone chose on purpose
 **What happened.** An ops fix can flip a setting someone chose on purpose, such as a pause.

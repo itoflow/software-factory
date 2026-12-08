@@ -17,6 +17,9 @@ def cfg(tmp_path, monkeypatch):
     c = config.load()
     c.home.mkdir(parents=True)
     c["watch"]["notify"] = False
+    # Never search the real machine's transcripts.
+    c["said"]["claude"] = str(tmp_path / "no-transcripts" / "claude" / "*.jsonl")
+    c["said"]["codex"] = str(tmp_path / "no-transcripts" / "codex" / "**" / "*.jsonl")
     return c
 
 

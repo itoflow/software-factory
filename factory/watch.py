@@ -45,9 +45,12 @@ def slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:40]
 
 
+NUDGE_PREFIX = "[factory bus, not the owner]"
+
+
 def nudge_line(name: str) -> str:
     q = shlex.quote(name)
-    return f"[factory bus, not the owner] You have unread messages: run FACTORY_WHO={q} factory bus inbox {q}"
+    return f"{NUDGE_PREFIX} You have unread messages: run FACTORY_WHO={q} factory bus inbox {q}"
 
 
 def notify(title: str, text: str) -> None:

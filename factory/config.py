@@ -82,7 +82,26 @@ DEFAULTS: dict = {
     },
     # pairs: [{touch = "regex", need = "regex", line = "Prefix:"}] for 'ship ready' (see ships.pair_blocks).
     # ci_bases: the base branches CI tests pull requests into; 'ship ready' blocks any other base. [] turns it off.
-    "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": [], "ci_bases": ["main"]},
+    # agent_text_paths: regexes for the paths that hold text an agent reads (prompts, skills, guides). 'ship ready' then lists the
+    #   added lines, warns on lines that look fitted to the tests, and blocks until the PR body has a 'Held-out prompts:' line.
+    #   [] turns the check off.
+    # tool_description_files: regexes for code files whose added 'description' strings are agent text too.
+    # agent_text_allow: all-caps words the all-caps-name warning should ignore (it already skips common acronyms).
+    "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": [], "ci_bases": ["main"],
+              "agent_text_paths": [], "tool_description_files": [], "agent_text_allow": []},
+    # factory pre-ready: the gates a draft pull request skips. Paths are relative to the worktree.
+    #   job + step_prefix: run every step of that CI job whose name starts with the prefix (read from the workflow file).
+    #   Both empty: no CI steps, only pre-push hooks and 'extra'.
+    #   skip_entry_words: a pre-push hook whose command contains one of these words (a heavy build tool) is skipped.
+    #   extra: [{name = "...", run = "..."}] more commands.
+    "preready": {"workflow": ".github/workflows/ci.yml", "job": "", "step_prefix": "", "precommit": ".pre-commit-config.yaml",
+                 "skip_entry_words": [], "extra": [], "timeout_s": 900},
+    # factory said: search what the owner typed in agent session transcripts. Globs may use ~ and **.
+    #   index: the search index, relative to the factory home. hits: shown per phrase.
+    #   not_owner: more line starts that mean another program or agent typed the text (the bus nudge and the usual
+    #   injected starts are always skipped).
+    "said": {"claude": "~/.claude/projects/*/*.jsonl", "codex": "~/.codex/sessions/**/*.jsonl",
+             "index": "said/index.sqlite", "hits": 10, "not_owner": []},
     "memory": {"dir": "", "approvals": ""},
     # Price per million tokens, per model family. Empty means the cost sweep shows tokens only.
     "cost": {"prices": {}, "transcripts": "~/.claude/projects"},

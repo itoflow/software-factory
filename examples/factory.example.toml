@@ -71,12 +71,38 @@ cmd = 'codex {model_flag} -c model_reasoning_effort={effort} -a never -C {workdi
 repo = "."                      # the product repo whose pull requests you ship
 release_ref = "origin/main"     # a merge commit here counts as released
 watch_days = 7
+# Text an agent reads (prompts, skills, guides): a PR that adds some must say how it was tried on prompts the
+# builder did not tune against. 'ship ready' lists the added lines, warns on ones fitted to the test, and blocks
+# without a 'Held-out prompts:' line in the PR body. [] turns the check off.
+agent_text_paths = []               # example: ["^prompts/", "^skills/.*\\.md$"]
+tool_description_files = []         # example: ["tools?\\.(py|ts)$"]: code files whose 'description' strings count
+agent_text_allow = []               # all-caps words the all-caps-name warning should ignore
 # While work moves from one runtime to another, a change to the old one alone is half done.
 # 'ship ready' blocks a PR that touches 'touch' paths and no 'need' path, unless its body has a line starting with 'line'.
 # [[ships.pairs]]
 # touch = "^runtime-old/"
 # need = "^runtime-new/"
 # line = "Runtime-new:"
+
+# 'factory pre-ready': the gates a draft pull request skips, read from the repo.
+[preready]
+workflow = ".github/workflows/ci.yml"
+job = ""                        # example: "checks". Empty: no CI steps, only pre-push hooks and extra.
+step_prefix = ""                # example: "structure:" runs every step of that job whose name starts so
+precommit = ".pre-commit-config.yaml"
+skip_entry_words = []           # example: ["heavy-build-tool"]: a pre-push hook that uses a heavy build tool is skipped
+timeout_s = 900
+# [[preready.extra]]
+# name = "test file sizes"
+# run = "python3 scripts/check_sizes.py"
+
+# 'factory said': search what the owner typed in agent transcripts.
+[said]
+claude = "~/.claude/projects/*/*.jsonl"
+codex = "~/.codex/sessions/**/*.jsonl"
+index = "said/index.sqlite"     # under the factory home
+hits = 10
+not_owner = []                  # more line starts that mean a program typed it (the bus nudge is always skipped)
 
 [promise]
 overdue_list_hours = 24         # the sweep lists promises this late for the Router

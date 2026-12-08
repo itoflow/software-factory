@@ -1,0 +1,122 @@
+"""The agent-text check inside 'factory ship ready': text an agent reads must work for any prompt, not only the test's.
+
+Agents that tune a prompt or skill until a test passes tend to hard-code its phrases: a quoted user request,
+a list of "if the user says" cases, the test's names, its numbers. The text then passes the test and fails
+on every other prompt. For a pull request that adds agent text (paths in ships.agent_text_paths, plus added
+'description' strings in ships.tool_description_files), this:
+
+  1. prints the added lines (at most 40), so whoever runs 'ship ready' reads them;
+  2. WARNs on lines that look fitted to the test: a quoted user phrase (double quotes only: an apostrophe is
+     not a quote), an "if the user says" list, an all-caps name outside the allow list, and a
+     number that also appears in the pull request's added test lines;
+  3. BLOCKs unless the body has a line starting 'Held-out prompts:' that names runs on prompts the builder did
+     not tune against, and who wrote them. When that line says none or not run, it BLOCKs unless another line
+     starts 'Held-out reader:' and names a reader who did not build the change.
+
+The warnings are heuristics: they point a reader at lines and do not judge them. A crash blocks (see ships.py).
+Input is the list of changed files as the GitHub files API returns them (filename, status, additions, patch).
+"""
+from __future__ import annotations
+
+import re
+
+CAP = 40
+TEST_FILE = re.compile(r"(\.test\.|\.spec\.|_test\.|/tests?/|^tests?/|test_[^/]*\.py$|fixtures?/)")
+COMMON = set("""API APIS JSON PR PRS ID IDS UI UX LLM MCP CSV PDF OK SQL URL URLS UTC ISO HTML HTTP HTTPS TODO NOTE
+NOT AND OR IF THE DO NO YES MUST NEVER ALWAYS ONLY TOOL TOOLS ALL ANY ONE NEW SDK DSL MD TS PY CPU GPU RAM DB AI ML EU US UK
+SKILL CLI YAML TOML""".split())
+QUOTE = r"[\"“]([^\"”]{3,80})[\"”]"  # double quotes only: apostrophes (the user's) are not quotes
+NUMBER = r"(?<![\w.])\d+(?:\.\d+)?(?![\w])"
+
+
+def added(patch: str | None) -> list[str]:
+    return [ln[1:] for ln in (patch or "").splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+
+
+def description_lines(patch: str | None) -> list[str]:
+    """Added 'description' lines in code, with the string lines that continue them."""
+    out, taking = [], False
+    for ln in added(patch):
+        s = ln.strip()
+        if re.search(r"\bdescription\b\s*[:=]", s):
+            out.append(s)
+            taking = len(s.split(":", 1)[-1].strip()) < 3 or s.endswith(("+", "(", "["))
+        elif taking and re.match(r"^[\"'`+]", s):
+            out.append(s)
+            taking = not s.endswith((",", ");", ")"))
+        else:
+            taking = False
+    return out
+
+
+def warnings(line: str, test_numbers: set[str], allow: set[str]) -> list[str]:
+    w = []
+    m = re.match(r"""^\s*(?:\w+\s*:\s*)?["'`](.*?)["'`]?\s*[,+)]*;?\s*$""", line)
+    if m:  # a tool description is one string literal: look inside it, not at its own quotes
+        line = m.group(1)
+    if re.search(r"\b(says?|asks?|writes?|types?|mentions?|like|such as|e\.g\.,?)\s*:?\s*" + QUOTE, line, re.I):
+        w.append("quoted user phrase")
+    if re.search(r"\b(if|when) (the )?user (says|asks|writes|types|mentions)\b\s*:?\s*[\"“']|phrases? (like|such as)|\b(words|terms) like\b", line, re.I):
+        w.append("'if the user says' list")
+    ticks = {t for t in re.findall(r"(?<![A-Za-z0-9_./-])\$?[A-Z]{2,5}(?:\.[A-Z]{1,2})?(?![A-Za-z0-9_])", line) if t.lstrip("$") not in allow}
+    if ticks:
+        w.append("all-caps name " + ",".join(sorted(ticks)[:4]))
+    nums = sorted({x for x in re.findall(NUMBER, line) if len(x.replace(".", "")) >= 2} & test_numbers)
+    if nums:
+        w.append("number also in this PR's tests " + ",".join(nums[:4]))
+    return w
+
+
+def body_line(body: str, tag: str) -> str | None:
+    for ln in body.splitlines():
+        m = re.match(rf"^[\s>*_-]*{tag}:[\s*_]*(.*)$", ln, re.I)
+        if m:
+            return m.group(1).strip()
+    return None
+
+
+def check(files: list[dict], body: str, cfg: dict) -> list[str]:
+    """Report lines for 'ship ready'. Lines that start 'BLOCK' stop the merge-ready verdict. Empty: no agent text."""
+    paths = [re.compile(p) for p in cfg.get("agent_text_paths", [])]
+    tools = [re.compile(p) for p in cfg.get("tool_description_files", [])]
+    allow = COMMON | {w.upper() for w in cfg.get("agent_text_allow", [])}
+    numbers = {x for f in files if TEST_FILE.search(f["filename"]) for ln in added(f.get("patch"))
+               for x in re.findall(NUMBER, ln) if len(x.replace(".", "")) >= 2}
+    text, unread = [], []
+    for f in files:
+        name = f["filename"]
+        if TEST_FILE.search(name) or f.get("status") == "removed":
+            continue
+        if any(p.search(name) for p in paths):
+            lines = [ln for ln in added(f.get("patch")) if ln.strip()]
+        elif any(p.search(name) for p in tools):
+            lines = description_lines(f.get("patch"))
+        else:
+            continue
+        if not f.get("patch") and (f.get("additions") or 0) > 0:
+            unread.append(name)  # the API leaves out a very large diff
+        text += [(name, ln.strip()) for ln in lines]
+    if not text and not unread:
+        return []
+    out = [f"AGENT TEXT ADDED: {len(text)} line(s) in {len({n for n, _ in text}) + len(unread)} file(s). "
+           "Read them: is each a general rule, or fitted to the test's prompts?"]
+    warned = 0
+    for i, (name, ln) in enumerate(text):
+        w = warnings(ln, numbers, allow)
+        warned += bool(w)
+        if i < CAP:
+            out += [f"  {name.rsplit('/', 1)[-1]}: {ln[:200]}"] + [f"    WARN: {x}" for x in w]
+    if len(text) > CAP:
+        out.append(f"  ... {len(text) - CAP} more line(s): read them in the PR diff")
+    out += [f"  {n}: diff too large for the API; read it in the PR" for n in unread]
+    if warned:
+        out.append(f"WARN: {warned} added agent-text line(s) look fitted to particular prompts or tests. "
+                   "Generalise them, or say why in the Held-out prompts line.")
+    held = body_line(body, "held-out prompts")
+    if held is None:
+        out.append("BLOCK: this PR adds agent text. Add a PR-body line starting 'Held-out prompts:' that names runs on prompts "
+                   "the builder did not tune against and who wrote them, or says why none apply.")
+    elif re.match(r"^(none|not run|n/?a|no (runs?|prompts?)\b|nothing)", held, re.I) and not body_line(body, "held-out reader"):
+        out.append("BLOCK: NEEDS A READER: the Held-out line says none, and this PR adds agent text. Someone who did not build it "
+                   "confirms none is right, in a PR-body line starting 'Held-out reader:' that names them.")
+    return out

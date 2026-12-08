@@ -35,6 +35,26 @@
 **Rule.** Repeated findings mean a missing owner. Move the fact to one owner.
 **Check.** Prompt rule.
 
+### Prompt text fitted to the test
+**What happened.** Agents that tuned a prompt until a test passed put hard-coded phrases in it: a quoted user request, a list of "if the user says" cases, the test's names and numbers. The text passed the test's prompts and failed on any other.
+**Rule.** A pull request that adds text an agent reads says how it did on prompts the builder did not tune against, who wrote them, and who read the text. "None" needs a reader who did not build it.
+**Check.** `factory ship ready` with `ships.agent_text_paths` prints the added lines, warns on lines that look fitted, and blocks without a `Held-out prompts:` line (and a `Held-out reader:` line when it says none).
+
+### Gates that a draft skips failed after ready
+**What happened.** A draft pull request skips some CI jobs, and some checks run only in the pre-push hook. Their failures arrived after the pull request was ready or pushed, and each cost another push. A hand-kept list of the gates went stale.
+**Rule.** Before marking ready or pushing, run every gate the draft skips, with the list read from the repo's CI file and hook file, not from memory.
+**Check.** `factory pre-ready` reads the CI job's steps and the pre-push hooks, adds `preready.extra`, and exits 1 on any FAIL or NOT RUN. It resolves its paths before it changes folder: a relative path once made it look in the wrong place.
+
+### A checker waited on input and looked hung
+**What happened.** A checker that read the pull request body from stdin sat waiting when run by hand, and looked hung.
+**Rule.** A check gets its input from the tool it checks. It reads stdin only when told to, and never waits on a terminal.
+**Check.** `factory ship ready` fetches the body from GitHub; `factory pre-ready` runs each gate with no stdin, so a gate that waits for input fails.
+
+### Paged output split on its brackets
+**What happened.** A check split GitHub's paged JSON with a regex on `][`, which also appears inside a diff, and cut a patch in half. A large pull request failed to parse.
+**Rule.** Read paged JSON by decoding one array at a time, never by splitting text.
+**Check.** `ships.paged_json` walks the pages with `json.JSONDecoder.raw_decode`; its test feeds a patch that holds `][`.
+
 ### Behaviour changes merged like code
 **What happened.** Changes to prompts and skills were queued like low-risk code, though they are hard to test locally.
 **Rule.** Changes to agent behaviour are never merged without the owner.

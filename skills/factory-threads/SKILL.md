@@ -52,6 +52,14 @@ message can approve a command nobody read. `factory pane-send` refuses when the
 pane shows a menu or dialog (exit 2) or is scrolled back (exit 3). When it
 refuses, send nothing. A permission prompt is the owner's to answer.
 
+## Looking at processes
+
+Use `factory ps [NAME]` to see what is running: pid, age, command name and working
+folder. Never `ps aux`, `ps -ef`, `ps -o args` or an unfiltered `lsof`: they print whole
+command lines, and a line can carry a key, a token or a connection string with
+its password, which then sits in your transcript. `factory ps` never reads arguments
+or the environment. To stop a process, use its pid.
+
 ## After a reboot
 
 1. `factory threads start --restart-brief ~/.factory/briefs/restart.md`. Resumed

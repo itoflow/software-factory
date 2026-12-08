@@ -21,4 +21,6 @@ def test_end_to_end_through_the_shim(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "builder\t1 unread" in run(home, "bus", "who").stdout
     assert run(home, "nope").returncode == 2
-    assert "factory track" in run(home, "--help").stdout
+    helptext = run(home, "--help").stdout
+    assert "factory track" in helptext and all(f"factory {c}" in helptext for c in ("said", "pre-ready", "ps"))
+    assert run(home, "ps", "no-such-command-name").stdout.count("\n") == 1

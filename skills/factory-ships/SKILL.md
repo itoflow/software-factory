@@ -10,6 +10,7 @@ is often one more step (turn on a flag, start a job, run a migration in
 production, publish docs), and that step is the one people forget.
 
 ```sh
+factory pre-ready ../app-builder
 factory ship ready 42
 factory ship add login --title "New login page" --prs 41,42 --owner builder \
   --after-release "turn on the login flag for everyone" --watch "sign-ins per day above last week's"
@@ -18,6 +19,7 @@ factory ship launched login --watch-until +7d
 factory ship done login
 ```
 
+- `factory pre-ready`: run in the worktree before `gh pr ready` and before a push
 - `factory ship check --rows`: run from cron every 30 minutes
 
 
@@ -28,6 +30,23 @@ watching (the launch step was seen working), done.
   review feedback, run `ship ready`, add the ship row. If your safety check
   refuses a routine step (marking ready, re-running checks), send it to the
   Router to run. Don't wait on the owner; the merge itself stays theirs.
+- A draft pull request skips some CI jobs, and some checks run only in the
+  pre-push hook, so their failures arrive after ready, one push each. Before
+  you mark a PR ready or push, run `factory pre-ready` in its worktree. It reads the
+  gate list from the repo (the CI job named by `preready.job`, the pre-push hooks
+  that take no file names, `preready.extra`), not from a list someone keeps by
+  hand, and prints PASS, FAIL, SKIP or NOT RUN for each, with at most 8 filtered
+  lines per failure. Exit 1 means do not mark ready. A NOT RUN is not a pass:
+  fix the setup (a missing environment, an unreadable file) and run it again.
+- When a pull request adds text an agent reads (prompts, skills, guides, tool
+  descriptions: `ships.agent_text_paths`), `ship ready` prints the added lines and
+  warns on ones that look fitted to the test: a quoted user phrase, an "if the
+  user says" list, an all-caps name, a number that is also in the test. Fix
+  each warning with a general rule. It then blocks until the PR body has a line
+  starting `Held-out prompts:` that names runs on prompts you did not tune
+  against, and who wrote them. If that line says none, it blocks until a line
+  starting `Held-out reader:` names someone who did not build the change and
+  agrees none is right. Writing "none" yourself is grading your own work.
 - Before you say "merge-ready", run `factory ship ready N` and paste its first
   line. It must show draft=false, unresolved_threads=0 and no failing or
   running checks.

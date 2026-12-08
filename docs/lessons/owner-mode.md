@@ -5,6 +5,16 @@
 **Rule.** Before any ask, check whether it was already answered.
 **Check.** `factory decided <words>`; the owner-mode skill is read before any ask.
 
+### The decision was in no note
+**What happened.** The owner had decided something, in their own chat messages only. No note held it, so agents asked again and the answer was found only by reading transcripts by hand.
+**Rule.** Search the owner's own typed words before you ask: they are the raw record, and notes written at the time leave things out.
+**Check.** `factory said PHRASE` searches an index of the owner's typed turns across Claude Code and Codex transcripts; `factory decided` prints the hits as "Owner said before". Text other agents typed into the owner's pane, bus nudges and runs the factory started are left out.
+
+### A personal rule went into the repo's docs
+**What happened.** A rule the owner holds for how their own agents work went into a pull request against a repo's shared docs, where it bound every contributor.
+**Rule.** Before opening a pull request that writes a rule into repo docs, ask whether it is the owner's rule or the repo's. The owner's goes in their owner-mode skill and in thread briefs.
+**Check.** Prompt rule in [factory-owner-mode](../../skills/factory-owner-mode/SKILL.md).
+
 ### Operational calls waited on the owner
 **What happened.** Branch targets, reruns and sequencing waited hours for the owner across time zones.
 **Rule.** Decide operational calls, log them, and report. Ask only what can't be undone or is the owner's by rule.

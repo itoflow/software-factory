@@ -17,6 +17,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `watch_state.json`, `watch.heartbeat` | The watcher's memory and its last pass time. |
 | `.last_full_scan` | When the last full sweep finished. The attention view reads it. |
 | `.digest_state.json`, `digests/` | The digest's last message id and pass time, and the digest files. |
+| `said/index.sqlite` | The search index `factory said` builds over the owner's typed turns. Safe to delete; the next run rebuilds it. |
 
 ## Environment
 
@@ -71,6 +72,17 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `ships.repo`, `ships.release_ref`, `ships.watch_days` | `.`, `origin/main`, `7` | For `ship check`. |
 | `ships.ci_bases` | `["main"]` | For `ship ready`: the base branches CI tests pull requests into. A pull request on any other base (a stacked one) is blocked, because its tests never ran. `[]` turns the check off. |
 | `ships.pairs` | `[]` | For `ship ready`: each `{touch, need, line}` blocks a PR that changes `touch` paths and no `need` path, unless its body has a line starting with `line`. |
+| `ships.agent_text_paths` | `[]` | For `ship ready`: regexes for the paths that hold text an agent reads (prompts, skills, guides). When a PR adds text there, `ship ready` prints the added lines (at most 40), warns on lines that look fitted to the tests, and blocks until the body has a line starting `Held-out prompts:` (and, when that says none, one starting `Held-out reader:`). `[]` turns the check off. |
+| `ships.tool_description_files` | `[]` | Regexes for code files whose added `description` strings count as agent text too. |
+| `ships.agent_text_allow` | `[]` | All-caps words the all-caps-name warning ignores, besides its built-in list of common acronyms. |
+| `preready.workflow`, `preready.job`, `preready.step_prefix` | `.github/workflows/ci.yml`, empty, empty | `pre-ready` runs every step of this job whose name starts with the prefix, read from the workflow file. Empty `job` means no CI steps. A step that uses a CI expression is skipped. |
+| `preready.precommit` | `.pre-commit-config.yaml` | Its pre-push hooks that take no file names run too. A missing file means no hooks. |
+| `preready.skip_entry_words` | `[]` | A hook whose command contains one of these words (a heavy build tool) is listed as SKIP. |
+| `preready.extra` | `[]` | `[[preready.extra]]` entries `name`, `run`: more commands to run. |
+| `preready.timeout_s` | `900` | A gate running longer than this fails. |
+| `said.claude`, `said.codex` | `~/.claude/projects/*/*.jsonl`, `~/.codex/sessions/**/*.jsonl` | Transcript globs per harness. Codex sessions are kept only when interactive and not started by `factory run` (their first line names `<home>/runs`). |
+| `said.index`, `said.hits` | `said/index.sqlite`, `10` | The search index (relative to the home) and the hits shown per phrase. |
+| `said.not_owner` | `[]` | More line starts that mean a program or another agent typed the text. Always skipped: `<`, `[Request interrupted`, `This session is being continued`, `Caveat:`, `# AGENTS.md` and the bus nudge. |
 | `memory.dir`, `memory.approvals` | empty | Where `decided` also searches. |
 | `cost.transcripts` | `~/.claude/projects` | Claude Code's transcript folder. |
 | `cost.prices.<family>` | empty | `input`, `output`, `cache_read`, `cache_write` per million tokens. |

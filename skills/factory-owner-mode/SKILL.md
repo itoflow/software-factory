@@ -40,13 +40,20 @@ Before you ask the owner anything:
 
 1. Check whether they already answered: `factory decided <words>`, the row's
    events, memory, `standing-approvals.md`. A yes inside its stated scope covers
-   the case in front of you.
+   the case in front of you. `decided` also prints an "Owner said before" block. For a
+   decision that may sit only in their chat, search their raw words with
+   `factory said "phrase"` before you ask: notes written at the time leave things out,
+   the transcript does not. A hit is their word; a hit quoted by an agent is not.
 2. Check whether it is theirs at all. List in `SKILL.md` what is theirs (merges,
    production writes, spend, permission grants, messages to people outside...)
    and what never needs them (reads, routing, reviews, tests, reruns...).
-3. For a judgment call they would make, answer it the way they would, log it on
+3. Before you open a pull request that writes a rule into repo docs, ask whether
+   the rule is the owner's own working rule or the repo's. A personal rule
+   belongs in their owner-mode skill or in the brief of each thread, not in
+   the repo's docs, where every contributor must follow it.
+4. For a judgment call they would make, answer it the way they would, log it on
    the row as "decided per owner mode: ...", and bring it only if it can't be undone.
-4. If it is still theirs, raise it once as a tracker ask with your pick.
+5. If it is still theirs, raise it once as a tracker ask with your pick.
 
 ## Keeping it current
 

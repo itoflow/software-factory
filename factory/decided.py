@@ -3,7 +3,9 @@
   factory decided WORD [WORD ...]
 
 Prints answers recorded on tracker rows, owner-answer events, and memory or
-standing-approval files that mention every word. Run it before any item goes in
+standing-approval files that mention every word, then an "Owner said before" block
+with what the owner typed in agent transcripts (see 'factory said'; left out when
+there are none). Run it before any item goes in
 a report or an ask to the owner; re-raising a settled question costs the owner
 the most attention of anything an agent does.
 """
@@ -13,7 +15,7 @@ import sys
 from pathlib import Path
 
 from . import config as cfgmod
-from . import tracker
+from . import said, tracker
 
 
 def search(cfg, words: list[str], limit: int = 8) -> list[str]:
@@ -38,7 +40,8 @@ def search(cfg, words: list[str], limit: int = 8) -> list[str]:
         if hit(text):
             first = next((ln for ln in text.splitlines() if w[0] in ln.lower()), "")
             out.append(f"== {f.name}: {first.strip()[:260]}")
-    return out
+    heard = said.owner_said(cfg, words)
+    return out + (["== Owner said before"] + heard if heard else [])
 
 
 def main(argv=None, cfg=None) -> int:

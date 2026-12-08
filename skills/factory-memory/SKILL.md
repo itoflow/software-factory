@@ -34,6 +34,13 @@ place every thread reads.
 - Durable things only. Temp folders vanish on reboot; write briefs, session ids
   and decisions somewhere that survives.
 
+## When the note was never written
+
+A decision made in chat and written nowhere is still on disk, in the session
+transcripts. `factory said PHRASE` searches the owner's own typed words across them,
+and `factory decided` adds the same hits. Search it before you ask, and write the
+decision down where it lasts once you find it.
+
 ## When a note should be a check
 
 Before you add a `feedback` note, ask whether a script, hook or CI rule could

@@ -3,6 +3,7 @@
   factory track ...        rows, asks, due and quiet lists        (factory track -h)
   factory attention        the owner's view; --watch refreshes every 30 s
   factory decided WORDS    has the owner already ruled on this?
+  factory said PHRASE      what the owner typed before, searched in agent session transcripts
   factory bus ...          messages between threads
   factory threads ...      start or check the tmux threads in threads.tsv
   factory pane-send T X    type one line into a pane, refusing on a permission menu
@@ -11,12 +12,14 @@
   factory watch            the 2-minute cron pass: nudges, blocked panes, finished runs
   factory sweep            the Router's mechanical scan
   factory ship ...         follow a feature from merge to users; 'ship ready N' before saying merge-ready
+  factory pre-ready [DIR]  run the gates a draft pull request skips (CI steps, pre-push hooks) before 'gh pr ready'
   factory promise          dated rows past due: one line a day to the owner of each
   factory lanes            objectives whose owner has not reported on them: one line a day
   factory liveness         overnight watch scripts whose log went quiet or whose process is gone
   factory digest           hand new bus traffic and pull requests to the Planner
   factory cost             token use per session, and wasteful patterns
   factory reap [--apply]   list, or remove, git worktrees nobody needs
+  factory ps [NAME]        list processes without their arguments (those can hold keys)
   factory leakcheck        scan a repo against a private deny-list
   factory init             create the factory home with an example config
 
@@ -90,6 +93,12 @@ def main(argv=None) -> int:
         return _attention(rest)
     elif cmd == "decided":
         from .decided import main as m
+    elif cmd == "said":
+        from .said import main as m
+    elif cmd == "pre-ready":
+        from .preready import main as m
+    elif cmd == "ps":
+        from .ps import main as m
     elif cmd == "bus":
         from .bus import main as m
     elif cmd == "threads":
