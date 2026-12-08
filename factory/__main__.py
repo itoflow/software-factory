@@ -9,6 +9,7 @@
   factory pane-send T X    type one line into a pane, refusing on a permission menu
   factory pane-state T     idle, busy, dialog, limit or unknown
   factory run ...          start a cross-model run in its own window
+  factory runs --headless  Codex sessions started with 'codex exec' (runs belong in visible windows)
   factory watch            the 2-minute cron pass: nudges, blocked panes, finished runs
   factory sweep            the Router's mechanical scan
   factory ship ...         follow a feature from merge to users; 'ship ready N' before saying merge-ready
@@ -19,7 +20,7 @@
   factory digest           hand new bus traffic and pull requests to the Planner
   factory cost             token use per session, and wasteful patterns
   factory reap [--apply]   list, or remove, git worktrees nobody needs
-  factory ps [NAME]        list processes without their arguments (those can hold keys)
+  factory ps [NAME]        list processes without their arguments (those can hold keys); --secrets: names of secrets on command lines
   factory leakcheck        scan a repo against a private deny-list
   factory init             create the factory home with an example config
 
@@ -109,6 +110,8 @@ def main(argv=None) -> int:
         from .panes import main_state as m
     elif cmd == "run":
         from .runs import main as m
+    elif cmd == "runs":
+        from .headless import main as m
     elif cmd == "watch":
         from .watch import main as m
     elif cmd == "sweep":

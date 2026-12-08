@@ -60,6 +60,13 @@ command lines, and a line can carry a key, a token or a connection string with
 its password, which then sits in your transcript. `factory ps` never reads arguments
 or the environment. To stop a process, use its pid.
 
+To find processes that carry a secret on their command line, run `factory ps --secrets`.
+It prints the pid, age, command name, working folder and the names that matched
+(variables, flags, header words), never a value. Names marked `(unexpanded)` are
+shell text and listed only with `--unexpanded`. Stop what it lists by exact pid once
+its job is done. Pass secrets by file, standard input or environment, never as an
+argument: any process of your user can read a command line.
+
 ## After a reboot
 
 1. `factory threads start --restart-brief ~/.factory/briefs/restart.md`. Resumed

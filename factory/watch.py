@@ -8,7 +8,8 @@ Each pass:
   2. Blocked panes: a pane on a permission menu or dialog for dialog_after_s
      gets a tier-1 row on the owner's attention view (only the owner answers
      permission prompts). A pane at a usage limit gets a row for the Router.
-     Rows close when the pane clears.
+     Rows close when the pane clears or its window closes, and that ends the
+     episode: the next dialog or limit in the same window alerts anew.
   3. Runs: a run whose last.md has landed gets a due row for its owner. A run
      whose window closed, or whose pane has not changed for run_idle_s, gets a
      fallback last.md so nobody waits forever.
@@ -123,22 +124,34 @@ class Watcher:
                          "Look for a draft in its input box, a dialog, or a closed window.", sender=WHO)
 
     # ---- 2. blocked panes
+    def end_episode(self, con, kind: str, name: str, why: str) -> None:
+        """The thread's pane no longer shows this blocker: forget the episode, and close its row.
+
+        The next dialog or limit in the same window is then a new episode: it waits dialog_after_s again and
+        raises again, instead of hiding behind the alert of the one before.
+        """
+        key, rid = f"{kind}:{name}", f"{kind}-{slug(name)}"
+        if key not in self.state:
+            return
+        del self.state[key]
+        self.state.pop(key + ":raised", None)
+        if not self.dry:
+            tracker.ensure_closed(con, rid, WHO, why)
+        self.say(f"CLEAR {rid}")
+
     def blockers(self, con, threads, live) -> None:
         now = self.clock()
         after = self.cfg["watch"]["dialog_after_s"]
         owner = self.cfg["owner"]["name"]
         for t in threads:
-            if live is None or t.window not in live:
+            if live is None:
                 continue
-            st = panes.state(self.pane(t.window))
+            # A closed window shows no blocker, so it ends the episode too.
+            st = panes.state(self.pane(t.window)) if t.window in live else "closed"
             for kind in ("dialog", "limit"):
                 key, rid = f"{kind}:{t.name}", f"{kind}-{slug(t.name)}"
                 if st != kind:
-                    if key in self.state:
-                        del self.state[key]
-                        if not self.dry:
-                            tracker.ensure_closed(con, rid, WHO, f"{kind} cleared")
-                        self.say(f"CLEAR {rid}")
+                    self.end_episode(con, kind, t.name, "window closed" if st == "closed" else f"{kind} cleared")
                     continue
                 first = self.state.setdefault(key, now)
                 if now - first < after or self.state.get(key + ":raised"):
@@ -155,9 +168,6 @@ class Watcher:
                 else:
                     tracker.ensure_open(con, rid, WHO, f"{t.name} hit a usage limit; move its work or wait for the reset",
                                         kind="ask", owner=self.cfg["router"]["name"], next_check_utc="now")
-            for kind in ("dialog", "limit"):
-                if self.state.get(f"{kind}:{t.name}") is None:
-                    self.state.pop(f"{kind}:{t.name}:raised", None)
 
     # ---- 3. runs
     def runs(self, con, live) -> None:

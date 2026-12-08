@@ -56,19 +56,20 @@ now, `2` next, `3` later, `4` waiting.
 | Command | Does |
 | --- | --- |
 | `factory run KIND NAME WORKDIR PROMPT_FILE [--effort E] [--model M] [--owner NAME] [--review-bar auto\|on\|off]` | Start a run in window `run-NAME`. Done when `<home>/runs/NAME/last.md` exists. Review runs get the review bar. |
+| `factory runs --headless [--hours N]` | Codex sessions started headless (`codex exec`) in the last N hours (default 2): start time and working folder, one per line; nothing when none. Runs belong in visible windows. Reads the first line of each session file under `runs.codex_sessions`. |
 
 ## Cron jobs and sweeps
 
 | Command | Does |
 | --- | --- |
-| `factory watch [--dry-run]` | One watcher pass. Cron: every 2 min. |
+| `factory watch [--dry-run]` | One watcher pass. Cron: every 2 min. A pane that stops showing a dialog or limit, or whose window closes, ends that episode: the next one alerts anew. |
 | `factory sweep [--no-ships] [--no-cost]` | The Router's mechanical scan. Exit 1 if a step failed (then it doesn't stamp). |
 | `factory ship add ID --title T [--prs N,N] [--owner NAME] [--after-release S] [--watch S]` | Register a ship before asking for the merge. The owner (default: the Router) gets its owed rows. |
 | `factory ship launched/done/list/check [--rows]` | Ship rows. Cron `check --rows` every 30 min; it opens owed rows for the owner and sends them one line. |
 | `factory ship ready N` | What "merge-ready" must show for pull request N. Exit 1 names each blocker: draft, a base CI doesn't test (`ships.ci_bases`), unresolved threads, failing or running checks, conflicts. With `ships.agent_text_paths` set, it also lists the agent text the PR adds, warns on lines fitted to the tests, and blocks without a `Held-out prompts:` line in the body. Needs `gh`. |
 | `factory pre-ready [WORKTREE] [--list]` | Run the gates a draft pull request skips: the steps of one CI job (`preready.job`, `step_prefix`), every pre-push hook that takes no file names, and `preready.extra`. Prints PASS, FAIL, SKIP or NOT RUN per gate and at most 8 filtered lines per failure. Exit 1 on any FAIL or NOT RUN. `--list` shows the gates without running them. |
 | `factory lanes [--dry-run]` | Objectives whose owner has not reported on them for `lanes.weekday_hours` (`weekend_hours` on Saturday and Sunday): one bus line a day to the owner. Rows in state `waiting` are listed, not nudged. In the hourly scan. |
-| `factory liveness [--dry-run]` | Overnight watch scripts listed under `[[watches]]`: a log quiet past `quiet_min` or a process that is gone gets one bus line a day to the owner. In the hourly scan. |
+| `factory liveness [--dry-run]` | Overnight watch scripts listed under `[[watches]]`: a log quiet past `quiet_min` or a process that is gone gets one bus line a day per watch and per kind of problem (quiet, gone, missing), so a new kind the same day still sends. A stopped or zombie process does not count as running. In the hourly scan. |
 | `factory promise [--dry-run] [--list]` | Dated rows past due: one bus line a day to each row's owner; lists rows a day late and `promise` rows with no due time. In the hourly scan. |
 | `factory digest [--dry-run]` | New bus messages (and, with `digest.prs`, new pull requests) to a file; one line to the Planner. Cron every few hours. |
 | `factory reap [--apply] [--repo DIR ...]` | List git worktrees nobody needs; `--apply` removes them (clean, HEAD on a remote branch, not in use, PRs merged or closed, or no PR and older than `reap.min_age_days`). Cron once a day. |
@@ -80,4 +81,5 @@ now, `2` next, `3` later, `4` waiting.
 | --- | --- |
 | `factory init` | Create the factory home with an example config and threads.tsv. |
 | `factory ps [NAME]` | Your processes: pid, age, command name, working folder. Never their arguments or environment, which can hold keys. `NAME` keeps commands whose name contains it. |
+| `factory ps --secrets [--unexpanded] [NAME]` | Only the processes whose command line carries a secret, with the names that matched and never a value: `NAME=` pairs whose name holds KEY, TOKEN, SECRET, PASSWORD or CREDENTIAL; flags such as `--token`, `--api-key`, `--password`, `--secret`; header words such as `x-...-api-key`, `authorization:`, `bearer`. A name whose value starts with `$` is shell text, marked `(unexpanded)` and left out unless `--unexpanded` is given. Its own process is never listed. |
 | `factory leakcheck [--denylist PATH] [--staged] [--no-history] [--repo DIR]` | Scan a repo against a private deny-list. Exit 1 on any finding. |

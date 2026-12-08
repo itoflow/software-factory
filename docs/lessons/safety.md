@@ -15,6 +15,11 @@
 **Rule.** List processes without their arguments or environment: pid, age, command name, working folder. Never `ps aux`, `ps -ef`, `ps -o args` or lsof with names.
 **Check.** `factory ps [NAME]` asks for those four columns only; its test starts a process with a secret in its arguments and proves the secret never reaches the output.
 
+### Secrets on command lines
+**What happened.** A build tool's client put an API key header from its own config on the command line of every build command it started. Its batch mode went further and put the whole client environment there. A listing of the machine's processes then showed those keys. Anyone running as the same user can read a command line, and the environment is not on it only when you keep it there.
+**Rule.** Never put a secret in a flag, a header argument or a `NAME=value` argument. Pass it by file, standard input or environment. Check command lines by names only, and stop a process that carries a secret by its exact pid once its job is done.
+**Check.** `factory ps --secrets` lists your processes whose command line carries a secret: pid, age, command name, working folder and the names that matched (variable names, flags, header words), never a value. Its test starts a process with a fake value and proves the value never reaches the output. Run it in the hourly scan.
+
 ### Secrets in shell startup files
 **What happened.** A shell startup file that loads secrets puts them in every agent's shell, where any trace can print them.
 **Rule.** Keep secrets out of shell startup files. Load keys inside the script that needs them.

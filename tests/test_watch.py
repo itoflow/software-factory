@@ -67,6 +67,63 @@ def test_dialog_goes_on_the_owner_view_and_clears(setup):
     assert sent == []  # the watcher never types into a pane with a menu
 
 
+def test_a_second_dialog_after_the_first_cleared_is_a_new_episode(setup):
+    cfg = setup
+    clock = Clock(1_000_000)
+    after = cfg["watch"]["dialog_after_s"]
+    states = {"router": IDLE_CLAUDE, "builder": MENU}
+    make(cfg, states, clock, []).run()
+    clock.t += after + 20
+    assert "RAISE dialog-builder" in " ".join(make(cfg, states, clock, []).run())
+    states["builder"] = IDLE_CLAUDE
+    clock.t += 5
+    make(cfg, states, clock, []).run()
+    assert tracker.get(tracker.connect(cfg.db), "dialog-builder")["state"] == "done"
+    states["builder"] = MENU                                   # a different dialog, soon after
+    clock.t += 5
+    assert "RAISE" not in " ".join(make(cfg, states, clock, []).run())   # it waits dialog_after_s again
+    clock.t += after + 20
+    assert "RAISE dialog-builder" in " ".join(make(cfg, states, clock, []).run())
+    assert tracker.get(tracker.connect(cfg.db), "dialog-builder")["state"] == "open"
+
+
+def test_a_closed_window_ends_the_episode(setup):
+    cfg = setup
+    clock = Clock(1_000_000)
+    after = cfg["watch"]["dialog_after_s"]
+    make(cfg, {"router": IDLE_CLAUDE, "builder": MENU}, clock, []).run()
+    clock.t += after + 20
+    make(cfg, {"router": IDLE_CLAUDE, "builder": MENU}, clock, []).run()
+    clock.t += 5
+    make(cfg, {"router": IDLE_CLAUDE}, clock, []).run()          # the window closed
+    assert tracker.get(tracker.connect(cfg.db), "dialog-builder")["state"] == "done"
+    assert "dialog:builder" not in cfg.path("watch_state.json").read_text()
+    again = {"router": IDLE_CLAUDE, "builder": MENU}             # the thread restarts on a new dialog
+    clock.t += 5
+    make(cfg, again, clock, []).run()
+    clock.t += after + 20
+    assert "RAISE dialog-builder" in " ".join(make(cfg, again, clock, []).run())
+    assert tracker.get(tracker.connect(cfg.db), "dialog-builder")["state"] == "open"
+
+
+def test_a_dialog_then_a_limit_in_the_same_window_each_alert(setup):
+    from tests.conftest import LIMIT
+    cfg = setup
+    clock = Clock(1_000_000)
+    after = cfg["watch"]["dialog_after_s"]
+    states = {"router": IDLE_CLAUDE, "builder": MENU}
+    make(cfg, states, clock, []).run()
+    clock.t += after + 20
+    make(cfg, states, clock, []).run()
+    states["builder"] = LIMIT
+    clock.t += 5
+    make(cfg, states, clock, []).run()
+    clock.t += after + 20
+    make(cfg, states, clock, []).run()
+    con = tracker.connect(cfg.db)
+    assert tracker.get(con, "dialog-builder")["state"] == "done" and tracker.get(con, "limit-builder")["state"] == "open"
+
+
 def test_finished_run_opens_a_row_for_its_owner(setup):
     cfg = setup
     d = cfg.path("runs", "review-1")

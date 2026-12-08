@@ -52,6 +52,9 @@ one, the watcher reports it again.
   who it reaches, and FIX or LIMIT. LIMITs go in the pull request as stated
   limits, not as code. Paste the same file into any reviewer brief you write by
   hand. Force it with `--review-bar on` or skip it with `off`.
+- Never start a run headless (`codex exec` in the background): nobody can read or steer
+  it. `factory runs --headless [--hours N]` lists Codex sessions started that way;
+  put it in the hourly scan.
 - A permission check that denied you an action is not a reason to hand that
   action to a run. Report the denial and stop.
 - Briefs for runs carry goal, scope, proof and the secret rules. Keep customer

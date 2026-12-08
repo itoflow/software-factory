@@ -72,6 +72,8 @@ DEFAULTS: dict = {
         # Programs a run may not start (for example a local database server that leaks shared memory on a
         # shared machine). Each gets a stand-in, first on PATH, that prints the message and exits 97.
         "refuse": {"programs": [], "message": ""},
+        # Where Codex keeps its sessions; 'factory runs --headless' reads their first lines.
+        "codex_sessions": "~/.codex/sessions",
         "kinds": {
             "codex": {
                 "model": "",

@@ -8,7 +8,7 @@
 ### Hidden runs nobody could steer
 **What happened.** Headless runs wrote to sessions the owner couldn't see, and finished ones piled up.
 **Rule.** Every run is a visible tmux window the owner can type into, with one result file. Close the window once its result is read.
-**Check.** `factory run` opens `run-<name>`; the watcher opens a row when `last.md` lands.
+**Check.** `factory run` opens `run-<name>`; the watcher opens a row when `last.md` lands. `factory runs --headless [--hours N]` lists Codex sessions started with `codex exec` in the last N hours, so a hidden run shows up in the hourly scan.
 
 ### Threads polled their runs
 **What happened.** Threads re-read a run's output again and again while it built, spending their own context on waiting.

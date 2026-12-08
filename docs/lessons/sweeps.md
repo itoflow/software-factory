@@ -84,3 +84,13 @@
 **What happened.** A once-a-day check was tested with a simulated "now". The message bus stamps real time, so the test passed on the day it was written and failed the next day.
 **Rule.** When a check compares a simulated time with real timestamps, count a stamp later than the simulated time as "already sent".
 **Check.** `factory promise`, `lanes` and `liveness` count any message stamped on or after the start of the simulated day.
+
+### Stopped and dead processes counted as running
+**What happened.** Watchers asked whether a process was alive with `kill -0` or `pgrep`. A stopped process (state T) and one that had exited but was not yet reaped (a zombie, state Z) passed both, so a watch that had stopped working counted as running and nothing alerted. A wait for a process to exit had the mirror fault.
+**Rule.** Ask for the process state, not for its existence. Running means present and neither stopped nor a zombie. "Has it exited" means missing or a zombie; a stopped process is not gone, because it still holds its files.
+**Check.** `factory/procstate.py` has `running(pid)` and `gone(pid)`; `factory liveness` counts only running processes. Tests start a live, a stopped and an unreaped zombie process.
+
+### One alert hid the next, different problem
+**What happened.** Two alerts were keyed too coarsely. A blocked-pane alert was kept per window, and its key outlived a window that closed; a liveness line was sent once per watch per day. A second problem of another kind, in the same window or watch inside that period, raised nothing.
+**Rule.** Key an alert by what it is about and by its kind. End the episode when its cause clears, so the next one is new.
+**Check.** `factory watch` forgets a thread's dialog and limit episodes when its pane stops showing them or its window closes. `factory liveness` keys its daily line by watch and reason (quiet, gone, missing). Tests raise a second dialog, and a new kind of watch problem, the same day.

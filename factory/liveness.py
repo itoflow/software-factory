@@ -9,9 +9,11 @@ its command line. Each pass flags a watch when:
     writes on a schedule, so only the process is judged), or
   - no running process has 'match' in its command line,
 
-unless the log holds a line matching 'done' (it finished on purpose). The owner gets
-one bus line per UTC day per watch, and the list is printed for the Router. An entry
-past its 'until' time (UTC) is ignored.
+unless the log holds a line matching 'done' (it finished on purpose). A stopped or
+zombie process does not count as running. The owner gets one bus line per UTC day per
+watch and per kind of problem (quiet, gone, missing; a new kind the same day still
+sends), and the list is printed for the Router. An entry past its 'until' time (UTC)
+is ignored.
 
   factory liveness [--dry-run]
 
@@ -30,22 +32,27 @@ import argparse
 import datetime as dt
 import os
 import re
-import subprocess
 
 from . import bus
 from . import config as cfgmod
+from .procstate import running_commands
 from .timeutil import fmt, now
 
 WHO = "liveness"
+GONE = "process gone (a reboot or crash stops it)"
 
 
-def marker(name: str) -> str:
-    return f"[liveness:{name}]"
+def marker(name: str, why: str = "") -> str:
+    return f"[liveness:{name}]" + (f" ({why})" if why else "")
+
+
+def reason(probs: list[str]) -> str:
+    """The kinds of problem, so a new kind the same day still sends: quiet, gone, missing, or a sorted mix."""
+    return "+".join(sorted({"gone" if p == GONE else "missing" if p == "log missing" else "quiet" for p in probs}))
 
 
 def commands() -> list[str]:
-    r = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True, timeout=30)
-    return r.stdout.splitlines()[1:]
+    return running_commands()
 
 
 def problems(w: dict, t: dt.datetime, cmds: list[str]) -> list[str]:
@@ -67,7 +74,7 @@ def problems(w: dict, t: dt.datetime, cmds: list[str]) -> list[str]:
         except OSError:
             out.append("log missing")
     if w.get("match") and not any(w["match"] in c for c in cmds):
-        out.append("process gone (a reboot or crash stops it)")
+        out.append(GONE)
     return out
 
 
@@ -89,7 +96,7 @@ def check(cfg, dry: bool = False, at: dt.datetime | None = None, cmds: list[str]
         down += 1
         owner = w.get("owner") or cfg["router"]["name"]
         out.append(f"   DOWN {w['name']} ({owner}): {'; '.join(probs)}")
-        tag = marker(w["name"])
+        tag = marker(w["name"], reason(probs))
         if any(x.startswith(tag) for x in sent_today):
             continue
         text = (f"{tag} your watch {w['name']}: {'; '.join(probs)}. Log {w['log']}. Restart it, or say it is "
