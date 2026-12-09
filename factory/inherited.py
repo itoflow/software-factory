@@ -44,10 +44,17 @@ def scan_findings(log: str) -> tuple[list[str] | None, str]:
         if not m or int(m.group(1)) == 0:
             continue
         expected += int(m.group(1))
-        j = i + 1
+        j, cur = i + 1, None
         while j < len(lines) and "└" not in lines[j]:
-            if "│" in lines[j]:
-                found += ID.findall(lines[j])
+            # One finding per row that names a package or an id. Scanners merge a cell over the rows below it: the
+            # package cell when one package has several ids, the id cell when one id hits several packages. A blank
+            # id cell carries the id above it; rows blank in both are a wrapped title.
+            cells = [c.strip() for c in lines[j].split("│")[1:-1]]
+            if len(cells) >= 2 and cells[0] != "Library" and (cells[0] or ID.search(cells[1])):
+                cur = (ID.findall(cells[1]) or [cur])[0]
+                if cur is None:
+                    return None, "a findings row names no id"
+                found.append(cur)
             j += 1
         last = j
     if expected == 0:

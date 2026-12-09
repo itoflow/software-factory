@@ -51,3 +51,10 @@ def test_verdicts_block_required_checks_and_a_lone_rollup():
                                lambda link: LOG, lambda n: ("failure", LOG))
     assert all(ok for ok, _ in found) and found[-1][1].endswith("CI Summary (rolls up the checks above)")
     assert inherited.verdicts([{"name": "x"}], None, set(), {}, None, None)[0][0] is False
+
+
+def test_one_id_on_two_packages_counts_as_two_findings():
+    # A scan merged the id cell across two packages of one library; its total said 2, a per-id count said 1.
+    log = ("Total: 2 (HIGH: 2, CRITICAL: 0)\n┌─┐\n│ Library │ Vulnerability │\n│ libc-bin │ CVE-2026-33333 │\n"
+           "│          │                │\n│ libc6    │                │\n└─┘\n##[error]Process completed with exit code 1.\n")
+    assert inherited.scan_findings(log) == (["CVE-2026-33333"], "")
