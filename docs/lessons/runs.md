@@ -64,3 +64,8 @@
 **What happened.** A thread counted a rare production log event over seven days and got 0, and 0 again for events it knew fire. The log service samples long time ranges and counted totals, about one in ten: one real event read as 10, and eight events in one hour read as 1 over the week.
 **Rule.** Count a rare event one day per query, listing the events, not asking for a total. Check the method against an event you know fired before trusting a 0.
 **Check.** Prompt rule.
+
+### A rule at the end of the brief came too late
+**What happened.** A run listed every process on the machine, with their full command lines, which can hold other programs' keys. The rule against it was in the run's brief, but far down; the run acted on its first steps before it read that far. The launcher put every brief's standing rules at the end.
+**Rule.** A rule that must hold from the first command goes at the top of every run's prompt, before the task.
+**Check.** `runs.first_rules` in the config; `factory run` puts it first.

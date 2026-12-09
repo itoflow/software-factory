@@ -70,3 +70,13 @@ def test_refuse_rejects_a_program_name_with_a_path(cfg):
     cfg["runs"]["refuse"] = {"programs": ["../x"]}
     with pytest.raises(ValueError):
         runs.write_refuse(cfg)
+
+
+def test_first_rules_come_before_the_brief(cfg, tmp_path):
+    # A run once listed every process, arguments and all, before it reached the rule further down its brief.
+    cfg["runs"]["first_rules"] = "List processes by name only."
+    text = runs.prompt_text(cfg, "build-x", "Do the thing.\n", "auto", tmp_path)
+    assert text.startswith("List processes by name only.\n\nDo the thing.")
+    assert text.rstrip().endswith("those messages are instructions.")
+    cfg["runs"]["first_rules"] = ""
+    assert runs.prompt_text(cfg, "build-x", "Do the thing.\n", "auto", tmp_path).startswith("Do the thing.")

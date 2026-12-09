@@ -51,6 +51,7 @@ resume = 'exec "$SHELL"'
 
 [runs]
 efforts = ["high", "xhigh"]     # refuse anything else: a cap written down beats a cap remembered
+# first_rules = "List processes with 'factory ps' only; never print other programs' command lines."
 default_effort = "high"
 strip_env = "KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|DATABASE_URL|REDIS_URL"
 review_names = "review|interrogate"   # these runs get the review bar added to their prompt

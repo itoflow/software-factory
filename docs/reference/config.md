@@ -68,6 +68,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `runs.review_names` | `review\|interrogate` | Runs whose name matches get the review bar. |
 | `runs.review_bar` | `builtin` | The bar's file: `builtin` (the template in `skills/factory-runs/templates/`), a path, or empty for none. |
 | `runs.refuse.programs`, `runs.refuse.message` | `[]`, `""` | Programs a run may not start. Each gets a stand-in, first on `PATH` (and again after zsh's startup files), that prints the message and exits 97. |
+| `runs.first_rules` | `""` | Text put before every run's brief: rules that must hold from the run's first command, such as how to list processes. |
 | `runs.codex_sessions` | `~/.codex/sessions` | Where Codex keeps its sessions. `factory runs --headless` reads the first line of each file here. |
 | `runs.kinds.<kind>.cmd` | codex | Placeholders: `{model_flag} {model} {effort} {workdir} {task_dir} {prompt_file}`. |
 | `ships.repo`, `ships.release_ref`, `ships.watch_days` | `.`, `origin/main`, `7` | For `ship check`. |

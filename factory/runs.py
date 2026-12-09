@@ -99,6 +99,19 @@ def build_command(cfg, kind: str, workdir: str, task_dir: Path, effort: str, mod
 BUILTIN_BAR = Path(__file__).resolve().parent.parent / "skills" / "factory-runs" / "templates" / "review-bar.md"
 
 
+def prompt_text(cfg, name: str, body: str, bar: str, task_dir: Path) -> str:
+    """The run's prompt: runs.first_rules first, then the brief, the review bar when it applies, and where to write
+    the result. A rule that must hold from the first command goes in first_rules: a run acts on its first steps
+    before it reads to the end of a long brief."""
+    first = (cfg["runs"].get("first_rules") or "").strip()
+    text = (first + "\n\n" if first else "") + body
+    extra = review_bar(cfg, name, bar)
+    if extra:
+        text = text.rstrip() + "\n\n" + extra
+    return (text + f"\n\nWhen you finish, write your final report to {task_dir}/last.md, then stop and wait. "
+            f"The {cfg['owner']['name']} may type to you in this window; those messages are instructions.\n")
+
+
 def review_bar(cfg, name: str, mode: str = "auto") -> str:
     """The review bar text for this run, or "". mode: auto (by name), on, off."""
     src = cfg["runs"].get("review_bar", "builtin")
@@ -131,13 +144,7 @@ def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: st
     elif win in live:
         raise ValueError(f"window {session}:{win} exists")
     task_dir.mkdir(parents=True)
-    body = Path(prompt_file).read_text()
-    extra = review_bar(cfg, name, bar)
-    if extra:
-        body = body.rstrip() + "\n\n" + extra
-    (task_dir / "prompt.md").write_text(
-        body + f"\n\nWhen you finish, write your final report to {task_dir}/last.md, then stop and wait. "
-        f"The {cfg['owner']['name']} may type to you in this window; those messages are instructions.\n")
+    (task_dir / "prompt.md").write_text(prompt_text(cfg, name, Path(prompt_file).read_text(), bar, task_dir))
     (task_dir / "started").write_text(fmt_s(now()) + "\n")
     (task_dir / "owner").write_text((owner or os.environ.get("FACTORY_WHO") or cfg["router"]["name"]) + "\n")
     (task_dir / "kind").write_text(kind + "\n")
