@@ -69,7 +69,7 @@ def test_ready_blocks_on_threads_drafts_and_checks():
     lines, ok = ships.ready_report("9", d)
     assert ok and lines[0] == "#9 head=abc draft=false merge=CLEAN unresolved_threads=0 checks: pass=2 skipping=1"
     lines, ok = ships.ready_report("9", {**d, "open_threads": 3, "checks": ["pass", "pending"]})
-    assert not ok and "BLOCK: 3 unresolved review thread(s)" in lines and "BLOCK: checks failing or still running" in lines
+    assert not ok and "BLOCK: 3 unresolved review thread(s)" in lines and "BLOCK: checks still running" in lines
 
 
 def test_ready_blocks_a_change_to_one_side_of_a_pair():
@@ -95,5 +95,58 @@ def test_ready_blocks_a_stacked_pull_request_whose_tests_never_ran():
 
 def test_git_answers_the_questions_ship_check_asks():
     # A refactor once left these methods inside a function after its return, so the real Git had none.
-    for name in ("ready", "fetch", "pr", "released"):
+    for name in ("ready", "fetch", "pr", "released", "required", "job_log", "base_run"):
         assert callable(getattr(ships.Git, name, None)), name
+
+
+BASE = {"head": "a", "base": "main", "draft": False, "merge": "CLEAN", "open_threads": 0, "checks": ["pass"]}
+
+
+def test_ready_refuses_a_merged_or_closed_pull_request():
+    lines, ok = ships.ready_report("4", {**BASE, "state": "MERGED"})
+    assert not ok and "BLOCK: already merged: not a merge ask any more" in lines
+    assert not ships.ready_report("4", {**BASE, "state": "CLOSED"})[1]
+
+
+def test_ready_blocks_conflicts_and_a_merge_state_that_stays_unknown():
+    assert "BLOCK: conflicts with the base branch" in ships.ready_report("4", {**BASE, "merge": "BLOCKED", "mergeable": "CONFLICTING"})[0]
+    lines, ok = ships.ready_report("4", {**BASE, "merge": "UNKNOWN"})
+    assert not ok and any(x.startswith("BLOCK: merge state unknown") for x in lines)
+
+
+def test_ready_lets_through_only_failures_judged_inherited():
+    d = {**BASE, "checks": ["pass", "fail"]}
+    assert "BLOCK: checks failing" in ships.ready_report("4", d)[0]
+    ok_line = "failed, not required by the queue, failing on the base too: lint (src/a.py)"
+    lines, ok = ships.ready_report("4", {**d, "inherited": [(True, ok_line)]})
+    assert ok and ok_line in lines
+    lines, ok = ships.ready_report("4", {**d, "inherited": [(True, ok_line), (False, "BLOCK: x failed and names files this pull request changes: src/b.py")]})
+    assert not ok
+
+
+class GateGit(FakeGit):
+    def __init__(self, ready):
+        super().__init__()
+        self.answers = ready
+
+    def ready(self, n, patches=False, known=None):
+        return self.answers.get(n)
+
+
+def test_gate_pulls_a_merge_ask_that_no_longer_passes_and_closes_a_merged_one(cfg):
+    con = ships.connect(cfg.db)
+    tracker.add(con, "merge-41", "t", "Merge #41", tier=1, owner="builder")
+    tracker.add(con, "m42", "t", "Queue #42 now", tier=1)
+    tracker.add(con, "m43", "t", "Merge #43", tier=1)
+    tracker.add(con, "m44", "t", "#44 merged last week; decide the follow-up", tier=1)
+    let_through = "failed, not required by the queue, failing on the base too: lint (src/a.py)"
+    git = GateGit({"41": {**BASE, "open_threads": 2}, "42": {**BASE, "checks": ["fail"], "inherited": [(True, let_through)]}})
+    git.prs.update({"43": ("MERGED", "abc"), "44": ("MERGED", "def")})
+    out = ships.gate(con, git, cfg)
+    assert "PULLED merge-41 #41" in out and "PULLED m42 #42" in out and "DONE m43: #43 merged" in out
+    assert tracker.get(con, "merge-41")["tier"] == 0 and tracker.get(con, "merge-41")["state"] == "waiting"
+    assert tracker.get(con, "m43")["state"] == "done" and tracker.get(con, "m44")["state"] == "open"
+    from factory import bus
+    assert bus.inbox(cfg.db, "builder")[0]["text"].startswith("MERGE GATE: merge-41")
+    tracker.set_fields(con, "m42", "t", {"tier": 1, "ask": "Merge #42. failed, not required by the queue, failing on the base too: lint"})
+    assert "ok   m42 #42" in ships.gate(con, git, cfg)

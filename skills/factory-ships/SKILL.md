@@ -48,8 +48,12 @@ watching (the launch step was seen working), done.
   starting `Held-out reader:` names someone who did not build the change and
   agrees none is right. Writing "none" yourself is grading your own work.
 - Before you say "merge-ready", run `factory ship ready N` and paste its first
-  line. It must show draft=false, unresolved_threads=0 and no failing or
-  running checks.
+  line. It must show draft=false, unresolved_threads=0, no running checks, and
+  no failing check except ones it prints as `failed, not required by the
+  queue, ...` (the base branch fails them the same way). Copy each such line
+  into the merge ask; never call that pull request green. `factory ship gate`
+  takes an ask off the owner's list when `ready` stops passing or the line is
+  missing.
 - During a move from one runtime to another, list the pair in `ships.pairs`:
   `ship ready` then blocks a change to the old side alone unless the PR body
   says why the new side needs nothing.

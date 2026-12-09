@@ -232,6 +232,12 @@ def main(argv=None, cfg=None) -> int:
     if not wt.is_dir():
         print(f"no such folder: {wt}", file=sys.stderr)
         return 2
+    # A virtual environment linked from another checkout is shared: the install step of a hook here re-points its
+    # editable packages at this worktree, and every session using the other checkout then runs this branch's code.
+    if (wt / ".venv").is_symlink():
+        print("NOT RUN: .venv is a link to another checkout's environment. Remove the link and build this worktree's own; "
+              "never share one environment between checkouts.")
+        return 2
     cfg = cfg or cfgmod.load()
     gates, problems = read_gates(cfg, wt)
     for p in problems:

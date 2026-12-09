@@ -54,3 +54,13 @@
 **What happened.** Every run brief said not to start a local test database on the shared machine. Runs started them anyway, and each left behind one of the machine's few shared-memory slots. When they filled, every thread's database tests failed. A first fix that only put stand-ins on `PATH` did nothing: the agent CLI runs each command in a login shell, which rebuilds `PATH` from the user's startup files.
 **Rule.** When a brief rule fails once, make the action fail. Test the block inside a real run, not only in your own shell.
 **Check.** `runs.refuse` gives each listed program a stand-in that prints where to run instead and exits 97; zsh startup files put the stand-ins first again after the user's own.
+
+### A shared virtual environment ran another branch's code
+**What happened.** To save an install, a thread linked its new worktree's `.venv` to the main checkout's environment. A hook in the worktree ran the package installer, which re-pointed that shared environment's editable packages at the worktree. For half an hour every session using the main checkout imported the worktree's branch.
+**Rule.** Every checkout builds its own environment. Never link or share one between checkouts. When it happens, re-sync the environment in its home checkout, and tell every session that used it in that window to re-run what it reported.
+**Check.** `factory pre-ready` refuses a worktree whose `.venv` is a link.
+
+### A log count read 0 for events that fire
+**What happened.** A thread counted a rare production log event over seven days and got 0, and 0 again for events it knew fire. The log service samples long time ranges and counted totals, about one in ten: one real event read as 10, and eight events in one hour read as 1 over the week.
+**Rule.** Count a rare event one day per query, listing the events, not asking for a total. Check the method against an event you know fired before trusting a 0.
+**Check.** Prompt rule.

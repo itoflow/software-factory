@@ -89,8 +89,10 @@ DEFAULTS: dict = {
     #   [] turns the check off.
     # tool_description_files: regexes for code files whose added 'description' strings are agent text too.
     # agent_text_allow: all-caps words the all-caps-name warning should ignore (it already skips common acronyms).
+    # known_base_failures: {check name = [finding ids]} for a check the base branch never runs (an image scan that runs on
+    #   pull requests only): 'ship ready' lets it fail when its findings are all listed. Delete an entry once it passes.
     "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": [], "ci_bases": ["main"],
-              "agent_text_paths": [], "tool_description_files": [], "agent_text_allow": []},
+              "agent_text_paths": [], "tool_description_files": [], "agent_text_allow": [], "known_base_failures": {}},
     # factory pre-ready: the gates a draft pull request skips. Paths are relative to the worktree.
     #   job + step_prefix: run every step of that CI job whose name starts with the prefix (read from the workflow file).
     #   Both empty: no CI steps, only pre-push hooks and 'extra'.

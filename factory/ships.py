@@ -15,6 +15,7 @@ ships.agent_text_paths set, it also checks the agent text the PR adds (see agent
   factory ship ready N
   factory ship launched ID [--watch-until +7d|YYYY-MM-DD]
   factory ship done ID | list | check [--rows]
+  factory ship gate      (merge asks on the owner's list: pull the ones whose 'ready' no longer passes, close merged ones)
 """
 from __future__ import annotations
 
@@ -25,8 +26,9 @@ import os
 import re
 import subprocess
 import sys
+import time
 
-from . import agenttext, tracker
+from . import agenttext, inherited, tracker
 from . import config as cfgmod
 from .timeutil import fmt, now, parse_when
 
@@ -61,18 +63,31 @@ class Git:
         r = subprocess.run(args, cwd=self.repo, capture_output=True, text=True, timeout=60)
         return r.returncode, r.stdout.strip()
 
-    def ready(self, number: str, patches: bool = False) -> dict | None:
-        q = ("query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){"
-             "headRefOid baseRefName isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
+    def slug(self) -> str | None:
         rc, repo = self._run("gh", "repo", "view", "--json", "owner,name", "-q", '.owner.login + "/" + .name')
-        if rc or "/" not in repo:
+        return repo if not rc and "/" in repo else None
+
+    def ready(self, number: str, patches: bool = False, reads: int = 4, wait_s: float = 15,
+              known: dict | None = None) -> dict | None:
+        q = ("query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){"
+             "state mergeable headRefOid baseRefName isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
+        repo = self.slug()
+        if not repo:
             return None
         o, n = repo.split("/", 1)
-        rc, out = self._run("gh", "api", "graphql", "-f", f"query={q}", "-f", f"o={o}", "-f", f"n={n}", "-F", f"p={number}")
-        if rc:
-            return None
-        pr = json.loads(out)["data"]["repository"]["pullRequest"]
-        _, checks = self._run("gh", "pr", "checks", number, "--json", "bucket", "-q", "[.[].bucket]")
+        # GitHub answers UNKNOWN until it has computed mergeability. Read again a few times; the report blocks on a
+        # state that stays unknown, never passes it.
+        for i in range(max(reads, 1)):
+            rc, out = self._run("gh", "api", "graphql", "-f", f"query={q}", "-f", f"o={o}", "-f", f"n={n}", "-F", f"p={number}")
+            if rc:
+                return None
+            pr = json.loads(out)["data"]["repository"]["pullRequest"]
+            if "UNKNOWN" not in (pr["mergeStateStatus"], pr.get("mergeable")) or i == reads - 1:
+                break
+            time.sleep(wait_s)
+        _, cj = self._run("gh", "pr", "checks", number, "--json", "name,bucket,link")
+        cks = json.loads(cj or "[]")
+        checks = json.dumps([c["bucket"] for c in cks])
         _, view = self._run("gh", "pr", "view", number, "--json", "body")
         v = json.loads(view or "{}")
         # 'gh pr view --json files' stops at 100 files; the REST list, paged, has them all.
@@ -85,10 +100,51 @@ class Git:
             if rc:
                 return None
             pages = paged_json(raw)
+        file_list = [f for f in files.splitlines() if f]
+        failing = [c for c in cks if c["bucket"] == "fail"]
+        found = inherited.verdicts(failing, self.required(repo, pr["baseRefName"]), set(file_list), known or {},
+                                   lambda link: self.job_log(repo, link), lambda name: self.base_run(repo, pr["baseRefName"], name)) if failing else []
         return {"head": pr["headRefOid"][:11], "patches": pages, "base": pr["baseRefName"], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
+                "state": pr.get("state", "OPEN"), "mergeable": pr.get("mergeable", ""),
                 "open_threads": sum(not t["isResolved"] for t in pr["reviewThreads"]["nodes"]),
-                "checks": json.loads(checks or "[]"),
-                "files": [f for f in files.splitlines() if f], "body": v.get("body") or ""}
+                "checks": json.loads(checks or "[]"), "inherited": found,
+                "files": file_list, "body": v.get("body") or ""}
+
+    def required(self, repo: str, branch: str) -> set[str] | None:
+        rc, out = self._run("gh", "api", f"repos/{repo}/rules/branches/{branch}", "-q",
+                            '.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context')
+        return None if rc else set(out.splitlines())
+
+    def job_log(self, repo: str, link: str | None) -> str | None:
+        m = re.search(r"/job/(\d+)", link or "")
+        if not m:
+            return None
+        r = subprocess.run(["gh", "api", f"repos/{repo}/actions/jobs/{m.group(1)}/logs"], cwd=self.repo,
+                           capture_output=True, text=True, errors="replace", timeout=120)
+        return r.stdout if r.returncode == 0 else None
+
+    _base_runs: dict | None = None
+
+    def base_run(self, repo: str, branch: str, check: str) -> tuple[str, str | None] | None:
+        """The check's latest finished run in the base branch's last 20 commits, newest commit first."""
+        if self._base_runs is None:
+            rc, shas = self._run("gh", "api", f"repos/{repo}/commits?sha={branch}&per_page=20", "-q", ".[].sha")
+            if rc:
+                raise RuntimeError("the base branch's commits could not be read")
+            self._base_runs = {s: None for s in shas.split()}
+        for sha, runs in self._base_runs.items():
+            if runs is None:
+                rc, out = self._run("gh", "api", f"repos/{repo}/commits/{sha}/check-runs?per_page=100")
+                if rc:
+                    raise RuntimeError("the base branch's check runs could not be read")
+                runs = self._base_runs[sha] = json.loads(out).get("check_runs", [])
+            done = [c for c in runs if c.get("name") == check and c.get("status") == "completed"
+                    and c.get("conclusion") not in ("skipped", "neutral", "cancelled")]
+            if done:
+                latest = max(done, key=lambda c: c.get("completed_at") or "")
+                log = self.job_log(repo, f"/job/{latest['id']}") if latest["conclusion"] == "failure" else ""
+                return latest["conclusion"], log
+        return None
 
 
     def fetch(self) -> bool:
@@ -128,6 +184,10 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     base = f" base={d['base']}" if d.get("base") else ""
     lines = [f"#{number}{base} head={d['head']} draft={str(d['draft']).lower()} merge={d['merge']} "
              f"unresolved_threads={d['open_threads']} checks: " + (" ".join(f"{k}={v}" for k, v in counts.items()) or "none")]
+    state = d.get("state", "OPEN")
+    if state != "OPEN":
+        lines.append("BLOCK: already merged: not a merge ask any more" if state == "MERGED" else f"BLOCK: {state.lower()}, not open")
+        return lines, False
     if d["draft"]:
         lines.append("BLOCK: still a draft")
     # CI often runs its test workflows only on pull requests into a few branches. A stacked pull request
@@ -137,18 +197,24 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
                      "Retarget it once the one below merges")
     if d["open_threads"]:
         lines.append(f"BLOCK: {d['open_threads']} unresolved review thread(s)")
-    if counts.get("fail") or counts.get("pending"):
-        lines.append("BLOCK: checks failing or still running")
-    if d["merge"] == "DIRTY":
+    if counts.get("pending"):
+        lines.append("BLOCK: checks still running")
+    if counts.get("fail"):
+        found = d.get("inherited")
+        if not found:  # nothing judged the failures: they are this pull request's
+            lines.append("BLOCK: checks failing")
+        else:
+            lines += [line for _, line in found]
+    if d["merge"] == "DIRTY" or d.get("mergeable") == "CONFLICTING":
         lines.append("BLOCK: conflicts with the base branch")
+    if "UNKNOWN" in (d["merge"], d.get("mergeable")):
+        lines.append("BLOCK: merge state unknown: GitHub has not computed mergeability; run again later")
     lines += pair_blocks(d, pairs or [])
     if agent_text and agent_text.get("agent_text_paths"):
         try:
             lines += agenttext.check(d.get("patches", []), d.get("body", ""), agent_text)
         except Exception as e:  # fail closed: a check that crashed has not passed the pull request
             lines.append(f"BLOCK: the agent-text check could not run ({type(e).__name__}); read the added agent text by hand")
-    if d["merge"] == "UNKNOWN":
-        lines.append("NOTE: mergeability not computed yet; run again in a minute")
     return lines, not any(x.startswith("BLOCK") for x in lines)
 
 
@@ -219,6 +285,68 @@ def check(con, git, rows: bool = False, router: str = "router") -> list[str]:
     return lines or ["ships: nothing owed"]
 
 
+MERGE_WORD = re.compile(r"\b(merge|queue)\b", re.IGNORECASE)   # "merged" and "queued" do not match
+PR_NUM = re.compile(r"#(\d{2,})\b")
+
+
+def merge_prs(row) -> list[str]:
+    """The pull requests a tracker row asks the owner to merge: a 'merge-N' id, or a PR number beside 'merge' or
+    'queue'. A row that only mentions a merged pull request is not a merge ask."""
+    text = f"{row['title']}\n{row['ask'] or ''}"
+    nums = PR_NUM.findall(text)
+    if row["id"].startswith("merge-"):
+        return nums or re.findall(r"^merge-(\d+)", row["id"])
+    return nums if MERGE_WORD.search(text) else []
+
+
+def missing_lines(lines: list[str], text: str) -> list[str]:
+    """Each let-through failure line, up to its ' (', must be in the ask: an ask that rests on one never says 'green'."""
+    heads = [ln.split(" (")[0] for ln in lines if ln.startswith(inherited.PREFIX)]
+    return [h for h in heads if h not in text]
+
+
+def gate(con, git, cfg) -> list[str]:
+    """Merge asks stay on the owner's list only while 'ship ready' passes on the pull request's current head. A new
+    push or a new thread takes the row off (tier 0, waiting) and tells its owner; a merged pull request closes it."""
+    out, notices = [], []
+    s = cfg["ships"]
+    for r in con.execute("SELECT * FROM items WHERE tier > 0 AND state IN ('open','waiting')").fetchall():
+        prs = merge_prs(r)
+        if not prs:
+            continue
+        states = {p: git.pr(p)[0] for p in prs}
+        if all(st in ("MERGED", "CLOSED") for st in states.values()) and "MERGED" in states.values():
+            merged = ", ".join(f"#{p}" for p, st in states.items() if st == "MERGED")
+            tracker.close(con, r["id"], WHO, "done", f"merged on GitHub: {merged}")
+            out.append(f"DONE {r['id']}: {merged} merged")
+            continue
+        for p in [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]:
+            d = git.ready(p, known=s.get("known_base_failures", {}))
+            if d is None:
+                out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
+                continue
+            lines, ok = ready_report(p, d, s.get("pairs", []), s.get("ci_bases", []))
+            missing = missing_lines(lines, f"{r['title']}\n{r['ask'] or ''}")
+            if ok and not missing:
+                out.append(f"ok   {r['id']} #{p}")
+                continue
+            why = [x[7:] for x in lines if x.startswith("BLOCK: ")] + [f"the ask does not carry {m!r}" for m in missing]
+            tracker.set_fields(con, r["id"], WHO, {"tier": 0, "state": "waiting"},
+                               note=f"off the owner's list: 'ship ready {p}' no longer passes: {'; '.join(why)[:600]}")
+            if r["owner"]:
+                notices.append((r["owner"], f"MERGE GATE: {r['id']} came off the owner's list: #{p} {'; '.join(why)[:300]}. "
+                                            f"Fix it, then put the ask back."))
+            out.append(f"PULLED {r['id']} #{p}")
+            break
+    con.commit()
+    if notices:
+        from . import bus
+        db = con.execute("PRAGMA database_list").fetchone()[2]
+        for owner, text in notices:
+            bus.send(db, owner, text, WHO)
+    return out or ["merge gate: no merge asks on the owner's list"]
+
+
 def main(argv=None, cfg=None, git=None) -> int:
     cfg = cfg or cfgmod.load()
     p = argparse.ArgumentParser(prog="factory ship", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -231,6 +359,7 @@ def main(argv=None, cfg=None, git=None) -> int:
     s = sub.add_parser("done"); s.add_argument("id")
     sub.add_parser("list")
     s = sub.add_parser("check"); s.add_argument("--rows", action="store_true")
+    sub.add_parser("gate", help="re-check every merge ask on the owner's list; pull the ones that no longer pass")
     a = p.parse_args(argv)
     con = connect(cfg.db)
     t = fmt(now())
@@ -238,10 +367,14 @@ def main(argv=None, cfg=None, git=None) -> int:
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
         print("\n".join(check(con, git, a.rows, cfg["router"]["name"])))
         return 0
+    if a.cmd == "gate":
+        git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
+        print("\n".join(gate(con, git, cfg)))
+        return 0
     if a.cmd == "ready":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
         text_cfg = cfg["ships"] if cfg["ships"].get("agent_text_paths") else None
-        d = git.ready(a.number.lstrip("#"), patches=bool(text_cfg))
+        d = git.ready(a.number.lstrip("#"), patches=bool(text_cfg), known=cfg["ships"].get("known_base_failures", {}))
         if d is None:
             print(f"could not read pull request {a.number} with gh", file=sys.stderr)
             return 2

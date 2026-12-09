@@ -166,3 +166,13 @@ def test_a_gate_that_waits_for_input_or_runs_too_long_fails_fast(cfg, tmp_path, 
     out = capsys.readouterr().out
     assert "PASS reads stdin" in out and "FAIL slow" in out and "timed out after 1 s" in out
     assert os.path.isdir(wt)
+
+
+def test_a_linked_virtual_environment_is_refused(tmp_path, capsys):
+    other = tmp_path / "other-venv"
+    other.mkdir()
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (wt / ".venv").symlink_to(other)
+    assert preready.main([str(wt)], cfg={"preready": {}}) == 2
+    assert "NOT RUN: .venv is a link" in capsys.readouterr().out

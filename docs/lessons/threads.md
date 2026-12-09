@@ -74,3 +74,8 @@
 **What happened.** Three threads finished their work. Mail to their names would have gone unread, and their windows stayed open.
 **Rule.** To retire a thread: write a hand-off file, move its threads.tsv line to a retired list with the date and its resume command, point its bus name at the Router, and end its session from an idle pane. Never kill a pane that is working.
 **Check.** Prompt rule.
+
+### A tool server stayed failed inside a long session
+**What happened.** Several threads reported that a tool server's tools would not load. Most of the notices came within minutes of a compaction: the session re-announces a server whose tool list failed once, and a session that runs for weeks keeps that failure. Several servers, ours and others', failed together in one session, so no single server was at fault.
+**Rule.** A thread that needs a failed tool server says so, and the Router restarts the thread by resuming its session, which connects every server afresh. Changing the servers' settings stays the owner's.
+**Check.** Prompt rule.

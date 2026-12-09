@@ -129,3 +129,18 @@
 **What happened.** A thread that walked a feature in the owner's own browser recorded a GIF. The recording left temporary files, and maybe a save box, in the owner's downloads.
 **Rule.** In the owner's browser, evidence is screenshots only: no recordings, downloads or save dialogs. A dialog blocks the browser for every session until the owner closes it.
 **Check.** Prompt rule.
+
+### A merge ask reached the owner with open review threads
+**What happened.** A thread put a merge ask on the owner's list while its pull request still had unresolved review threads. The merge-ready check would have blocked it, but nothing made the ask run the check, and a push after the ask could break a ready pull request without anyone noticing.
+**Rule.** A merge ask stays on the owner's list only while the merge-ready check passes on the pull request's current head. One that stops passing comes off the list and goes back to its owner; one whose pull request merged closes itself.
+**Check.** `factory ship gate`, run by `factory sweep`.
+
+### The ready check passed a merged pull request and a conflicting one
+**What happened.** GitHub answers UNKNOWN for a pull request's merge state until it has worked it out. The merge-ready check treated UNKNOWN as "no conflicts" and never looked at whether the pull request was still open, so it passed one that had already merged and one that conflicted with its base. The owner got a wrong list.
+**Rule.** A pull request that is not open is not merge-ready. Read an UNKNOWN merge state again a few times; if it stays unknown, block. A "conflicting" answer blocks as "dirty" does.
+**Check.** `factory ship ready`, with tests for each case.
+
+### The base branch's failure blocked every pull request
+**What happened.** A check the merge queue does not require started failing on the base branch itself: once from a security scan's findings in a shared image, once from a teammate's merge that broke a test-hygiene gate. Every pull request then failed the same check, and the merge-ready check blocked all of them for a fault none of them made. The first fix let the scan through by job name, which would also have let through any new finding.
+**Rule.** A failing check passes only when the queue does not require it, the base branch fails it too, and everything the pull request's job log names (files, finding ids) is also named by the base's failing log, with none of those files in the pull request's diff. An unreadable log blocks. A check the base never runs needs its accepted findings listed by id. The merge ask carries the printed line, never "green".
+**Check.** `factory ship ready` (`factory/inherited.py`), and `ship gate` refuses an ask without the line.
