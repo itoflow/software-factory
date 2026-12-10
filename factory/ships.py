@@ -12,6 +12,7 @@ no unresolved review threads, no failing or running checks, no conflicts. With
 ships.agent_text_paths set, it also checks the agent text the PR adds (see agenttext.py).
 
   factory ship add ID --title T --prs 12,13 --owner NAME --after-release "turn on the flag" --watch "daily users > 0"
+  factory ship set ID [--prs 12,14] [--after-release ..] [--watch ..] [--title ..] [--owner ..]
   factory ship ready N
   factory ship launched ID [--watch-until +7d|YYYY-MM-DD]
   factory ship done ID | list | check [--rows]
@@ -354,6 +355,10 @@ def main(argv=None, cfg=None, git=None) -> int:
     s = sub.add_parser("add"); s.add_argument("id"); s.add_argument("--title", required=True)
     s.add_argument("--prs", default=""); s.add_argument("--after-release", default=""); s.add_argument("--watch", default="")
     s.add_argument("--owner", default="", help="who follows it to users (default: the Router)")
+    s = sub.add_parser("set", help="change an existing ship's fields; an unknown id is refused")
+    s.add_argument("id")
+    for flag in ("--title", "--prs", "--after-release", "--watch", "--owner"):
+        s.add_argument(flag)
     s = sub.add_parser("ready"); s.add_argument("number")
     s = sub.add_parser("launched"); s.add_argument("id"); s.add_argument("--watch-until")
     s = sub.add_parser("done"); s.add_argument("id")
@@ -392,6 +397,14 @@ def main(argv=None, cfg=None, git=None) -> int:
         if a.cmd == "add":
             con.execute("INSERT INTO ships (id,title,prs,after_release,watch,owner,updated_utc) VALUES (?,?,?,?,?,?,?)",
                         (a.id, a.title, a.prs, a.after_release, a.watch, a.owner.lower(), t))
+        elif a.cmd == "set":
+            changes = {k: v for k, v in (("title", a.title), ("prs", a.prs), ("after_release", a.after_release),
+                                         ("watch", a.watch), ("owner", a.owner and a.owner.lower())) if v is not None}
+            if not changes:
+                print("nothing to set: give --title, --prs, --after-release, --watch or --owner", file=sys.stderr)
+                return 2
+            con.execute(f"UPDATE ships SET {', '.join(f'{k}=?' for k in changes)}, updated_utc=? WHERE id=?",
+                        [*changes.values(), t, a.id])
         elif a.cmd == "launched":
             until = (parse_when(a.watch_until) or "")[:10] or (dt.date.today() + dt.timedelta(days=cfg["ships"]["watch_days"])).isoformat()
             con.execute("UPDATE ships SET stage='watching', launched_utc=?, watch_until=?, updated_utc=? WHERE id=?", (t, until, t, a.id))

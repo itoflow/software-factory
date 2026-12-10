@@ -26,9 +26,14 @@
 **Check.** Prompt rule; the run's session id is kept in its folder.
 
 ### Same-family reviews missed things
-**What happened.** Builds reviewed only by the family that wrote them let judgment errors through.
-**Rule.** A build by one model family gets a review from another.
-**Check.** Prompt rule; the owner's merge gate asks for it.
+**What happened.** Builds reviewed only by the family that wrote them let judgment errors through. Specs then reached the owner's approval list with no record of who had reviewed them, or with a review from the family that wrote them.
+**Rule.** A build or a spec by one model family gets a review from another. The spec ask names the author's family and the review: a finished run, whose kind gives its family, or a named session review.
+**Check.** Prompt rule for builds; for specs, `factory sweep` runs the spec gate (`factory/specgate.py`), which takes an ask without that record off the owner's list.
+
+### A reviewer's habits became the change
+**What happened.** One model family's reviews kept raising theoretical edge cases, and the builders adopted them, adding guards and settings for cases nobody had seen. The owner retired that family from the factory.
+**Rule.** A reviewer's finding is a hypothesis. A theoretical edge case, or a guard for something never seen, is a LIMIT, stated in the pull request, not code. Adopt a FIX only when its Seen, Repro and Reach lines hold up. A retired family neither writes nor reviews.
+**Check.** The review bar says so; `spec_review.retired` refuses a spec written or reviewed by a retired family; remove the family's entry from `runs.kinds` so `factory run` refuses it.
 
 ### A narrow brief got a narrow review
 **What happened.** A design review was launched with a narrow brief and tight limits, and its verdict missed the point.

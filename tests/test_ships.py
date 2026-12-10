@@ -150,3 +150,12 @@ def test_gate_pulls_a_merge_ask_that_no_longer_passes_and_closes_a_merged_one(cf
     assert bus.inbox(cfg.db, "builder")[0]["text"].startswith("MERGE GATE: merge-41")
     tracker.set_fields(con, "m42", "t", {"tier": 1, "ask": "Merge #42. failed, not required by the queue, failing on the base too: lint"})
     assert "ok   m42 #42" in ships.gate(con, git, cfg)
+
+
+def test_set_changes_an_existing_ship_and_refuses_an_unknown_one(cfg, capsys):
+    assert ships.main(["add", "s1", "--title", "Export"], cfg=cfg) == 0
+    assert ships.main(["set", "s1", "--prs", "12,14", "--after-release", "turn on the export flag"], cfg=cfg) == 0
+    row = ships.connect(cfg.db).execute("SELECT prs, after_release, title FROM ships WHERE id='s1'").fetchone()
+    assert tuple(row) == ("12,14", "turn on the export flag", "Export")
+    assert ships.main(["set", "nope", "--prs", "1"], cfg=cfg) == 1
+    assert ships.main(["set", "s1"], cfg=cfg) == 2

@@ -94,6 +94,12 @@ DEFAULTS: dict = {
     # agent_text_allow: all-caps words the all-caps-name warning should ignore (it already skips common acronyms).
     # known_base_failures: {check name = [finding ids]} for a check the base branch never runs (an image scan that runs on
     #   pull requests only): 'ship ready' lets it fail when its findings are all listed. Delete an entry once it passes.
+    # factory sweep: a spec-approval ask (ask_pattern; empty turns the gate off) stays on the owner's list only with a
+    # review by another model family. families: name -> regex of the words (and run kinds) that name it.
+    "spec_review": {"ask_pattern": r"\bspec[ -]?approv",
+                    "families": {"claude": "claude|opus|sonnet|haiku", "codex": "codex|gpt[-.0-9a-z]*",
+                                 "gemini": "gemini"},
+                    "retired": []},
     "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": [], "ci_bases": ["main"],
               "agent_text_paths": [], "tool_description_files": [], "agent_text_allow": [], "known_base_failures": {}},
     # factory pre-ready: the gates a draft pull request skips. Paths are relative to the worktree.

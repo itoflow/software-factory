@@ -115,6 +115,11 @@
 **Rule.** While a long job runs, check each merge against the watch paths of the service running it, and hold the merges that touch them, or plan the restart.
 **Check.** Prompt rule; a small script can compare a pull request's files with the service's watch paths.
 
+### An agent-text fix broke what already worked
+**What happened.** A change to an agent's prompt fixed the fault it targeted and passed its held-out runs, but nobody rechecked the behaviours that already worked, and nobody watched real runs after release. A wording like "not applicable" also let a change through with no runs and no second reader, and runs were cited by their pass lines while some had stalled.
+**Rule.** A pull request that adds agent text names the working behaviours it rechecked ('Must not degrade:') and the read of real runs after release, with who reads, for how long and the way back ('After release:'). Named runs need a 'Traces read:' line; either line saying no runs needs a 'Held-out reader:'.
+**Check.** `factory ship ready` (`factory/agenttext.py`), with tests for each line.
+
 ### A stacked pull request looked green
 **What happened.** CI ran its test workflows only on pull requests into the main branches. A pull request stacked on another feature branch showed one passing check and four skipped, so the merge-ready check passed it with its tests never run. Several pull requests sat in that state.
 **Rule.** A pull request is merge-ready only on a base CI tests. Retarget it once the one below merges, then read the checks again.

@@ -3,7 +3,7 @@
 ### Tracebacks print the environment
 **What happened.** A failing test can print the whole environment into a run's output, and that output goes to the model's vendor.
 **Rule.** Strip secrets from every run's environment; never print one; refer to a secret by name.
-**Check.** `factory run` strips variables matching `runs.strip_env`.
+**Check.** `factory run` strips variables matching `runs.strip_env`. The factory's own tests drop them too (`tests/conftest.py`): a failing assertion printed a helper's environment dict, keys included, into a session log.
 
 ### Build logs carry credentials
 **What happened.** Build, hook and test-runner logs can include credentials and full command lines. Printed whole into an agent's context, they go to the model's vendor.

@@ -7,6 +7,11 @@ from factory import agenttext, ships
 CFG = {"agent_text_paths": [r"^prompts/", r"^skills/"], "tool_description_files": [r"tools?\.py$"], "agent_text_allow": ["acme"]}
 
 
+TAIL = ("\nTraces read: the evals thread read every run; none stalled"
+        "\nMust not degrade: the 20 saved chats that already passed, rerun after the change"
+        "\nAfter release: the builder reads 50 real runs for a week; way back: revert the PR")
+
+
 def f(name, patch, status="modified", additions=1):
     return {"filename": name, "status": status, "additions": additions, "patch": patch}
 
@@ -24,7 +29,7 @@ def test_fitted_lines_warn_and_the_body_must_hold_a_held_out_line():
     assert "quoted user phrase" in text and "'if the user says' list" in text
     assert "all-caps name ZZZZ" in text and "number also in this PR's tests 25" in text
     assert out[-1].startswith("BLOCK: this PR adds agent text")
-    ok = agenttext.check(files, "**Held-out prompts:** 12 prompts written by the evals thread, never seen in tuning", CFG)
+    ok = agenttext.check(files, "**Held-out prompts:** 12 prompts written by the evals thread, never seen in tuning" + TAIL, CFG)
     assert not any(x.startswith("BLOCK") for x in ok)
 
 
@@ -37,8 +42,29 @@ def test_none_needs_a_reader_who_did_not_build_it():
     files = [f("prompts/a.md", "+Keep answers short.")]
     out = agenttext.check(files, "**Held-out prompts:** none apply, wording only", CFG)
     assert out[-1].startswith("BLOCK: NEEDS A READER")
-    out = agenttext.check(files, "Held-out prompts: none apply\nHeld-out reader: the evals thread read the lines; none is right", CFG)
+    out = agenttext.check(files, "Held-out prompts: none apply\nHeld-out reader: the evals thread read the lines; none is right" + TAIL, CFG)
     assert not any(x.startswith("BLOCK") for x in out)
+
+
+def test_not_applicable_in_either_line_needs_a_reader():
+    files = [f("prompts/a.md", "+Keep answers short.")]
+    for body in ("Held-out prompts: not applicable, wording only", "Held-out prompts: 3 runs\nTraces read: not applicable"):
+        assert agenttext.check(files, body + TAIL.replace("Traces read", "Notes"), CFG)[-1].startswith("BLOCK: NEEDS A READER")
+
+
+def test_named_runs_need_a_traces_read_line():
+    out = agenttext.check([f("prompts/a.md", "+Keep answers short.")], "Held-out prompts: 6 prompts from the evals thread", CFG)
+    assert out[-1].startswith("BLOCK: the Held-out line names runs; add a PR-body line starting 'Traces read:'")
+
+
+def test_agent_text_needs_must_not_degrade_and_after_release_with_a_way_back():
+    files = [f("prompts/a.md", "+Keep answers short.")]
+    base = "Held-out prompts: 6 prompts from the evals thread\nTraces read: the evals thread read all six"
+    assert "'Must not degrade:'" in agenttext.check(files, base, CFG)[-1]
+    assert "'Must not degrade:'" in agenttext.check(files, base + "\nMust not degrade: none", CFG)[-1]
+    keep = base + "\nMust not degrade: 20 saved chats rerun"
+    assert "'After release:'" in agenttext.check(files, keep + "\nAfter release: read 50 runs for a week", CFG)[-1]
+    assert not any(x.startswith("BLOCK") for x in agenttext.check(files, keep + "\nAfter release: read 50 runs; flag off if worse", CFG))
 
 
 def test_tool_descriptions_count_and_long_diffs_are_flagged():
@@ -107,7 +133,7 @@ def test_ship_ready_runs_the_check_when_paths_are_set_and_blocks(cfg, tmp_path, 
     cfg["ships"]["agent_text_paths"] = [r"^prompts/"]
     assert ships.main(["ready", "7"], cfg=cfg) == 1
     assert "BLOCK: this PR adds agent text" in capsys.readouterr().out
-    fake_gh(tmp_path, monkeypatch, files, "Held-out prompts: 5 prompts from the evals thread")
+    fake_gh(tmp_path, monkeypatch, files, "Held-out prompts: 5 prompts from the evals thread" + TAIL)
     assert ships.main(["ready", "7"], cfg=cfg) == 0
 
 

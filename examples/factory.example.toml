@@ -69,6 +69,10 @@ cmd = 'codex {model_flag} -c model_reasoning_effort={effort} -a never -C {workdi
 # model_flag = "--model {model}"
 # cmd = 'gemini {model_flag} --include-directories {task_dir} -i "$(cat {prompt_file})"'
 
+[spec_review]                   # factory sweep: a spec ask needs a review by another model family
+ask_pattern = '\bspec[ -]?approv' # "" turns the gate off
+retired = []                    # families that may neither write nor review a spec, e.g. ["codex"]
+
 [ships]
 repo = "."                      # the product repo whose pull requests you ship
 release_ref = "origin/main"     # a merge commit here counts as released

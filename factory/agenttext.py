@@ -75,6 +75,24 @@ def body_line(body: str, tag: str) -> str | None:
     return None
 
 
+NO_RUNS = re.compile(r"^(none|nothing|not (run|applicable|apply)|n\.?/?a\b|no\b|no held-out)", re.I)
+WAY_BACK = re.compile(r"\b(revert|roll ?back|rolled back|flag|switch(ed)? off|turn(ed)? off|disable|way back|back out)", re.I)
+
+
+def release_lines(body: str) -> list[str]:
+    """A change to agent text must show that what already worked still works, not only that the target fault is fixed,
+    and must name a read of real runs after release with a quick way back."""
+    keep = body_line(body, "must not degrade")
+    if not keep or NO_RUNS.match(keep):
+        return ["BLOCK: this PR adds agent text. Add a PR-body line starting 'Must not degrade:' naming the behaviours that "
+                "already work and how each was checked after the change (not only the fault it fixes)."]
+    after = body_line(body, "after release")
+    if not after or NO_RUNS.match(after) or not WAY_BACK.search(after):
+        return ["BLOCK: this PR adds agent text. Add a PR-body line starting 'After release:' saying what is read on real "
+                "runs, by whom, for how long, and the way back (revert, flag off, or roll back)."]
+    return []
+
+
 def check(files: list[dict], body: str, cfg: dict) -> list[str]:
     """Report lines for 'ship ready'. Lines that start 'BLOCK' stop the merge-ready verdict. Empty: no agent text."""
     paths = [re.compile(p) for p in cfg.get("agent_text_paths", [])]
@@ -113,10 +131,20 @@ def check(files: list[dict], body: str, cfg: dict) -> list[str]:
         out.append(f"WARN: {warned} added agent-text line(s) look fitted to particular prompts or tests. "
                    "Generalise them, or say why in the Held-out prompts line.")
     held = body_line(body, "held-out prompts")
+    traces = body_line(body, "traces read")
     if held is None:
         out.append("BLOCK: this PR adds agent text. Add a PR-body line starting 'Held-out prompts:' that names runs on prompts "
                    "the builder did not tune against and who wrote them, or says why none apply.")
-    elif re.match(r"^(none|not run|n/?a|no (runs?|prompts?)\b|nothing)", held, re.I) and not body_line(body, "held-out reader"):
-        out.append("BLOCK: NEEDS A READER: the Held-out line says none, and this PR adds agent text. Someone who did not build it "
-                   "confirms none is right, in a PR-body line starting 'Held-out reader:' that names them.")
+        return out
+    if NO_RUNS.match(held) or (traces and NO_RUNS.match(traces)):
+        # Either line saying no runs means no runs: 'not applicable' once slipped past a narrower word list.
+        if not body_line(body, "held-out reader"):
+            out.append("BLOCK: NEEDS A READER: the Held-out line says none, and this PR adds agent text. Someone who did not build it "
+                       "confirms none is right, in a PR-body line starting 'Held-out reader:' that names them.")
+            return out
+    elif not traces:
+        out.append("BLOCK: the Held-out line names runs; add a PR-body line starting 'Traces read:' saying who read each run's "
+                   "trace and what they found (stalled or polling runs marked or dropped). A pass line alone is not a result.")
+        return out
+    out += release_lines(body)
     return out

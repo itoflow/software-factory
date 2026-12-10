@@ -1,3 +1,5 @@
+import os
+import re
 import sys
 from pathlib import Path
 
@@ -6,6 +8,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from factory import config
+
+
+@pytest.fixture(autouse=True)
+def no_secrets_in_env(monkeypatch):
+    """A failing assertion can print an environment dict built from os.environ. No test needs a key, so none is there."""
+    rx = re.compile(config.DEFAULTS["runs"]["strip_env"])
+    for k in [k for k in os.environ if rx.search(k)]:
+        monkeypatch.delenv(k)
 
 
 @pytest.fixture

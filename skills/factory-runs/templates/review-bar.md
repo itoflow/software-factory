@@ -18,3 +18,5 @@ filter, or branches on something the owner already decides, report it as a
 FIX: call the owner, or change the owner for every caller. When two modules
 each hold a copy of a rule and neither is the owner, the change is blocked
 until whoever owns the design names one.
+
+**Guard against overengineering.** Reviewers, whichever family they come from, tend to raise theoretical edge cases and ask for guards, retries, settings and layers to cover them. Mark those LIMIT, not FIX, and say so plainly. A finding is a FIX only when its Seen, Repro and Reach lines hold up; the author adopts nothing just because it was raised.

@@ -47,6 +47,14 @@ watching (the launch step was seen working), done.
   against, and who wrote them. If that line says none, it blocks until a line
   starting `Held-out reader:` names someone who did not build the change and
   agrees none is right. Writing "none" yourself is grading your own work.
+  Runs you name need a `Traces read:` line: who read each run's trace, and
+  what stalled. Every such PR also needs `Must not degrade:` (the behaviours
+  that already worked, and how you rechecked them) and `After release:` (what
+  real runs are read, by whom, for how long, and the way back).
+- A spec ask on the owner's list carries `Spec by: <family>` and
+  `Cross-family review: <run name>` (or `<family>: <who read it>`), from a
+  model family other than the author's. `factory sweep` takes one without it
+  off the list.
 - Before you say "merge-ready", run `factory ship ready N` and paste its first
   line. It must show draft=false, unresolved_threads=0, no running checks, and
   no failing check except ones it prints as `failed, not required by the
