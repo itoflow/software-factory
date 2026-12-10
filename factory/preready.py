@@ -20,9 +20,11 @@ folder, so 'factory pre-ready .' and 'factory pre-ready ../other' both find the 
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from . import config as cfgmod
@@ -211,9 +213,13 @@ def findings(out: str, n: int = 8) -> list[str]:
 
 
 def run_gate(wt: Path, cmd: str, sub: str, timeout: int) -> tuple[bool, list[str]]:
+    """Run a step as CI's bash runs it: -e and pipefail, with RUNNER_TEMP pointing at a fresh temp folder, since a
+    step that writes its logs under RUNNER_TEMP otherwise writes to the filesystem root and fails."""
     try:
-        r = subprocess.run(["bash", "-e", "-c", cmd], cwd=wt / sub, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True, errors="replace", timeout=timeout)
+        with tempfile.TemporaryDirectory(prefix="pre-ready-") as tmp:
+            r = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", cmd], cwd=wt / sub,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                               errors="replace", timeout=timeout, env={**os.environ, "RUNNER_TEMP": tmp})
     except subprocess.TimeoutExpired:
         return False, [f"timed out after {timeout} s"]
     except OSError as e:

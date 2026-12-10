@@ -120,6 +120,11 @@
 **Rule.** A pull request that adds agent text names the working behaviours it rechecked ('Must not degrade:') and the read of real runs after release, with who reads, for how long and the way back ('After release:'). Named runs need a 'Traces read:' line; either line saying no runs needs a 'Held-out reader:'.
 **Check.** `factory ship ready` (`factory/agenttext.py`), with tests for each line.
 
+### The local gate ran a CI step differently from CI
+**What happened.** A CI step that defined shell functions and wrote its logs under the runner's temp folder failed in the local pre-ready gate on every branch, though it passed in CI. The gate had run the step without that folder set, so the step wrote to the filesystem root; an earlier version also joined the step's lines with '&&', which breaks any function.
+**Rule.** Run a CI step locally the way the runner does: the whole script, with -e and pipefail, and the runner's variables the step reads set to local equivalents.
+**Check.** `factory pre-ready` (`run_gate`), with a test of a step that uses functions, the temp folder and a failing pipe.
+
 ### A stacked pull request looked green
 **What happened.** CI ran its test workflows only on pull requests into the main branches. A pull request stacked on another feature branch showed one passing check and four skipped, so the merge-ready check passed it with its tests never run. Several pull requests sat in that state.
 **Rule.** A pull request is merge-ready only on a base CI tests. Retarget it once the one below merges, then read the checks again.

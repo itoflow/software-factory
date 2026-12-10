@@ -176,3 +176,11 @@ def test_a_linked_virtual_environment_is_refused(tmp_path, capsys):
     (wt / ".venv").symlink_to(other)
     assert preready.main([str(wt)], cfg={"preready": {}}) == 2
     assert "NOT RUN: .venv is a link" in capsys.readouterr().out
+
+
+def test_a_gate_runs_as_ci_runs_it_with_functions_runner_temp_and_pipefail(tmp_path):
+    step = 'logs="$RUNNER_TEMP/logs"\nmkdir -p "$logs"\nsay() {\n  echo "ran $1" > "$logs/$1.log"\n}\nsay one\ncat "$logs/one.log"\n'
+    ok, _ = preready.run_gate(tmp_path, step, "", 30)
+    assert ok
+    ok, lines = preready.run_gate(tmp_path, "echo first\nfalse | cat\necho never\n", "", 30)
+    assert not ok and lines == ["first"]
