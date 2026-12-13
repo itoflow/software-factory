@@ -6,6 +6,8 @@ Report each finding with:
 - **Reach:** which users or jobs hit it, and how often.
 - **Verdict:** FIX (reproduced, or on a path real users reach and likely) or LIMIT (not seen and unlikely, test tooling, or a case nobody has hit). A LIMIT goes into the pull request as a stated limit, not as code.
 
+**Craft.** Also report, as a FIX, a real loss of craft in the change itself: code that copies a concept the repository already owns, a diff that grows where a smaller one would do, a clumsy screen or flow, filler prose. Name the smaller or reused version. Craft findings ask for less, never for new layers. Passing CI is not proof of quality.
+
 For a FIX, propose the simplest change; removing code counts. Don't propose new mechanisms, settings or layers for a LIMIT. Check whether the problem is already fixed on the base branch before reporting it.
 
 A path real users reach is not test tooling: fix those, and don't shrink the scope to dodge a real finding.

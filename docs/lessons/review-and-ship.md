@@ -184,3 +184,8 @@
 **What happened.** One vendor's runs were refused in the launch script after a bad stretch. When that vendor's model became the best reviewer for one kind of work, the ban blocked it, and lifting it meant editing scripts and rules in several places.
 **Rule.** Model choice lives in one editable place, the role config. Scripts never refuse a vendor outright.
 **Check.** `[roles]` in the config; `factory run <role>`.
+
+### More output, not better output
+**What happened.** Agents produced many pull requests that passed CI. Several grew the code where a smaller change would do, repeated a concept the repository already had, or padded docs with filler. Each passed review because the checks were green.
+**Rule.** Judge work on craft, reuse, subtraction and how the product feels. Green checks and volume are not quality.
+**Check.** The craft line in the review bar and the engineering bar in the entry-file template.
