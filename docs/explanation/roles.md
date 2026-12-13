@@ -12,8 +12,12 @@ Talks to the Router and reads the attention view. Doesn't relay between agents.
 
 The one thread the owner talks to. Hands out work, keeps the tracker, runs the
 hourly scan, decides what is its own call, brings the owner decisions with
-picks, and sends a short update each scan. It routes; it doesn't build. See
-[factory-router](../../skills/factory-router/SKILL.md).
+picks, and sends a short update each scan. It routes; it doesn't build. It stays
+lean and non-blocking — dispatching real work to standing tmux threads or
+visible `factory run` windows and yielding so the owner can reach it
+immediately, relying on watcher `RUN-DONE` bus wakes instead of polling panes,
+and codifying owner lessons permanently into skills, entry files, or checks.
+See [factory-router](../../skills/factory-router/SKILL.md).
 
 ## Planner
 
@@ -31,9 +35,13 @@ line existed.
 ## Architecture
 
 Design rulings and invariants only, on the strongest model, and rarely. It
-gets the one question that changes a design, with the facts already gathered.
-It does not get status, counts, routine reads or coding tasks; it sends those
-back.
+designs from first principles (starting from the data and its single owner),
+subtracts before adding, and runs a whole-repository concept-duplication sweep
+before approving a spec or design — collapsing two or more sibling copies of a
+domain concept (Rule of Two) onto one shared owner or requiring a neutral seam
+plus a filed consolidation row. It gets the one question that changes a design,
+with the facts already gathered. It does not get status, counts, routine reads
+or coding tasks; it sends those back.
 
 ## Release
 

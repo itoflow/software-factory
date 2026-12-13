@@ -10,13 +10,16 @@ For a FIX, propose the simplest change; removing code counts. Don't propose new 
 
 A path real users reach is not test tooling: fix those, and don't shrink the scope to dodge a real finding.
 
-**Shared rules first.** For each rule the change adds or edits (how a record is
-opened, how a value or a time window is computed, which service handles a
-case, what counts as missing data, a check or a limit), name the module that
-already owns that rule. If the change re-implements it, wraps it in its own
-filter, or branches on something the owner already decides, report it as a
-FIX: call the owner, or change the owner for every caller. When two modules
-each hold a copy of a rule and neither is the owner, the change is blocked
-until whoever owns the design names one.
+**Shared rules first (whole-repository concept-duplication sweep).** For each
+rule or domain concept the change adds or edits (how a record is opened, how a
+value or a time window is computed, which service handles a case, what counts
+as missing data, a check or a limit), search the entire repository for sibling
+copies of that concept rather than stopping at whether a local helper already
+exists. Name the module that owns it. If the change re-implements it, wraps it
+in its own filter, or branches on something the owner already decides, report
+it as a FIX: call the owner, or change the owner for every caller. When two or
+more areas express the same concept (Rule of Two) with no single owner, design
+and extract the shared component now — or require a neutral seam plus a filed
+consolidation row when sweeping every caller exceeds scope.
 
 **Guard against overengineering.** Reviewers, whichever family they come from, tend to raise theoretical edge cases and ask for guards, retries, settings and layers to cover them. Mark those LIMIT, not FIX, and say so plainly. A finding is a FIX only when its Seen, Repro and Reach lines hold up; the author adopts nothing just because it was raised.

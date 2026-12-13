@@ -106,9 +106,9 @@
 **Check.** Prompt rule; `factory ship ready N` shows what is still open.
 
 ### A second copy of a shared rule
-**What happened.** A change needed a rule another module already owned. It wrote its own copy, which handled one case differently. The planner and the design review both missed it; only a later check caught it.
-**Rule.** Every rule has one owner module. A change that needs it calls the owner or changes the owner for every caller. Two copies with no named owner block the change until the design owner names one.
-**Check.** The review bar asks each review run to name the owner of every rule the change adds or edits.
+**What happened.** A change needed a rule another module already owned. It wrote its own copy, which handled one case differently. Looking only for a local helper missed sibling copies elsewhere in the repo; only a later check caught it.
+**Rule.** Every domain concept has one owner module. Before writing or approving code or a spec, run a whole-repository concept-duplication sweep rather than stopping at local helpers. When two or more areas express the same concept (Rule of Two), design and extract one shared owner now — or require a neutral seam plus a filed consolidation row when sweeping every caller exceeds scope.
+**Check.** The review bar and entry-file template ask builders and reviewers to sweep the whole repository and name the single owner of each shared rule.
 
 ### A merge restarted a long job
 **What happened.** A long job ran on a service that redeploys whenever files under its watch paths change. A merge that touched those paths redeployed the service and ended the job partway through.
@@ -154,3 +154,18 @@
 **What happened.** A check the merge queue does not require started failing on the base branch itself: once from a security scan's findings in a shared image, once from a teammate's merge that broke a test-hygiene gate. Every pull request then failed the same check, and the merge-ready check blocked all of them for a fault none of them made. The first fix let the scan through by job name, which would also have let through any new finding.
 **Rule.** A failing check passes only when the queue does not require it, the base branch fails it too, and everything the pull request's job log names (files, finding ids) is also named by the base's failing log, with none of those files in the pull request's diff. An unreadable log blocks. A check the base never runs needs its accepted findings listed by id, counted one per table row: a scan table merges the id cell when one finding hits several packages, so counting ids reads such a log as unreadable. The merge ask carries the printed line, never "green".
 **Check.** `factory ship ready` (`factory/inherited.py`), and `ship gate` refuses an ask without the line.
+
+### Example tests missed invariant bugs
+**What happened.** Hand-picked example tests passed while mathematical and state invariants (conservation, caching, conversions, calendars) broke on edge combinations the examples never tried.
+**Rule.** For mathematical and state invariants, pair example tests with property-based tests (e.g. Hypothesis or fast-check).
+**Check.** Prompt rule in the entry-file template (`START_HERE.md`).
+
+### Dead code left tombstones behind
+**What happened.** Cleanups deleted behavior but left behind "removed X" / "do not use old Y" comments, unused stubs, and negative prose that confused later agents and primed the old pattern.
+**Rule.** Delete cleanly: remove dead code, flags, and prose outright with zero negative tombstones or unused stubs.
+**Check.** Prompt rule in the entry-file template (`START_HERE.md`).
+
+### Mid-layer fixtures hid an assembler bug
+**What happened.** A fix passed tests built from hand-stamped mid-layer fixtures while the real caller/assembler path still produced broken inputs in production.
+**Rule.** Prove fixes end-to-end through the real caller/assembler path, not only hand-stamped mid-layer fixtures.
+**Check.** Prompt rule in the entry-file template (`START_HERE.md`).

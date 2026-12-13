@@ -90,7 +90,7 @@
 **Rule.** Ask for the process state, not for its existence. Running means present and neither stopped nor a zombie. "Has it exited" means missing or a zombie; a stopped process is not gone, because it still holds its files.
 **Check.** `factory/procstate.py` has `running(pid)` and `gone(pid)`; `factory liveness` counts only running processes. Tests start a live, a stopped and an unreaped zombie process.
 
-### One alert hid the next, different problem
-**What happened.** Two alerts were keyed too coarsely. A blocked-pane alert was kept per window, and its key outlived a window that closed; a liveness line was sent once per watch per day. A second problem of another kind, in the same window or watch inside that period, raised nothing.
-**Rule.** Key an alert by what it is about and by its kind. End the episode when its cause clears, so the next one is new.
-**Check.** `factory watch` forgets a thread's dialog and limit episodes when its pane stops showing them or its window closes. `factory liveness` keys its daily line by watch and reason (quiet, gone, missing). Tests raise a second dialog, and a new kind of watch problem, the same day.
+### One alert hid the next, different problem — and parked limits spammed on cooldown
+**What happened.** Two alerts were keyed too coarsely, while a third repeated too often. A blocked-pane alert was kept per window, and its key outlived a window that closed; a liveness line was sent once per watch per day; and a usage-limit alert re-fired every two hours while the same parked pane stayed at its limit.
+**Rule.** Key an alert by what it is about and by its kind. Alert once per episode, and end the episode only when its cause clears or the window closes, so a parked limit stays quiet and a new occurrence alerts anew.
+**Check.** `factory watch` raises one row and one bus alert per dialog/limit episode, forgets the episode when the pane clears or closes, and never re-alerts while parked. `factory liveness` keys its daily line by watch and reason (quiet, gone, missing). Tests cover a second dialog, a parked-then-recovered limit, and a new kind of watch problem.

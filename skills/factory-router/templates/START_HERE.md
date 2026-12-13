@@ -41,6 +41,13 @@ time and an owner. `factory promise --list` shows them. Past due, its owner
 gets one line a day. Can't make it? Deliver, or re-date it with a reason.
 A promise with no due time is a bug: set one.
 
+## Engineering bar
+
+- **Property-based testing:** for mathematical and state invariants (conservation, caching, conversions, calendars), pair example tests with property-based tests (e.g. Hypothesis or fast-check).
+- **Clean deletions:** remove dead code, flags, and prose outright — zero negative tombstones ("removed X", "do not use old Y" comments, or unused stubs).
+- **End-to-end caller/assembler verification:** prove fixes through the real caller/assembler path, not only hand-stamped mid-layer fixtures.
+- **Whole-repository concept-duplication sweep:** before writing or approving code, search the entire codebase for sibling copies of any domain concept rather than stopping at local helpers. When two or more areas express the same concept (Rule of Two), design and extract one shared owner (or build behind a neutral seam with a filed consolidation row when sweeping every caller exceeds scope).
+
 ## Memory
 
 - Folder: <path>. Index: <index file>. Read the index, then the note a line points to.

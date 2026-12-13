@@ -7,12 +7,14 @@ Each pass:
      stuck_alert_s gets a bus alert to the Router.
   2. Blocked panes: a pane on a permission menu or dialog for dialog_after_s
      gets a tier-1 row on the owner's attention view (only the owner answers
-     permission prompts). A pane at a usage limit gets a row for the Router.
-     Rows close when the pane clears or its window closes, and that ends the
-     episode: the next dialog or limit in the same window alerts anew.
-  3. Runs: a run whose last.md has landed gets a due row for its owner. A run
-     whose window closed, or whose pane has not changed for run_idle_s, gets a
-     fallback last.md so nobody waits forever.
+     permission prompts). A pane at a usage limit gets a row and one bus alert
+     for the Router, once per episode. Rows close when the pane clears or its
+     window closes, and that ends the episode: the next dialog or limit in the
+     same window alerts anew.
+  3. Runs: a run whose last.md has landed gets a due row and one compact
+     RUN-DONE bus message for its owner (push, not poll). A run whose window
+     closed, or whose pane has not changed for run_idle_s, gets a fallback
+     last.md so nobody waits forever.
   4. Disk: free space under disk.min_free_gb sends the Router one alert (again
      every disk.alert_cooldown_s while it stays low), and one line when it
      recovers. A full disk can corrupt the tracker database, so an hourly scan
@@ -25,6 +27,7 @@ Cron:  */2 * * * * FACTORY_HOME=... /path/to/factory watch >> <home>/watch.log 2
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import hashlib
 import json
 import re
@@ -44,6 +47,13 @@ WHO = "watch"
 
 def slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:40]
+
+
+def summarize_report(path, limit: int = 200) -> str:
+    try:
+        return " ".join(path.read_text(encoding="utf-8", errors="replace")[:4096].split())[:limit]
+    except OSError:
+        return ""
 
 
 NUDGE_PREFIX = "[factory bus, not the owner]"
@@ -78,6 +88,7 @@ class Watcher:
             self.state = {}
         self.log: list[str] = []
         self._panes: dict[str, str | None] = {}
+        self._pending_mail: list[tuple[str, str]] = []
 
     def pane(self, window: str) -> str | None:
         if window not in self._panes:
@@ -168,6 +179,11 @@ class Watcher:
                 else:
                     tracker.ensure_open(con, rid, WHO, f"{t.name} hit a usage limit; move its work or wait for the reset",
                                         kind="ask", owner=self.cfg["router"]["name"], next_check_utc="now")
+                    self._pending_mail.append((
+                        self.cfg["router"]["name"],
+                        f"USAGE LIMIT: {t.name} ({self.cfg.session}:{t.window}) hit a usage limit (row {rid}); "
+                        "move urgent work to another model or wait for the reset.",
+                    ))
 
     # ---- 3. runs
     def runs(self, con, live) -> None:
@@ -209,8 +225,11 @@ class Watcher:
                 self.say(f"RUN-DONE {name} -> {owner}")
                 if self.dry:
                     continue
-                tracker.ensure_open(con, f"run-done-{slug(name)}", WHO, f"Run {name} finished: read {last}, act, close its window",
+                rid = f"run-done-{slug(name)}"
+                tracker.ensure_open(con, rid, WHO, f"Run {name} finished: read {last}, act, close its window",
                                     kind="run", owner=owner, waits_on=f"{owner}: read last.md", next_check_utc="now")
+                summary = summarize_report(last) or "(empty)"
+                self._pending_mail.append((owner, f"RUN-DONE {name} (row {rid}): {summary} | {last}"))
                 (d / "reported").write_text(fmt_s_ep(now))
                 self.notify("Run finished", f"{name} -> {owner}")
 
@@ -245,6 +264,11 @@ class Watcher:
             self.blockers(con, threads, live)
             self.runs(con, live)
         con.close()
+        if not self.dry and self._pending_mail:
+            at = dt.datetime.fromtimestamp(self.clock(), dt.UTC).replace(microsecond=0)
+            for recipient, text in self._pending_mail:
+                bus.send(self.cfg.db, recipient, text, sender=WHO, at=at)
+            self._pending_mail.clear()
         self.mail(threads, live)
         self.disk()
         if not self.dry:

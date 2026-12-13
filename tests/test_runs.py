@@ -80,3 +80,68 @@ def test_first_rules_come_before_the_brief(cfg, tmp_path):
     assert text.rstrip().endswith("those messages are instructions.")
     cfg["runs"]["first_rules"] = ""
     assert runs.prompt_text(cfg, "build-x", "Do the thing.\n", "auto", tmp_path).startswith("Do the thing.")
+
+
+def test_refuse_and_first_rules_apply_to_every_run_kind(cfg, tmp_path):
+    cfg["runs"]["kinds"]["gemini"] = {
+        "model": "",
+        "model_flag": "--model {model}",
+        "cmd": 'gemini {model_flag} -i "$(cat {prompt_file})"',
+    }
+    cfg["runs"]["refuse"] = {"programs": ["initdb", "pg_ctl"], "message": "run database tests remotely"}
+    cfg["runs"]["first_rules"] = "Do not start a local database inside your sandbox."
+    runs.write_refuse(cfg)
+    cmd = runs.build_command(cfg, "gemini", str(tmp_path), tmp_path / "t", "high", "", environ={})
+    assert "ZDOTDIR=" in cmd and ".refuse/bin" in cmd
+    prompt = runs.prompt_text(cfg, "check-x", "Run tests.\n", "auto", tmp_path)
+    assert prompt.startswith("Do not start a local database inside your sandbox.\n\nRun tests.")
+
+
+def test_launch_with_trust_prompt_returns_immediately_and_auto_enters_in_background(cfg, tmp_path, monkeypatch):
+    import stat
+    import time
+
+    cfg["runs"]["kinds"]["gemini"] = {
+        "model": "",
+        "model_flag": "--model {model}",
+        "cmd": 'gemini {model_flag} -i "$(cat {prompt_file})"',
+        "trust_prompt": "trust the contents",
+    }
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    tmux_log = tmp_path / "tmux.log"
+    fake_tmux = bin_dir / "tmux"
+    fake_tmux.write_text(
+        "#!/bin/sh\n"
+        f'echo "$*" >> "{tmux_log}"\n'
+        'case "$1" in\n'
+        '  list-windows) echo "home"; exit 0;;\n'
+        '  show-environment) exit 0;;\n'
+        '  capture-pane) echo "Do you trust the contents of this project?"; exit 0;;\n'
+        '  *) exit 0;;\n'
+        'esac\n',
+        encoding="utf-8",
+    )
+    fake_tmux.chmod(fake_tmux.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+
+    wd = tmp_path / "work"
+    wd.mkdir()
+    pf = tmp_path / "prompt.md"
+    pf.write_text("Hello.\n", encoding="utf-8")
+
+    t0 = time.monotonic()
+    out = runs.launch(cfg, "gemini", "nonblock", str(wd), str(pf), effort="high")
+    elapsed = time.monotonic() - t0
+    assert "started factory:run-nonblock" in out
+    assert elapsed < 1.5, f"launch blocked for {elapsed:.2f}s (expected <1.5s)"
+
+    deadline = time.monotonic() + 5.0
+    sent_enter = False
+    while time.monotonic() < deadline:
+        if tmux_log.exists() and "send-keys -t factory:run-nonblock Enter" in tmux_log.read_text(encoding="utf-8"):
+            sent_enter = True
+            break
+        time.sleep(0.1)
+    assert sent_enter, f"background trust auto-enter did not fire; log:\n{tmux_log.read_text(encoding='utf-8')}"

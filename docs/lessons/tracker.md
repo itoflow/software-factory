@@ -88,3 +88,13 @@ searched.
 **What happened.** A result promised to the owner had no due time. It slipped for days and only came up when the owner asked.
 **Rule.** A row whose result goes to the owner or outside is a promise: it has a due time and an owner. Deliver it on time, or re-date it with a reason.
 **Check.** `factory promise`: a row past due tells its owner once a day, rows a day late show in the Router's scan, and a `promise` row with no due time is listed.
+
+### The Router blocked on worker chores and hidden subagents
+**What happened.** The Router ran multi-step sweeps, polled run panes, and launched opaque subagents in its own session, leaving the owner waiting when they typed into the Router's pane and hiding worker output from view.
+**Rule.** The Router stays lean and non-blocking: route real work to standing tmux threads on the bus or to visible `factory run` windows and yield. Never poll run panes — rely on the watcher's push `RUN-DONE` bus wake.
+**Check.** `factory watch` pushes `RUN-DONE` bus notices when `last.md` lands; prompt rule in [factory-router](../../skills/factory-router/SKILL.md).
+
+### Owner lessons stayed in one chat
+**What happened.** Engineering and process lessons the owner gave in chat (such as property-based testing or clean deletions) helped that turn, then vanished after compaction or on other threads.
+**Rule.** When the owner shares an engineering or process lesson, dispatch an update to the owning skill, entry file, or automated check so the factory keeps it permanently.
+**Check.** Prompt rule in [factory-router](../../skills/factory-router/SKILL.md); see [keeping current](../keeping-current.md).
