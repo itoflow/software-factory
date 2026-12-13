@@ -174,3 +174,13 @@
 **What happened.** A quantitative spec passed the usual cross-family review. The owner asked for one more review by a model strong at maths, and it found a real error. A local-stack run then showed the fix on its real path.
 **Rule.** Prove a change twice before ready: a review from another model family (plus a specialist reviewer for work in its field), and a run on a local stack. Which model fills each role is the factory owner's preference, set in config, never in briefs or code.
 **Check.** `[roles]` in the config and `factory run <role>`; the proof bar in the entry-file template.
+
+### A review window closed before the re-review
+**What happened.** A specialist reviewer found real problems, the builder fixed them, and the review window had already been closed. Nobody checked that the fixes answered the findings.
+**Rule.** Keep a review's window or session open until a re-review of the fixed change passes. The re-review runs in the same session, so the reviewer compares against its own findings.
+**Check.** Prompt rule in [factory-runs](../../skills/factory-runs/SKILL.md) and the proof bar in the entry-file template.
+
+### A ban on a model outlived its reason
+**What happened.** One vendor's runs were refused in the launch script after a bad stretch. When that vendor's model became the best reviewer for one kind of work, the ban blocked it, and lifting it meant editing scripts and rules in several places.
+**Rule.** Model choice lives in one editable place, the role config. Scripts never refuse a vendor outright.
+**Check.** `[roles]` in the config; `factory run <role>`.

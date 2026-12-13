@@ -46,7 +46,7 @@ A promise with no due time is a bug: set one.
 - **Property-based testing:** for mathematical and state invariants (conservation, caching, conversions, calendars), pair example tests with property-based tests (e.g. Hypothesis or fast-check).
 - **Clean deletions:** remove dead code, flags, and prose outright — zero negative tombstones ("removed X", "do not use old Y" comments, or unused stubs).
 - **End-to-end caller/assembler verification:** prove fixes through the real caller/assembler path, not only hand-stamped mid-layer fixtures.
-- **Proof before ready:** a review by another model family (plus the specialist role your config names, when the work is in its field), its findings reproduced and answered, and the change run on a local stack through its real path. A pull request without both is not done.
+- **Proof before ready:** a review by another model family (plus the specialist role your config names, when the work is in its field), its findings reproduced and answered, a re-review in the same review session once the fixes are in, and the change run on a local stack through its real path. Keep the review window open, or resume its session, until the re-review passes. A pull request without all of these is not done.
 - **Whole-repository concept-duplication sweep:** before writing or approving code, search the entire codebase for sibling copies of any domain concept rather than stopping at local helpers. When two or more areas express the same concept (Rule of Two), design and extract one shared owner (or build behind a neutral seam with a filed consolidation row when sweeping every caller exceeds scope).
 
 ## Memory

@@ -53,7 +53,14 @@ kind, model and effort you prefer for a job; `factory run <role> NAME ...` uses
 it, and `--model` or `--effort` still override. No role is built in: a common
 set is a builder, a cross-reviewer from another model family, and a specialist
 reviewer for work where one model is known to be stronger (maths, security).
-Change a preference by editing one line, not every brief.
+Change a preference by editing one line, not every brief. Never ban a model in a
+script: when a model falls out of favour, change the role line, so it can come
+back with one edit.
+
+A review run is not finished when its first findings land. Leave its window
+open; once the builder has made the fixes, send the reviewer the new head in the
+same window (or resume its session) for a re-review, and close it only after
+that passes.
 
 ## Rules
 
