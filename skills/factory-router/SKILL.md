@@ -42,6 +42,16 @@ Every hour (a cron line or your own timer types "run the scan" into your pane):
    first, then one line per active lane (moved, next step and time, or "no
    change"). Read lanes from tracker lines, not by waking threads.
 
+## Who gets what
+
+Send each piece of work to the lane that owns it. The design lane (Architecture)
+gets only what needs design judgment: a design ruling, a cross-system invariant,
+a cross-family spec review. It never gets a diff lookup, a grant check, or
+operational triage. Those go to the lane that owns that area (release health
+and migrations, alerts, a domain build), or to a cheap read-only `factory run`
+when no lane owns it. A design lane busy with lookups is not there when a real
+design question comes.
+
 ## What is yours to decide
 
 Decide and log it; don't ask: who runs what, sequencing, reruns, retries,

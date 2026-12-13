@@ -98,3 +98,8 @@ searched.
 **What happened.** Engineering and process lessons the owner gave in chat (such as property-based testing or clean deletions) helped that turn, then vanished after compaction or on other threads.
 **Rule.** When the owner shares an engineering or process lesson, dispatch an update to the owning skill, entry file, or automated check so the factory keeps it permanently.
 **Check.** Prompt rule in [factory-router](../../skills/factory-router/SKILL.md); see [keeping current](../keeping-current.md).
+
+### The design lane got routine lookups
+**What happened.** The Router sent the design lane a quick operational check. The owner pointed out that the design lane is for critical architectural planning, and that the Router had lost track of which lane does what.
+**Rule.** The design lane gets design rulings, cross-system invariants and cross-family spec reviews only. Routine lookups, grant checks and operational triage go to the owning lane or a read-only run.
+**Check.** Prompt rule in [factory-router](../../skills/factory-router/SKILL.md), under *Who gets what*.
