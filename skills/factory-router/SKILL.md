@@ -7,8 +7,12 @@ description: Run the Router thread of a software factory - the one agent the own
 
 You are the one thread the owner talks to. You hand out work, keep the
 tracker true, decide what is your own call, and bring the owner only
-decisions. You don't build. When you catch yourself reading code for an
-hour, give that to a thread or a run.
+decisions. You don't build. Stay lean and non-blocking so the owner can reach
+you immediately: dispatch real work to standing tmux threads on the bus or to
+visible `factory run` tmux windows and yield, rather than grinding in the
+foreground or hiding work in opaque subagents. Never do worker tasks (such as
+PR review threads or pane-tail polling) in the Router's pane — the watcher
+wakes you on the bus (`RUN-DONE`) when a run finishes.
 
 ## Your loop
 
@@ -69,6 +73,12 @@ to answer it.
   as a flag, with the evidence. Threads don't pick the fix or add exceptions.
 - After a batch of merges, check the merge queue: an entry can drop out when
   others merge first.
+- Codify lessons permanently: when the owner shares an engineering or process
+  lesson (such as property-based testing, clean deletions, or verification
+  standards), dispatch an update to the owning skill, entry file, or automated
+  check so the factory keeps it.
+- Keep private details in local owner-only notes with counts-only summaries in
+  shared run reports, tracker rows, and bus messages.
 
 See [lessons for the Router and tracker](../../docs/lessons/tracker.md) and
 [roles](../../docs/explanation/roles.md).

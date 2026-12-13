@@ -18,10 +18,12 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 from . import config as cfgmod
+from . import panes
 from .threads import _tmux, windows
 from .timeutil import fmt_s, now
 
@@ -123,6 +125,38 @@ def review_bar(cfg, name: str, mode: str = "auto") -> str:
     return path.read_text()
 
 
+def accept_trust_prompt_bg(
+    target: str,
+    pattern: str,
+    attempts: int = 6,
+    interval_s: float = 2.0,
+    tmux_bin: str | None = None,
+) -> None:
+    """Watch a new run pane in the background and press Enter once if a first-seen trust prompt appears.
+
+    Runs detached with stdio redirected so `factory run` returns immediately instead of blocking the caller.
+    """
+    if not pattern:
+        return
+    tmux = tmux_bin or panes._tmux()
+    script = (
+        'i=0; while [ "$i" -lt "$4" ]; do '
+        'sleep "$5"; '
+        'if "$1" capture-pane -p -t "$2" 2>/dev/null | grep -Eq "$3"; then '
+        '"$1" send-keys -t "$2" Enter; break; '
+        'fi; i=$((i + 1)); done'
+    )
+    subprocess.Popen(
+        ["/bin/sh", "-c", script, "accept-trust", tmux, target, pattern, str(attempts), str(interval_s)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        start_new_session=True,
+        env=panes._env(),
+    )
+
+
 def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: str | None = None,
            model: str = "", owner: str | None = None, bar: str = "auto") -> str:
     effort = effort or cfg["runs"]["default_effort"]
@@ -151,6 +185,9 @@ def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: st
     write_refuse(cfg)
     cmd = build_command(cfg, kind, workdir, task_dir, effort, model, environ=_env_with_tmux_globals())
     _tmux("new-window", "-d", "-t", f"{session}:", "-n", win, "-c", workdir, cmd)
+    trust_prompt = cfg["runs"]["kinds"][kind].get("trust_prompt", "")
+    if trust_prompt:
+        accept_trust_prompt_bg(f"{session}:{win}", trust_prompt)
     return f"started {session}:{win} in {workdir} ({kind}, {effort}); done when {task_dir}/last.md exists"
 
 

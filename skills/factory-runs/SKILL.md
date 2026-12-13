@@ -25,12 +25,20 @@ factory run codex review-login ~/code/app-review ~/.factory/briefs/review-login.
   processes of your user can see. Keep secrets out of briefs.
 - Refuses an effort outside the configured list. The cap lives in config, not
   in anyone's memory.
+- If a CLI asks once to trust a newly created worktree, set `trust_prompt` on
+  `[runs.kinds.<kind>]`: `factory run` accepts it asynchronously in the
+  background so the launch returns immediately without blocking the caller.
+- `runs.refuse` and `runs.first_rules` apply uniformly to every configured run
+  kind (so sandbox resource guards protect every CLI, not only one).
 
 ## When it ends
 
-The watcher sees `last.md` and opens a due row `run-done-<name>` for the run's
-owner (the thread that started it). Read `last.md` once, act, then close the
-window: `tmux kill-window -t factory:run-<name>`. Never kill the tmux server.
+The watcher sees `last.md`, opens a due row `run-done-<name>` for the run's
+owner (the thread that started it), and pushes one compact `RUN-DONE` bus
+message with a short summary and the path to `last.md` (once per run) so the
+owner wakes automatically instead of polling panes. Read `last.md` once, act,
+then close the window: `tmux kill-window -t factory:run-<name>`. Never kill the
+tmux server.
 
 If the window closes, or its screen doesn't change for 20 minutes, with no
 `last.md`, the watcher writes a fallback `last.md` starting `# NO REPORT` with
@@ -39,7 +47,8 @@ one, the watcher reports it again.
 
 ## Rules
 
-- Don't poll a run. Read `last.md` once when the row comes due.
+- Don't poll a run. Wait for the watcher's `RUN-DONE` bus wake and read
+  `last.md` once.
 - Follow-up rounds on the same work go to the same session (resume it), so the
   agent keeps its reasons. An independent review gets a fresh run, so it isn't
   anchored on the builder.

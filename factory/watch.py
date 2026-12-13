@@ -7,14 +7,14 @@ Each pass:
      stuck_alert_s gets a bus alert to the Router.
   2. Blocked panes: a pane on a permission menu or dialog for dialog_after_s
      gets a tier-1 row on the owner's attention view (only the owner answers
-     permission prompts). A pane at a usage limit gets a row for the Router.
-     Rows close when the pane clears or its window closes, and that ends the
-     episode: the next dialog or limit in the same window alerts anew.
-  3. Runs: a run whose last.md has landed gets a due row for its owner and one
-     short bus message with the report's first lines, so an idle owner is woken
-     with the gist. A run
-     whose window closed, or whose pane has not changed for run_idle_s, gets a
-     fallback last.md so nobody waits forever.
+     permission prompts). A pane at a usage limit gets a row and one bus alert
+     for the Router, once per episode. Rows close when the pane clears or its
+     window closes, and that ends the episode: the next dialog or limit in the
+     same window alerts anew.
+  3. Runs: a run whose last.md has landed gets a due row and one compact
+     RUN-DONE bus message for its owner (push, not poll). A run whose window
+     closed, or whose pane has not changed for run_idle_s, gets a fallback
+     last.md so nobody waits forever.
   4. Disk: free space under disk.min_free_gb sends the Router one alert (again
      every disk.alert_cooldown_s while it stays low), and one line when it
      recovers. A full disk can corrupt the tracker database, so an hourly scan
@@ -27,6 +27,7 @@ Cron:  */2 * * * * FACTORY_HOME=... /path/to/factory watch >> <home>/watch.log 2
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import hashlib
 import json
 import re
@@ -44,18 +45,15 @@ from .timeutil import parse_ts
 WHO = "watch"
 
 
-def summary(path, limit: int = 300) -> str:
-    """The first lines of a run's report, at most limit characters, for a bus message."""
-    try:
-        lines = [x.strip().lstrip("#").strip() for x in path.read_text(errors="replace").splitlines() if x.strip()]
-    except OSError:
-        return ""
-    text = " ".join(lines[:3])
-    return text if len(text) <= limit else text[:limit - 3].rstrip() + "..."
-
-
 def slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:40]
+
+
+def summarize_report(path, limit: int = 200) -> str:
+    try:
+        return " ".join(path.read_text(encoding="utf-8", errors="replace")[:4096].split())[:limit]
+    except OSError:
+        return ""
 
 
 NUDGE_PREFIX = "[factory bus, not the owner]"
@@ -89,8 +87,8 @@ class Watcher:
         except (OSError, ValueError):
             self.state = {}
         self.log: list[str] = []
-        self.outbox: list[tuple[str, str]] = []
         self._panes: dict[str, str | None] = {}
+        self._pending_mail: list[tuple[str, str]] = []
 
     def pane(self, window: str) -> str | None:
         if window not in self._panes:
@@ -181,9 +179,27 @@ class Watcher:
                 else:
                     tracker.ensure_open(con, rid, WHO, f"{t.name} hit a usage limit; move its work or wait for the reset",
                                         kind="ask", owner=self.cfg["router"]["name"], next_check_utc="now")
+                    self._pending_mail.append((
+                        self.cfg["router"]["name"],
+                        f"USAGE LIMIT: {t.name} ({self.cfg.session}:{t.window}) hit a usage limit (row {rid}); "
+                        "move urgent work to another model or wait for the reset.",
+                    ))
 
     # ---- 3. runs
-    def runs(self, con, live) -> None:
+    def run_owner(self, d, threads) -> str:
+        """The thread a run reports to. The owner file may hold a bus name or a window name, in any case;
+        anything else goes to the Router, so a finished run never reports into an unread mailbox."""
+        router = self.cfg["router"]["name"]
+        try:
+            raw = (d / "owner").read_text().strip().lower()
+        except OSError:
+            return router
+        for t in threads:
+            if raw in (t.name.lower(), t.window.lower()):
+                return t.name
+        return raw if raw == router.lower() else router
+
+    def runs(self, con, live, threads=()) -> None:
         root = self.cfg.path("runs")
         if not root.exists():
             return
@@ -215,19 +231,16 @@ class Watcher:
                 for m in ("reported", "fallback"):
                     (d / m).unlink(missing_ok=True)
             if last.exists() and not (d / "reported").exists():
-                try:
-                    owner = (d / "owner").read_text().strip() or self.cfg["router"]["name"]
-                except OSError:
-                    owner = self.cfg["router"]["name"]
+                owner = self.run_owner(d, threads)
                 self.say(f"RUN-DONE {name} -> {owner}")
                 if self.dry:
                     continue
                 rid = f"run-done-{slug(name)}"
                 tracker.ensure_open(con, rid, WHO, f"Run {name} finished: read {last}, act, close its window",
                                     kind="run", owner=owner, waits_on=f"{owner}: read last.md", next_check_utc="now")
-                # One short bus message too, so an idle owner is woken with the gist instead of finding the row later.
                 # Sent once the tracker transaction commits (run() below); the bus shares the database file.
-                self.outbox.append((owner, f"Run {name} finished. {summary(last)} Full report: {last} (row {rid})"))
+                summary = summarize_report(last) or "(empty)"
+                self._pending_mail.append((owner, f"RUN-DONE {name} (row {rid}): {summary} | {last}"))
                 (d / "reported").write_text(fmt_s_ep(now))
                 self.notify("Run finished", f"{name} -> {owner}")
 
@@ -260,14 +273,16 @@ class Watcher:
         con.executescript(bus.SCHEMA)
         with con:
             self.blockers(con, threads, live)
-            self.runs(con, live)
+            self.runs(con, live, threads)
         con.close()
-        for owner, text in self.outbox:
-            try:
-                bus.send(self.cfg.db, owner, text, sender=WHO)
-            except bus.BusError as e:
-                self.say(f"no bus message to {owner} ({e})")
-        self.outbox = []
+        if not self.dry and self._pending_mail:
+            at = dt.datetime.fromtimestamp(self.clock(), dt.UTC).replace(microsecond=0)
+            for recipient, text in self._pending_mail:
+                try:
+                    bus.send(self.cfg.db, recipient, text, sender=WHO, at=at)
+                except bus.BusError as e:
+                    self.say(f"no bus message to {recipient} ({e})")
+            self._pending_mail.clear()
         self.mail(threads, live)
         self.disk()
         if not self.dry:

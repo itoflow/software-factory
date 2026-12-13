@@ -94,8 +94,3 @@
 **What happened.** Lanes with standing duties (the Router's, the release lane's) drifted from them after a few compactions, because the duties lived only in their first brief.
 **Rule.** A standing mandate goes in a charter in the system prompt, which compaction never summarizes. The brief carries only the task at hand.
 **Check.** `threads start` adds the charter flag when `charters/<name>.md` exists; a test checks it.
-
-### A finished run sat unread
-**What happened.** Runs finished and their rows went on the owner's list, but an idle owner thread found them only at its next sweep, sometimes hours later.
-**Rule.** A finished run also sends its owner one short bus message with the report's first lines and its path, once per run. The bus nudge then wakes the owner.
-**Check.** `factory watch` sends it after the tracker write commits; a test checks one message per run.

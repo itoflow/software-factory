@@ -58,16 +58,22 @@ review_names = "review|interrogate"   # these runs get the review bar added to t
 review_bar = "builtin"                # or a path to your own bar, or "" for none
 codex_sessions = "~/.codex/sessions"  # 'factory runs --headless' lists sessions started with 'codex exec' here
 
+# Refuse local programs across every run kind (e.g. sandbox database binaries that leak shared-memory slots):
+# [runs.refuse]
+# programs = ["initdb", "pg_ctl", "postgres"]
+# message = "run database tests on the remote test runner, not inside a local sandbox"
+
 [runs.kinds.codex]
 model = ""                      # empty: the CLI's default model
 model_flag = "-m {model}"
 cmd = 'codex {model_flag} -c model_reasoning_effort={effort} -a never -C {workdir} --add-dir {task_dir} "$(cat {prompt_file})"'
 
-# example: a second vendor's CLI
+# example: a second vendor's CLI (trust_prompt auto-accepts a first-seen folder prompt asynchronously)
 # [runs.kinds.gemini]
 # model = ""
 # model_flag = "--model {model}"
 # cmd = 'gemini {model_flag} --include-directories {task_dir} -i "$(cat {prompt_file})"'
+# trust_prompt = "trust the contents"
 
 [spec_review]                   # factory sweep: a spec ask needs a review by another model family
 ask_pattern = '\bspec[ -]?approv' # "" turns the gate off

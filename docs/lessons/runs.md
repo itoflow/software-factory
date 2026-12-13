@@ -12,8 +12,8 @@
 
 ### Threads polled their runs
 **What happened.** Threads re-read a run's output again and again while it built, spending their own context on waiting.
-**Rule.** A run owns its loop: build, test, fix. The thread reads `last.md` once.
-**Check.** The watcher's due row is the only signal; prompt rule against polling.
+**Rule.** A run owns its loop: build, test, fix. The thread does not poll; the watcher pushes a wake when the run finishes, and the thread reads `last.md` once.
+**Check.** `factory watch` opens the due `run-done-<name>` row and pushes one compact `RUN-DONE` bus message (summary + path, once per run) to the owner when `last.md` lands.
 
 ### A run finished without its result file
 **What happened.** A worker wrote its report to the screen but not to the file the waiter watched, and the waiter ran to its time limit.
@@ -56,9 +56,14 @@
 **Check.** `factory run` refuses an effort outside `runs.efforts`.
 
 ### A rule in the brief did not stop a local database
-**What happened.** Every run brief said not to start a local test database on the shared machine. Runs started them anyway, and each left behind one of the machine's few shared-memory slots. When they filled, every thread's database tests failed. A first fix that only put stand-ins on `PATH` did nothing: the agent CLI runs each command in a login shell, which rebuilds `PATH` from the user's startup files.
-**Rule.** When a brief rule fails once, make the action fail. Test the block inside a real run, not only in your own shell.
-**Check.** `runs.refuse` gives each listed program a stand-in that prints where to run instead and exits 97; zsh startup files put the stand-ins first again after the user's own.
+**What happened.** Every run brief said not to start a local test database on the shared machine. Runs started them anyway, and each left behind one of the machine's few shared-memory slots. When they filled, every thread's database tests failed. A first fix that only put stand-ins on `PATH` did nothing: the agent CLI runs each command in a login shell, which rebuilds `PATH` from the user's startup files. A later oversight applied the prompt guard only to one run CLI, letting a second CLI hit the same limit.
+**Rule.** When a brief rule fails once, make the action fail, and apply sandbox guards uniformly to every run kind. Test the block inside a real run, not only in your own shell.
+**Check.** `runs.refuse` gives each listed program a stand-in that prints where to run instead and exits 97, and `runs.first_rules` puts standing rules first — both apply to every configured run kind in `factory/runs.py`.
+
+### Launching a run blocked on a trust prompt
+**What happened.** A CLI launched in a fresh worktree asked once whether to trust the folder. Polling for that prompt synchronously inside the launcher blocked the Router for 12 seconds on every launch.
+**Rule.** Accept first-seen trust prompts for your own worktrees asynchronously in a detached background step so launch returns immediately.
+**Check.** `runs.kinds.<kind>.trust_prompt` in `factory/runs.py`, with a test proving `launch()` returns in under 1.5s while the background watcher sends Enter.
 
 ### A shared virtual environment ran another branch's code
 **What happened.** To save an install, a thread linked its new worktree's `.venv` to the main checkout's environment. A hook in the worktree ran the package installer, which re-pointed that shared environment's editable packages at the worktree. For half an hour every session using the main checkout imported the worktree's branch.
@@ -74,3 +79,8 @@
 **What happened.** A run listed every process on the machine, with their full command lines, which can hold other programs' keys. The rule against it was in the run's brief, but far down; the run acted on its first steps before it read that far. The launcher put every brief's standing rules at the end.
 **Rule.** A rule that must hold from the first command goes at the top of every run's prompt, before the task.
 **Check.** `runs.first_rules` in the config; `factory run` puts it first.
+
+### A finished run reported to a name nobody reads
+**What happened.** A thread started runs with its window name, in capitals, as the owner. The finished-run notices went to a mailbox no thread reads, and the reports sat unseen.
+**Rule.** A run's owner resolves to a thread's bus name, matched on bus name or window name in any case; anything else goes to the Router.
+**Check.** `factory watch` resolves the owner before it opens the row and sends the notice; a test covers a window name and an unknown name.

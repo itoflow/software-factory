@@ -136,9 +136,24 @@ def test_finished_run_opens_a_row_for_its_owner(setup):
     assert row["owner"] == "builder" and row["state"] == "open"
     assert (d / "reported").exists()
     mail = bus.inbox(cfg.db, "builder")
-    assert len(mail) == 1 and "Run review-1 finished. all good" in mail[0]["text"]
+    assert len(mail) == 1 and mail[0]["text"].startswith("RUN-DONE review-1 (row run-done-review-1): all good")
     make(cfg, {"router": IDLE_CLAUDE, "builder": IDLE_CLAUDE}, Clock(1e6 + 60), []).run()
     assert bus.inbox(cfg.db, "builder") == []                       # once per run, not every pass
+
+
+def test_a_run_owner_named_by_window_or_unknown_resolves_to_a_read_mailbox(cfg):
+    write_threads(cfg, [["router", "router"], ["builder", "b-win"]])
+    for run, owner in (("by-window", "B-WIN"), ("stranger", "nobody")):
+        d = cfg.path("runs", run)
+        d.mkdir(parents=True)
+        (d / "started").write_text("x")
+        (d / "owner").write_text(owner)
+        (d / "last.md").write_text("done")
+    make(cfg, {"router": IDLE_CLAUDE, "b-win": IDLE_CLAUDE}, Clock(1e6), []).run()
+    con = tracker.connect(cfg.db)
+    assert tracker.get(con, "run-done-by-window")["owner"] == "builder"
+    assert tracker.get(con, "run-done-stranger")["owner"] == "router"
+    assert len(bus.inbox(cfg.db, "builder")) == 1
 
 
 def test_closed_run_window_gets_a_fallback_report(setup):
@@ -179,3 +194,84 @@ def test_disk_low_alerts_once_then_recovers(cfg):
     free[0] = 30.0
     w.disk()
     assert bus.inbox(cfg.db, "router")[0]["text"].startswith("Disk recovered")
+
+
+def test_finished_run_pushes_one_compact_bus_notice_and_deduplicates(setup):
+    cfg = setup
+    d = cfg.path("runs", "sample-run")
+    d.mkdir(parents=True)
+    (d / "started").write_text("2026-12-13T03:00:00Z\n")
+    (d / "owner").write_text("router\n")
+    last = d / "last.md"
+    last.write_text("\n# Summary\n" + ("word " * 80) + "TAIL-BEYOND-200\n")
+
+    clock = Clock(1_000_000)
+    panes_ = {"router": IDLE_CLAUDE, "builder": IDLE_CLAUDE}
+    make(cfg, panes_, clock, []).run()
+    msgs = bus.inbox(cfg.db, "router")
+    assert len(msgs) == 1
+    assert msgs[0]["sender"] == "watch"
+    assert "RUN-DONE sample-run (row run-done-sample-run):" in msgs[0]["text"]
+    assert "# Summary word word" in msgs[0]["text"]
+    assert "TAIL-BEYOND-200" not in msgs[0]["text"]
+    assert str(last) in msgs[0]["text"]
+
+    # Second pass must not push a duplicate bus notice.
+    clock.t += 120
+    make(cfg, panes_, clock, []).run()
+    assert bus.inbox(cfg.db, "router") == []
+
+    # Fallback pushes to custom owner, and a real last.md written later re-pushes once.
+    fb = cfg.path("runs", "stalled")
+    fb.mkdir(parents=True)
+    (fb / "started").write_text("x\n")
+    (fb / "owner").write_text("builder\n")
+    make(cfg, panes_, clock, []).run()
+    bmsgs = bus.inbox(cfg.db, "builder")
+    assert len(bmsgs) == 1 and "NO REPORT" in bmsgs[0]["text"] and str(fb / "last.md") in bmsgs[0]["text"]
+
+    (fb / "last.md").write_text("DONE: fixed and tested\n")
+    clock.t += 120
+    make(cfg, panes_, clock, []).run()
+    bmsgs2 = bus.inbox(cfg.db, "builder")
+    assert len(bmsgs2) == 1 and "DONE: fixed and tested" in bmsgs2[0]["text"]
+
+
+def test_usage_limit_alerts_once_per_episode_and_rearms_after_recovery(setup):
+    from tests.conftest import LIMIT
+
+    cfg = setup
+    clock = Clock(1_000_000)
+    after = cfg["watch"]["dialog_after_s"]
+    states = {"router": IDLE_CLAUDE, "builder": LIMIT}
+
+    make(cfg, states, clock, []).run()
+    assert bus.inbox(cfg.db, "router") == []
+
+    clock.t += after + 20
+    make(cfg, states, clock, []).run()
+    msgs = bus.inbox(cfg.db, "router")
+    assert len(msgs) == 1
+    assert "USAGE LIMIT: builder" in msgs[0]["text"]
+    assert "limit-builder" in msgs[0]["text"]
+
+    # Still parked at limit 3 hours later: no repeat alert.
+    clock.t += 3 * 3600
+    make(cfg, states, clock, []).run()
+    assert bus.inbox(cfg.db, "router") == []
+
+    # Pane recovers: episode clears.
+    states["builder"] = IDLE_CLAUDE
+    clock.t += 60
+    make(cfg, states, clock, []).run()
+    assert tracker.get(tracker.connect(cfg.db), "limit-builder")["state"] == "done"
+    assert bus.inbox(cfg.db, "router") == []
+
+    # New limit episode alerts once again.
+    states["builder"] = LIMIT
+    clock.t += 60
+    make(cfg, states, clock, []).run()
+    clock.t += after + 20
+    make(cfg, states, clock, []).run()
+    msgs2 = bus.inbox(cfg.db, "router")
+    assert len(msgs2) == 1 and "USAGE LIMIT: builder" in msgs2[0]["text"]
