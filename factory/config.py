@@ -49,8 +49,12 @@ DEFAULTS: dict = {
     # passed with "$(cat ...)" so long briefs survive tmux.
     "agents": {
         "claude": {
-            "start": 'claude -n {name} --model {model} --effort {effort} "$(cat {prompt_file})"',
-            "resume": 'claude --resume {session_id} -n {name} --model {model} --effort {effort} "$(cat {prompt_file})"',
+            "start": 'claude -n {name} --model {model} --effort {effort}{charter_flag} "$(cat {prompt_file})"',
+            "resume": 'claude --resume {session_id} -n {name} --model {model} --effort {effort}{charter_flag} "$(cat {prompt_file})"',
+            # A thread with charters/<name>.md gets it in its system prompt, which compaction never summarizes.
+            "charter_flag": "--append-system-prompt-file {path}",
+            # Prints the session ids a live process holds; 'threads start' never opens one of them twice.
+            "live_cmd": "factory threads live-claude",
         },
         "codex": {
             "start": 'codex -m {model} -c model_reasoning_effort={effort} "$(cat {prompt_file})"',
@@ -59,6 +63,8 @@ DEFAULTS: dict = {
         # For tests and the quickstart: a plain shell that prints the brief.
         "shell": {"start": 'cat {prompt_file}; exec "$SHELL"', "resume": 'exec "$SHELL"'},
     },
+    # threads start: a restart brief older than this is not sent (its rules may be out of date); refresh it.
+    "threads": {"restart_brief_max_days": 7},
     # Cross-model runs: one visible tmux window per run, done when last.md exists.
     "runs": {
         "efforts": ["high", "xhigh"],

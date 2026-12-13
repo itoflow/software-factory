@@ -12,6 +12,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `tracker.sqlite` | Rows, events, bus messages, ships. SQLite in WAL mode. |
 | `TRACKER.md` | Rendered by `track render` and `sweep`. Don't edit. |
 | `briefs/` | Your briefs. `briefs/restart.md` is used by `threads start` for resumed threads. |
+| `charters/<name>.md` | A thread's standing mandate, put in its system prompt at every start and resume. |
 | `threads/<name>/prompt.md` | The header plus brief each thread was started with. |
 | `runs/<name>/` | One folder per run: `prompt.md`, `started`, `owner`, `kind`, `last.md`, and the watcher's marks `reported`, `fallback`. |
 | `watch_state.json`, `watch.heartbeat` | The watcher's memory and its last pass time. |
@@ -61,7 +62,10 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `disk.path`, `disk.min_free_gb` | `/`, `20` | The sweep warns below this, and the watcher alerts the Router. |
 | `disk.alert_cooldown_s`, `disk.recover_margin_gb` | `21600`, `5` | The watcher repeats a low-disk alert this often, and says "recovered" once free space is this far above the floor. |
 | `reap.repos`, `reap.min_age_days` | `[]`, `7` | Repos `reap` checks (default: `ships.repo`); a branch with no pull request is kept until its last commit is this old. |
-| `agents.<name>.start`, `.resume` | claude, codex, shell | Commands to start or resume a thread. Placeholders: `{name} {model} {effort} {session_id} {prompt_file}`. |
+| `agents.<name>.start`, `.resume` | claude, codex, shell | Commands to start or resume a thread. Placeholders: `{name} {model} {effort} {session_id} {prompt_file} {charter_flag}`. |
+| `agents.<name>.charter_flag` | claude: `--append-system-prompt-file {path}` | How the agent takes `charters/<name>.md` into its system prompt. `{charter_flag}` is empty when the thread has no charter or its agent has no flag. |
+| `agents.<name>.live_cmd` | claude: `factory threads live-claude` | Prints the session ids a running process holds, one per line. `threads start` skips a thread whose session is listed. Empty: no check. |
+| `threads.restart_brief_max_days` | `7` | A restart brief older than this is not sent; resumed threads are told to read their rows instead, and `threads start` says the brief needs rewriting. |
 | `runs.efforts` | `["high", "xhigh"]` | Efforts a run may use; anything else is refused. |
 | `runs.default_effort` | `high` | |
 | `runs.strip_env` | `KEY\|TOKEN\|SECRET\|...` | Regex on variable names removed before a run starts. |

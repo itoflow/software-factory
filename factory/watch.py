@@ -10,7 +10,9 @@ Each pass:
      permission prompts). A pane at a usage limit gets a row for the Router.
      Rows close when the pane clears or its window closes, and that ends the
      episode: the next dialog or limit in the same window alerts anew.
-  3. Runs: a run whose last.md has landed gets a due row for its owner. A run
+  3. Runs: a run whose last.md has landed gets a due row for its owner and one
+     short bus message with the report's first lines, so an idle owner is woken
+     with the gist. A run
      whose window closed, or whose pane has not changed for run_idle_s, gets a
      fallback last.md so nobody waits forever.
   4. Disk: free space under disk.min_free_gb sends the Router one alert (again
@@ -40,6 +42,16 @@ from .threads import load_threads, windows
 from .timeutil import parse_ts
 
 WHO = "watch"
+
+
+def summary(path, limit: int = 300) -> str:
+    """The first lines of a run's report, at most limit characters, for a bus message."""
+    try:
+        lines = [x.strip().lstrip("#").strip() for x in path.read_text(errors="replace").splitlines() if x.strip()]
+    except OSError:
+        return ""
+    text = " ".join(lines[:3])
+    return text if len(text) <= limit else text[:limit - 3].rstrip() + "..."
 
 
 def slug(s: str) -> str:
@@ -77,6 +89,7 @@ class Watcher:
         except (OSError, ValueError):
             self.state = {}
         self.log: list[str] = []
+        self.outbox: list[tuple[str, str]] = []
         self._panes: dict[str, str | None] = {}
 
     def pane(self, window: str) -> str | None:
@@ -209,8 +222,12 @@ class Watcher:
                 self.say(f"RUN-DONE {name} -> {owner}")
                 if self.dry:
                     continue
-                tracker.ensure_open(con, f"run-done-{slug(name)}", WHO, f"Run {name} finished: read {last}, act, close its window",
+                rid = f"run-done-{slug(name)}"
+                tracker.ensure_open(con, rid, WHO, f"Run {name} finished: read {last}, act, close its window",
                                     kind="run", owner=owner, waits_on=f"{owner}: read last.md", next_check_utc="now")
+                # One short bus message too, so an idle owner is woken with the gist instead of finding the row later.
+                # Sent once the tracker transaction commits (run() below); the bus shares the database file.
+                self.outbox.append((owner, f"Run {name} finished. {summary(last)} Full report: {last} (row {rid})"))
                 (d / "reported").write_text(fmt_s_ep(now))
                 self.notify("Run finished", f"{name} -> {owner}")
 
@@ -245,6 +262,12 @@ class Watcher:
             self.blockers(con, threads, live)
             self.runs(con, live)
         con.close()
+        for owner, text in self.outbox:
+            try:
+                bus.send(self.cfg.db, owner, text, sender=WHO)
+            except bus.BusError as e:
+                self.say(f"no bus message to {owner} ({e})")
+        self.outbox = []
         self.mail(threads, live)
         self.disk()
         if not self.dry:

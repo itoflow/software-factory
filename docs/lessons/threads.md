@@ -79,3 +79,23 @@
 **What happened.** Several threads reported that a tool server's tools would not load. Most of the notices came within minutes of a compaction: the session re-announces a server whose tool list failed once, and a session that runs for weeks keeps that failure. Several servers, ours and others', failed together in one session, so no single server was at fault.
 **Rule.** A thread that needs a failed tool server says so, and the Router restarts the thread by resuming its session, which connects every server afresh. Changing the servers' settings stays the owner's.
 **Check.** Prompt rule.
+
+### A month-old restart brief sent after a reboot
+**What happened.** After a reboot every resumed thread got the restart brief, which was written for an earlier restart and still named a model the owner had since dropped. Threads followed it.
+**Rule.** A restart brief is written for the restart at hand. One older than a week is not sent; resumed threads read their rows instead, and the start log says to rewrite it.
+**Check.** `threads start` compares the brief's age with `threads.restart_brief_max_days`; a test sends a 30-day-old brief.
+
+### A restart opened a second process on a live session
+**What happened.** One thread had been reopened by hand outside tmux before the restart script ran. The script started a second process on the same session, and the two wrote over each other. A stale session file from before the reboot, whose process number now belonged to another program, looked live too.
+**Rule.** Before resuming a session, ask the agent which sessions running processes hold, and skip those. A session file written before the last boot is stale whatever its process number.
+**Check.** `threads start` runs `[agents.<agent>].live_cmd`; `factory threads live-claude` drops dead and pre-boot files. Tests cover both.
+
+### A thread's mandate faded after compactions
+**What happened.** Lanes with standing duties (the Router's, the release lane's) drifted from them after a few compactions, because the duties lived only in their first brief.
+**Rule.** A standing mandate goes in a charter in the system prompt, which compaction never summarizes. The brief carries only the task at hand.
+**Check.** `threads start` adds the charter flag when `charters/<name>.md` exists; a test checks it.
+
+### A finished run sat unread
+**What happened.** Runs finished and their rows went on the owner's list, but an idle owner thread found them only at its next sweep, sometimes hours later.
+**Rule.** A finished run also sends its owner one short bus message with the report's first lines and its path, once per run. The bus nudge then wakes the owner.
+**Check.** `factory watch` sends it after the tracker write commits; a test checks one message per run.

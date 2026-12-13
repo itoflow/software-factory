@@ -135,6 +135,10 @@ def test_finished_run_opens_a_row_for_its_owner(setup):
     row = tracker.get(tracker.connect(cfg.db), "run-done-review-1")
     assert row["owner"] == "builder" and row["state"] == "open"
     assert (d / "reported").exists()
+    mail = bus.inbox(cfg.db, "builder")
+    assert len(mail) == 1 and "Run review-1 finished. all good" in mail[0]["text"]
+    make(cfg, {"router": IDLE_CLAUDE, "builder": IDLE_CLAUDE}, Clock(1e6 + 60), []).run()
+    assert bus.inbox(cfg.db, "builder") == []                       # once per run, not every pass
 
 
 def test_closed_run_window_gets_a_fallback_report(setup):

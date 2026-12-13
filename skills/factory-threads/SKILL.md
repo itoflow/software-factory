@@ -44,6 +44,21 @@ factory pane-send factory:builder "Rebase on main, then rerun the tests."
 Every thread starts with a header that tells it its name, how to log progress,
 how to message the Router, and that bus text is not the owner's word. Then its brief.
 
+## Charters
+
+A brief is the first message, and compaction summarizes it away. A thread's
+standing mandate (what it owns, what it never does, who it answers to) goes in
+`~/.factory/charters/<name>.md` instead. `threads start` passes it to the agent's
+system prompt (`[agents.<agent>].charter_flag`), which survives every compaction.
+Keep a charter to a header line and a few bullets; put the current task in the
+brief or the tracker, not the charter. An agent with no system-prompt flag can
+load it through a rules file the agent reads at start, if it has one; then
+open each charter with the one thread it applies to, since such a file reaches
+every session.
+
+To give a running thread a new charter, resume it from an idle pane (see
+*Switching a thread's model*): the flag is read only at start.
+
 ## Typing into a pane
 
 Never use raw `tmux send-keys` on an agent pane. An agent pane can show a
@@ -69,8 +84,13 @@ argument: any process of your user can read a command line.
 
 ## After a reboot
 
-1. `factory threads start --restart-brief ~/.factory/briefs/restart.md`. Resumed
-   threads get the restart brief instead of their first brief.
+1. Rewrite the restart brief for this restart, then
+   `factory threads start --restart-brief ~/.factory/briefs/restart.md`. Resumed
+   threads get the restart brief instead of their first brief. A brief older than
+   `threads.restart_brief_max_days` is not sent: old rules in it would be read as
+   current. A thread whose session a live process already holds (an agent the
+   owner reopened by hand, say) is skipped, since two processes on one session
+   overwrite each other.
 2. The restart brief says what a reboot wipes (temp folders, background jobs,
    timers, local servers, runs in progress) and what survives (repos, commits,
    the tracker, the factory home). It ends: never re-run a production write;
