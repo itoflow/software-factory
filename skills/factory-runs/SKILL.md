@@ -45,6 +45,16 @@ If the window closes, or its screen doesn't change for 20 minutes, with no
 the screen's tail, so nobody waits forever. If the agent later writes a real
 one, the watcher reports it again.
 
+
+## Roles
+
+Name runs by the job, not the vendor. `[roles.<role>]` in the config says which
+kind, model and effort you prefer for a job; `factory run <role> NAME ...` uses
+it, and `--model` or `--effort` still override. No role is built in: a common
+set is a builder, a cross-reviewer from another model family, and a specialist
+reviewer for work where one model is known to be stronger (maths, security).
+Change a preference by editing one line, not every brief.
+
 ## Rules
 
 - Don't poll a run. Wait for the watcher's `RUN-DONE` bus wake and read

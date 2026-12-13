@@ -75,6 +75,23 @@ cmd = 'codex {model_flag} -c model_reasoning_effort={effort} -a never -C {workdi
 # cmd = 'gemini {model_flag} --include-directories {task_dir} -i "$(cat {prompt_file})"'
 # trust_prompt = "trust the contents"
 
+# Model roles: which kind, model and effort you want for each job. 'factory run <role> NAME ...' uses them.
+# None is built in; name your own. Pair a builder with a reviewer from another family, and add a
+# specialist reviewer for work where one model is known to be stronger.
+# [roles.builder]
+# kind = "codex"
+# model = ""
+# effort = "high"
+# use = "default build"
+# [roles.cross-reviewer]
+# kind = "gemini"
+# effort = "xhigh"
+# use = "reviews the builder's work: another model family"
+# [roles.quant-reviewer]
+# kind = "codex"
+# effort = "high"
+# use = "maths or quantitative specs and changes"
+
 [spec_review]                   # factory sweep: a spec ask needs a review by another model family
 ask_pattern = '\bspec[ -]?approv' # "" turns the gate off
 retired = []                    # families that may neither write nor review a spec, e.g. ["codex"]

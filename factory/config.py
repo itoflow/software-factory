@@ -102,6 +102,8 @@ DEFAULTS: dict = {
     #   pull requests only): 'ship ready' lets it fail when its findings are all listed. Delete an entry once it passes.
     # factory sweep: a spec-approval ask (ask_pattern; empty turns the gate off) stays on the owner's list only with a
     # review by another model family. families: name -> regex of the words (and run kinds) that name it.
+    # Model roles (your preferences, none built in): role -> {kind, model, effort, use}. 'factory run ROLE ...' uses them.
+    "roles": {},
     "spec_review": {"ask_pattern": r"\bspec[ -]?approv",
                     "families": {"claude": "claude|opus|sonnet|haiku", "codex": "codex|gpt[-.0-9a-z]*",
                                  "gemini": "gemini"},

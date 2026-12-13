@@ -76,6 +76,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `runs.codex_sessions` | `~/.codex/sessions` | Where Codex keeps its sessions. `factory runs --headless` reads the first line of each file here. |
 | `runs.kinds.<kind>.cmd` | codex | Placeholders: `{model_flag} {model} {effort} {workdir} {task_dir} {prompt_file}`. |
 | `runs.kinds.<kind>.trust_prompt` | `""` | Optional extended regex matched against a newly launched run pane; when set, `factory run` watches asynchronously in the background and presses Enter once if a first-seen folder trust prompt appears, returning immediately. |
+| `roles.<role>.kind`, `.model`, `.effort`, `.use` | none | Your model preference for a job: `factory run <role> ...` starts that kind with that model and effort. `use` says what the role is for. No role is built in. |
 | `ships.repo`, `ships.release_ref`, `ships.watch_days` | `.`, `origin/main`, `7` | For `ship check`. |
 | `ships.ci_bases` | `["main"]` | For `ship ready`: the base branches CI tests pull requests into. A pull request on any other base (a stacked one) is blocked, because its tests never ran. `[]` turns the check off. |
 | `ships.pairs` | `[]` | For `ship ready`: each `{touch, need, line}` blocks a PR that changes `touch` paths and no `need` path, unless its body has a line starting with `line`. |

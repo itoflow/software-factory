@@ -169,3 +169,8 @@
 **What happened.** A fix passed tests built from hand-stamped mid-layer fixtures while the real caller/assembler path still produced broken inputs in production.
 **Rule.** Prove fixes end-to-end through the real caller/assembler path, not only hand-stamped mid-layer fixtures.
 **Check.** Prompt rule in the entry-file template (`START_HERE.md`).
+
+### A specialist reviewer caught what the usual pair missed
+**What happened.** A quantitative spec passed the usual cross-family review. The owner asked for one more review by a model strong at maths, and it found a real error. A local-stack run then showed the fix on its real path.
+**Rule.** Prove a change twice before ready: a review from another model family (plus a specialist reviewer for work in its field), and a run on a local stack. Which model fills each role is the factory owner's preference, set in config, never in briefs or code.
+**Check.** `[roles]` in the config and `factory run <role>`; the proof bar in the entry-file template.
