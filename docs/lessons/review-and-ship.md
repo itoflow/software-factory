@@ -189,3 +189,8 @@
 **What happened.** Agents produced many pull requests that passed CI. Several grew the code where a smaller change would do, repeated a concept the repository already had, or padded docs with filler. Each passed review because the checks were green.
 **Rule.** Judge work on craft, reuse, subtraction and how the product feels. Green checks and volume are not quality.
 **Check.** The craft line in the review bar and the engineering bar in the entry-file template.
+
+### Screenshot proof quietly stopped
+**What happened.** Pull requests used to carry screenshots of the local run, and the owner liked them. A week later most carried none, and the check still passed. It counted any image in the section, so a review badge appended to the end of the body passed as a screenshot, and so did a link to a file on the agent's own disk. Each thread had also made its own screenshots branch by hand, so there was no easy way to do it right.
+**Rule.** Count only images the reader can open: embedded from the code host. Give agents one command that uploads screenshots and prints the tags to paste. A change outside the UI folders that a user still sees says so, and carries the same proof.
+**Check.** The pre-ready check counts only code-host images and names local paths; one upload command prints the tags.
