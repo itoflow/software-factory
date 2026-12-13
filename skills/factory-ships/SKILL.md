@@ -74,6 +74,11 @@ watching (the launch step was seen working), done.
   a due row for the owner (the Router when none is set) and sends them one
   line: "released but not launched: do now: ...". Do it and tell the Router.
 - Mark `launched` only after you saw the step work in production.
+- When a change fixes an issue someone filed (a bug report, an agent's own
+  escalation), name the issue in `--after-release` ("close issue #N once seen
+  fixed in production"). Comment on the issue when the change merges, and close
+  it once you see the fix in production. An open issue for a fixed problem
+  hides the ones still open.
 - When the watch ends, a row asks someone to read the number, then `done`.
 
 Config: `[ships] repo` (where to run git and gh) and `release_ref`
