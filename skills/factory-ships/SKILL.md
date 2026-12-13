@@ -62,6 +62,13 @@ watching (the launch step was seen working), done.
   into the merge ask; never call that pull request green. `factory ship gate`
   takes an ask off the owner's list when `ready` stops passing or the line is
   missing.
+- After you mark a pull request ready, watch its CI in the same turn: one
+  background command that waits on the checks and then runs `factory ship
+  ready N`, not a sleep loop. The moment it passes and the spec is approved,
+  send the merge ask to the Router. The Router puts every merge-ready pull
+  request on the owner's list without waiting to be asked. A periodic sweep
+  of your own open pull requests that are out of draft and clean on the code
+  host, with no merge ask and not already queued, catches any that slipped.
 - During a move from one runtime to another, list the pair in `ships.pairs`:
   `ship ready` then blocks a change to the old side alone unless the PR body
   says why the new side needs nothing.
