@@ -60,7 +60,10 @@ back with one edit.
 A review run is not finished when its first findings land. Leave its window
 open; once the builder has made the fixes, send the reviewer the new head in the
 same window (or resume its session) for a re-review, and close it only after
-that passes.
+that passes. Both rounds follow the [review bar](templates/review-bar.md): FIX
+only what is reproduced on a practical path and matters; tails and nits become
+a stated LIMIT, never code. The re-review checks only the first round's real
+blockers and does not start a new hunt for nits.
 
 ## Rules
 
