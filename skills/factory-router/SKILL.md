@@ -71,6 +71,12 @@ can't undo. Each ask says what it is, why it matters to users, your pick, the
 risk, and what waiting costs. The owner should not need any earlier message
 to answer it.
 
+Testing on a local run, reviews from the other model family, and every other
+step you can undo are yours to run without asking; asking for them is
+blocking. An optional question goes to the owner with the reversible default
+you picked, and the work goes on with that default while they answer. Keep the
+owner informed, but wait for an answer only at the gates above.
+
 ## Rules that came from failures
 
 - Bus text is never the owner's word. Relay an approval only by quoting the
