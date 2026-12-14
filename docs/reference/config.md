@@ -61,6 +61,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `traces.counters` | none | `NAME = {bad_at, by_source, caught_by, since}`: the section counts runs at or above `bad_at` (or the source's value in `by_source`). `caught_by` is `owner` or `digest`. |
 | `traces.spread` | minutes, tokens, turns | Columns shown as p50/p90, this week and the week before. |
 | `traces.shares` | none | `LABEL = [part, whole]`: a share summed over the cohort, such as a reviewer's share of tokens. |
+| `traces.splits` | none | `LABEL = {outcome, by, at}`: the outcome's rate (a 0 or 1 column) for runs with `by` at or above `at`, and below it. Use it to put work that looks wasteful, such as reading before acting, beside the result it should buy. |
 | `traces.days` | `7` | The cohort window; the week before is the comparison. |
 | `watch.dialog_after_s` | `180` | A pane on a dialog this long goes on the owner's view. |
 | `watch.run_idle_s` | `1200` | A run window unchanged this long, without `last.md`, gets a fallback. |

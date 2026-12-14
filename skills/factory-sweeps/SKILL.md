@@ -83,6 +83,13 @@ to open work and starts one fresh run per pattern that reads its examples
 together and names the common cause. Before anyone changes the agent, a prompt
 or an eval from one trace, ask for that finding's X of N.
 
+Count waste, not work. Reading before acting can be what gets a plan through
+review the first time; a counter for raw reads would teach the agent to skip
+them. Count a lookup repeated with the same input and nothing changed in
+between, and use `traces.splits` to show exploration beside first-pass
+acceptance. If the run store redacts inputs, print how many it kept next to
+the repeat count, so a blind counter never reads as no waste.
+
 When the owner spots a waste first, add it as a counter with
 `caught_by = "owner"`. The section's last line counts how many counters the
 owner caught first and how many the digest did: the digest is working when the

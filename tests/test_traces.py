@@ -39,6 +39,14 @@ def test_each_runtime_is_its_own_cohort():
     assert sorted((c["kind"], c["lines"][0]["hit"]) for c in traces.cohorts(rows, t)) == [("strategy on v1", 1), ("strategy on v2", 0)]
 
 
+def test_a_split_sets_exploration_beside_the_outcome_it_should_buy():
+    t = {"counters": {}, "spread": [], "shares": {},
+         "splits": {"plan passed review first time": {"outcome": "first_pass_ok", "by": "reads", "at": 15}}}
+    rows = [dict(_run(i, first_pass_ok=int(i < 3), reads=20 if i < 4 else 2), source="local") for i in range(6)]
+    [c] = traces.cohorts(rows, t)
+    assert c["splits"]["plan passed review first time"][:3] == ((3, 6), (3, 4), (0, 2))
+
+
 def test_a_bar_can_differ_by_source():
     t = {"counters": {"tokens": {"bad_at": 100, "by_source": {"staging": 500}}}, "spread": [], "shares": {}}
     rows = [dict(_run(0, tokens=400), source="staging"), dict(_run(0, tokens=400), source="local")]

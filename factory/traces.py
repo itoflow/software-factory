@@ -16,6 +16,13 @@ p50/p90 of the traces.spread columns, traces.shares as token-weighted percentage
 <home>/traces/pointers.json. The Planner maps each pattern that rose, or reaches a set share of runs, to open
 work and starts one fresh run per pattern that reads its examples together.
 
+Count waste, not work. Many reads before the first action may be what makes a plan pass review the first time;
+a counter for raw exploration would push the agent to skip it. Count a lookup repeated with the same input and
+nothing changed in between instead, and put exploration beside the outcome it should buy with traces.splits:
+LABEL = {outcome = "first_pass_ok", by = "reads_before_action", at = 15} prints the outcome's rate for runs at or
+above 'at' and below it. When the store keeps only some inputs (redacted paths, say), report how many it kept
+beside the repeat count, or the count reads as zero waste when it is blind.
+
 Every waste the owner spots before the digest does becomes a new counter with caught_by = "owner"; the section's
 last line counts owner-caught vs digest-caught counters added in the week.
 
@@ -83,6 +90,14 @@ def cohorts(rows: list[dict], cfg_traces: dict) -> list[dict]:
                 return 100 * sum(r[num] for r in rs if num in r) / d if d else None
             if share(g["this"]) is not None:
                 c["shares"][label] = (share(g["this"]), share(g["prior"]))
+        c["splits"] = {}
+        for label, sp in cfg_traces.get("splits", {}).items():
+            rs = [r for r in g["this"] if sp["outcome"] in r]
+            if rs:
+                def rate(xs):
+                    return int(sum(r[sp["outcome"]] for r in xs)), len(xs)
+                c["splits"][label] = (rate(rs), rate([r for r in rs if r.get(sp["by"], 0) >= sp["at"]]),
+                                      rate([r for r in rs if r.get(sp["by"], 0) < sp["at"]]), sp)
         out.append(c)
     return out
 
@@ -130,6 +145,8 @@ def section(cfg, days: int = 7, now: float | None = None, run_fn=subprocess.run)
         if c["spread"]:
             lines.append("- p50/p90: " + "; ".join(f"{s} {_f(a)}/{_f(b)} ({_f(x)}/{_f(y)})" for s, (a, b, x, y) in c["spread"].items()))
         lines += [f"- {label}: {a:.0f}% ({'-' if b is None else f'{b:.0f}%'})" for label, (a, b) in c["shares"].items()]
+        lines += [f"- {label}: {_rate(*a)}; {sp['by']} >= {sp['at']:g}: {_rate(*hi)}, below: {_rate(*lo)}"
+                  for label, (a, hi, lo, sp) in c["splits"].items()]
     (d / "pointers.json").write_text(json.dumps(pmap))
     day = time.strftime("%Y-%m-%d", time.gmtime(now - 7 * 86400))
     new = [k for k in t["counters"].values() if k.get("since", "") >= day]
