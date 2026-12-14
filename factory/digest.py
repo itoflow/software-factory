@@ -48,7 +48,7 @@ def new_prs(cfg, since: str) -> list[dict]:
     return [p for p in json.loads(r.stdout or "[]") if not since or p["createdAt"] > since]
 
 
-def run(cfg, dry: bool = False, prs_fn=new_prs) -> str:
+def run(cfg, dry: bool = False, prs_fn=new_prs, traces_fn=None) -> str:
     d = cfg["digest"]
     st = load_state(cfg)
     skip = {s.lower() for s in d["skip_senders"]} | {d["planner"].lower()}
@@ -58,7 +58,11 @@ def run(cfg, dry: bool = False, prs_fn=new_prs) -> str:
     top = max([m["id"] for m in msgs], default=st["last_id"])
     msgs = [m for m in msgs if m["sender"].lower() not in skip]
     prs = prs_fn(cfg, st["last_utc"]) if d["prs"] else []
-    if len(msgs) < d["min_messages"] and not prs:
+    trace, flagged = [], 0
+    if cfg["traces"]["sources"] and not dry:
+        from . import traces
+        trace, flagged = (traces_fn or traces.section)(cfg, cfg["traces"]["hours"])
+    if len(msgs) < d["min_messages"] and not prs and not flagged:
         return f"digest: {len(msgs)} new message(s), {len(prs)} new pull request(s); waiting for {d['min_messages']}"
     stamp = fmt_s(bus.now_s())
     lines = [f"# Digest {stamp}", "", f"{len(msgs)} bus messages since #{st['last_id']}; {len(prs)} new pull requests.", ""]
@@ -66,6 +70,8 @@ def run(cfg, dry: bool = False, prs_fn=new_prs) -> str:
               + ": " + " ".join(m["text"].split())[:400] for m in msgs]
     if prs:
         lines += ["", "## New pull requests", ""] + [f"- #{p['number']} {p['title']} {p['url']}" for p in prs]
+    if trace:
+        lines += [""] + trace
     if dry:
         return "\n".join(lines)
     out_dir = cfg.home / "digests"
@@ -74,7 +80,10 @@ def run(cfg, dry: bool = False, prs_fn=new_prs) -> str:
     path.write_text("\n".join(lines) + "\n")
     bus.send(cfg.db, d["planner"], f"DIGEST: {len(msgs)} bus messages and {len(prs)} new pull requests in {path}. "
              "Link each finding to the other rows and threads it touches; send a fault class to its @area; "
-             f"tell {cfg['router']['name']} the count you linked.", WHO)
+             f"tell {cfg['router']['name']} the count you linked."
+             + (f" {flagged} trace waste flags: map each to open work and start one fresh run per flagged trace to find"
+                " the cause (the run behind each pointer is in the factory home's traces/pointers.json)." if flagged else ""),
+             WHO)
     _state_path(cfg).write_text(json.dumps({"last_id": top, "last_utc": stamp}))
     return f"digest: wrote {path}, told {d['planner']}"
 

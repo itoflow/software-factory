@@ -176,6 +176,18 @@ planner = "planner"             # who links findings across rows and threads
 min_messages = 3
 prs = false                     # also list pull requests opened since the last pass
 
+[traces]                        # factory traces: agent runs over a waste threshold, added to the digest
+hours = 2
+# Each source is a read-only command printing [{"run": ..., "kind": ..., "<counter>": n}, ...] for the last {hours} hours.
+# sources = [{ name = "local", command = "psql -X -At \"$LOCAL_DB\" -f ~/.factory/traces.sql -v hours={hours}" }]
+# [traces.counters.compiles_after_ok]
+# threshold = 1                 # set near the 95th-99th percentile of a week of runs
+# caught_by = "owner"           # "owner" when the owner spotted this waste before the digest did
+# since = "2026-01-01"
+# [traces.counters.tokens]
+# threshold = 8000000
+# by_source = { staging = 25000000 }   # a source that counts cache reads reads larger
+
 [memory]
 dir = ""                        # example: "~/.claude/projects/<project>/memory"
 approvals = ""                  # example: "~/.claude/skills/owner-mode/standing-approvals.md"

@@ -76,6 +76,7 @@ now, `2` next, `3` later, `4` waiting.
 | `factory liveness [--dry-run]` | Overnight watch scripts listed under `[[watches]]`: a log quiet past `quiet_min` or a process that is gone gets one bus line a day per watch and per kind of problem (quiet, gone, missing), so a new kind the same day still sends. A stopped or zombie process does not count as running. In the hourly scan. |
 | `factory promise [--dry-run] [--list]` | Dated rows past due: one bus line a day to each row's owner; lists rows a day late and `promise` rows with no due time. In the hourly scan. |
 | `factory digest [--dry-run]` | New bus messages (and, with `digest.prs`, new pull requests) to a file; one line to the Planner. Cron every few hours. |
+| `factory traces [--hours N] [--weekly]` | Agent runs over a waste threshold, as pointers; the digest adds them when `traces.sources` is set. `--weekly`: flags per counter, and counters the owner caught first vs the digest. |
 | `factory reap [--apply] [--repo DIR ...]` | List git worktrees nobody needs; `--apply` removes them (clean, HEAD on a remote branch, not in use, PRs merged or closed, or no PR and older than `reap.min_age_days`). Cron once a day. |
 | `factory cost [--hours 4] [--json]` | Turns, tokens, compactions per Claude Code session; flags. |
 

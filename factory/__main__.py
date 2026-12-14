@@ -19,6 +19,7 @@
   factory lanes            objectives whose owner has not reported on them: one line a day
   factory liveness         overnight watch scripts whose log went quiet or whose process is gone
   factory digest           hand new bus traffic and pull requests to the Planner
+  factory traces           agent runs over a waste threshold (the digest adds them)
   factory cost             token use per session, and wasteful patterns
   factory reap [--apply]   list, or remove, git worktrees nobody needs
   factory ps [NAME]        list processes without their arguments (those can hold keys); --secrets: names of secrets on command lines
@@ -129,6 +130,8 @@ def main(argv=None) -> int:
         from .liveness import main as m
     elif cmd == "digest":
         from .digest import main as m
+    elif cmd == "traces":
+        from .traces import main as m
     elif cmd == "reap":
         from .reap import main as m
     elif cmd == "cost":

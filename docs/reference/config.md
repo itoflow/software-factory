@@ -18,6 +18,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `watch_state.json`, `watch.heartbeat` | The watcher's memory and its last pass time. |
 | `.last_full_scan` | When the last full sweep finished. The attention view reads it. |
 | `.digest_state.json`, `digests/` | The digest's last message id and pass time, and the digest files. |
+| `traces/` | `pointers.json` maps each flag's pointer to its run (keep it private); `flags.jsonl` feeds `factory traces --weekly`. |
 | `said/index.sqlite` | The search index `factory said` builds over the owner's typed turns. Safe to delete; the next run rebuilds it. |
 
 ## Environment
@@ -56,6 +57,9 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `digest.min_messages` | `3` | Fewer new messages (and no new pull requests): wait for the next pass. |
 | `digest.skip_senders` | watch, ship-check, promise, digest | Machine senders left out of the digest. |
 | `digest.prs` | `false` | Also list pull requests opened since the last pass (`gh pr list` in `ships.repo`). |
+| `traces.sources` | none | Read-only commands, `{name, command}`, that print one JSON array of runs for the last `{hours}` hours: `run`, `kind` and one number per counter. |
+| `traces.counters` | none | `NAME = {threshold, by_source, caught_by, since}`: a run at or above the threshold (or its source's value in `by_source`) is flagged once. `caught_by` is `owner` or `digest`. |
+| `traces.hours` | `2` | The window each digest pass reads. |
 | `watch.dialog_after_s` | `180` | A pane on a dialog this long goes on the owner's view. |
 | `watch.run_idle_s` | `1200` | A run window unchanged this long, without `last.md`, gets a fallback. |
 | `watch.close_read_runs`, `watch.close_quiet_s` | `true`, `600` | The watcher closes a finished run's window once its owner marked the run-done row done and the window's text has not changed for `close_quiet_s`. Text decides, not the terminal's activity time, which an idle agent interface keeps fresh. |
