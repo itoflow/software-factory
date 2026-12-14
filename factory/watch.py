@@ -39,7 +39,7 @@ import time
 
 from . import bus, panes, tracker
 from . import config as cfgmod
-from .threads import load_threads, windows
+from .threads import _tmux, load_threads, windows
 from .timeutil import parse_ts
 
 WHO = "watch"
@@ -72,8 +72,9 @@ def notify(title: str, text: str) -> None:
 
 class Watcher:
     def __init__(self, cfg, capture_fn=None, windows_fn=None, send_fn=None, notify_fn=None, clock=None, dry_run=False,
-                 free_gb_fn=None):
+                 free_gb_fn=None, kill_fn=None):
         self.cfg = cfg
+        self.kill = kill_fn or (lambda target: _tmux("kill-window", "-t", target, check=False).returncode == 0)
         self.capture = capture_fn or (lambda target: panes.capture(target, ansi=True))
         self.windows = windows_fn or (lambda: windows(cfg.session))
         self.send = send_fn or panes.type_line
@@ -243,6 +244,31 @@ class Watcher:
                 self._pending_mail.append((owner, f"RUN-DONE {name} (row {rid}): {summary} | {last}"))
                 (d / "reported").write_text(fmt_s_ep(now))
                 self.notify("Run finished", f"{name} -> {owner}")
+            self.close_if_read(con, d, win, live, now)
+
+    def close_if_read(self, con, d, win: str, live, now: float) -> None:
+        """Close a finished run's window once its owner marked the run-done row done and its screen has not changed for
+        watch.close_quiet_s. The screen's text decides, not the terminal's activity time: an idle agent interface
+        writes to the terminal every second without changing a character, so an activity check kept 74 of 76
+        finished windows open."""
+        name = d.name
+        if not self.cfg["watch"].get("close_read_runs", True) or live is None or win not in live:
+            return
+        if not ((d / "last.md").exists() and (d / "reported").exists()):
+            return
+        row = tracker.find(con, f"run-done-{slug(name)}")
+        if not row or row["state"] not in ("done", "dropped"):
+            return
+        h = hashlib.md5((self.pane(win) or "").encode()).hexdigest()
+        seen = self.state.get(f"read:{name}")
+        if not seen or seen["h"] != h:
+            self.state[f"read:{name}"] = {"h": h, "t": now}
+            return
+        if now - seen["t"] < self.cfg["watch"].get("close_quiet_s", 600) or self.dry:
+            return
+        if self.kill(f"{self.cfg.session}:{win}"):
+            self.state.pop(f"read:{name}", None)
+            self.say(f"CLOSED run-{name}: finished, read, screen unchanged")
 
     # ---- 4. disk
     def disk(self) -> None:

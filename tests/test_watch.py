@@ -19,10 +19,11 @@ def setup(cfg):
     return cfg
 
 
-def make(cfg, panes_by_window, clock, sent):
+def make(cfg, panes_by_window, clock, sent, killed=None):
     return Watcher(cfg, capture_fn=lambda target: panes_by_window.get(target.split(":", 1)[1]),
                    windows_fn=lambda: list(panes_by_window), send_fn=lambda t, x: sent.append((t, x)),
-                   notify_fn=lambda *a: None, clock=clock)
+                   notify_fn=lambda *a: None, clock=clock,
+                   kill_fn=lambda t: (killed.append(t) if killed is not None else None) or True)
 
 
 def test_nudges_an_idle_pane_once_per_cooldown(setup):
@@ -275,3 +276,27 @@ def test_usage_limit_alerts_once_per_episode_and_rearms_after_recovery(setup):
     make(cfg, states, clock, []).run()
     msgs2 = bus.inbox(cfg.db, "router")
     assert len(msgs2) == 1 and "USAGE LIMIT: builder" in msgs2[0]["text"]
+
+
+def test_a_read_run_window_closes_once_its_text_holds_still(setup):
+    cfg = setup
+    d = cfg.path("runs", "done-1")
+    d.mkdir(parents=True)
+    for f, t in (("started", "x"), ("owner", "builder"), ("last.md", "ok")):
+        (d / f).write_text(t)
+    panes_, clock, killed = {"router": IDLE_CLAUDE, "builder": IDLE_CLAUDE, "run-done-1": "result shown"}, Clock(1e6), []
+    make(cfg, panes_, clock, [], killed).run()                       # reported; row open: the owner has not read it
+    clock.t += 3600
+    make(cfg, panes_, clock, [], killed).run()
+    assert killed == []
+    con = tracker.connect(cfg.db)
+    con.execute("UPDATE items SET state='done' WHERE id='run-done-done-1'")
+    con.commit()
+    make(cfg, panes_, clock, [], killed).run()                       # read: first sight of its text
+    panes_["run-done-1"] = "owner typed a question"
+    clock.t += 700
+    make(cfg, panes_, clock, [], killed).run()                       # text changed: wait again
+    assert killed == []
+    clock.t += 601
+    make(cfg, panes_, clock, [], killed).run()
+    assert killed == ["factory:run-done-1"]

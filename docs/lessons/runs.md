@@ -84,3 +84,8 @@
 **What happened.** A thread started runs with its window name, in capitals, as the owner. The finished-run notices went to a mailbox no thread reads, and the reports sat unseen.
 **Rule.** A run's owner resolves to a thread's bus name, matched on bus name or window name in any case; anything else goes to the Router.
 **Check.** `factory watch` resolves the owner before it opens the row and sends the notice; a test covers a window name and an unknown name.
+
+### Finished run windows piled up because the idle check read the wrong clock
+**What happened.** The cleanup kept a finished, read run window open while its pane had changed in the last ten minutes, judged by the terminal's activity time. An idle agent interface writes to the terminal every second without changing a character, so almost every window looked active and the hourly pass closed none: dozens of finished windows stayed open until the owner noticed.
+**Rule.** Judge a window idle by its visible text: unchanged since a snapshot taken at least ten minutes ago. Close finished windows whose result the owner has read.
+**Check.** `factory watch` closes a run window once its run-done row is done and its text has held for `watch.close_quiet_s`.

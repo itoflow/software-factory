@@ -37,8 +37,10 @@ The watcher sees `last.md`, opens a due row `run-done-<name>` for the run's
 owner (the thread that started it), and pushes one compact `RUN-DONE` bus
 message with a short summary and the path to `last.md` (once per run) so the
 owner wakes automatically instead of polling panes. Read `last.md` once, act,
-then close the window: `tmux kill-window -t factory:run-<name>`. Never kill the
-tmux server.
+then mark the row done. The watcher closes the window once its text has not
+changed for ten minutes (`watch.close_read_runs`); judge a window by its text,
+never by the terminal's activity time, which an idle agent interface refreshes
+every second. Never kill the tmux server.
 
 If the window closes, or its screen doesn't change for 20 minutes, with no
 `last.md`, the watcher writes a fallback `last.md` starting `# NO REPORT` with
