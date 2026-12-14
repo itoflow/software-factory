@@ -59,6 +59,12 @@ model choice inside the caps, review rounds, marking drafts ready, anything
 inside an approved scope or a standing approval
 ([factory-owner-mode](../factory-owner-mode/SKILL.md)).
 
+Close an agent-made draft yourself when the owner questioned its approach and
+review then agreed it should go: two noes are an answer. Check what the
+tracker knows about it first, close it with a short note, and report it in one
+line. Ask before closing a pull request a person wrote, one the owner already
+approved, or one where review disagrees with the objection.
+
 Bring to the owner: merges, production writes, spend, permission grants,
 anything a customer would see that no approved plan covers, and anything you
 can't undo. Each ask says what it is, why it matters to users, your pick, the
