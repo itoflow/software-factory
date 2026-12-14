@@ -115,6 +115,9 @@ user_paths = []                     # example: ["^api/src/"]
 # A PR that changes interface_paths (a server other programs call) shows real calls to a local run in a
 # "Real call proof" section: the loopback endpoint and the calls. Or 'Interface-visible: no - <why>'.
 interface_paths = []                # example: ["^tool-server/src/"]
+# Local development tooling that never ships to production (launchers, their tests). A pull request whose every
+# file matches needs no spec: build, prove it on a local run, cross-family review, then the merge ask. Keep it narrow.
+local_paths = []                    # example: ["^scripts/local-stack/", "^scripts/dev-stack[^/]*$"]
 author = "@me"                      # 'ship unasked': whose clean, out-of-draft PRs must have a merge ask
 handed_off = {}                     # example: {"123" = "the platform team owns the merge now"}
 # While work moves from one runtime to another, a change to the old one alone is half done.

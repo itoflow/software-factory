@@ -191,6 +191,17 @@ def test_unasked_names_ready_prs_no_merge_ask_covers_and_tells_the_router_once_p
     assert len(mail()) == 2
 
 
+def test_unasked_says_a_local_only_pr_needs_no_spec(cfg):
+    con = ships.connect(cfg.db)
+    cfg["ships"]["local_paths"] = [r"^scripts/local-stack/"]
+    local = dict(_pr(1), files=[{"path": "scripts/local-stack/up.sh"}, {"path": "scripts/local-stack/tests/t.sh"}])
+    mixed = dict(_pr(2), files=[{"path": "scripts/local-stack/up.sh"}, {"path": "service/Dockerfile"}])
+    ships.unasked(con, FakeHost([local, mixed]), cfg, notify=True)
+    mail = {r[0].split()[3]: r[0] for r in con.execute("SELECT text FROM messages WHERE text LIKE 'READY, NOT ASKED%'")}
+    assert "needs no spec" in mail["#1"] and "spec is approved" in mail["#2"]
+    assert not ships.local_only([], [r"^scripts/"]) and not ships.local_only(["scripts/x"], [])
+
+
 def test_ready_blocks_a_walk_without_code_host_screenshots():
     d = {"checks": [], "draft": False, "merge": "CLEAN", "open_threads": 0, "head": "abc", "files": ["web/app/p.tsx"],
          "body": "## Local stack walk\n![s](shot.png)"}

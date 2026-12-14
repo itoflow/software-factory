@@ -114,7 +114,7 @@ class Git:
 
     def open_prs(self, author: str) -> list[dict] | None:
         rc, out = self._run("gh", "pr", "list", "--state", "open", "--author", author, "--limit", "200", "--json",
-                            "number,title,isDraft,mergeStateStatus,autoMergeRequest,headRefOid")
+                            "number,title,isDraft,mergeStateStatus,autoMergeRequest,headRefOid,files")
         return None if rc else json.loads(out or "[]")
 
     def in_queue(self, numbers: list[str]) -> set[str]:
@@ -369,6 +369,12 @@ def gate(con, git, cfg) -> list[str]:
     return out or ["merge gate: no merge asks on the owner's list"]
 
 
+def local_only(files: list[str], pats: list[str]) -> bool:
+    """Every file is local development tooling that never ships to a production service (ships.local_paths). Such a
+    change is low risk and easy to prove on a local run, so it skips the spec and its approval."""
+    return bool(files) and bool(pats) and all(any(re.search(p, f) for p in pats) for f in files)
+
+
 def unasked(con, git, cfg, notify: bool = False) -> list[str]:
     """Our open pull requests that are out of draft and clean on the code host (mergeable, required checks passed),
     not set to merge or queued already, and named by no merge ask on the owner's list. A thread marked one ready and
@@ -394,8 +400,11 @@ def unasked(con, git, cfg, notify: bool = False) -> list[str]:
         out.append(f"!! READY, NOT ASKED: #{n} {p.get('title', '')[:90]} (head {head})")
         seen = con.execute("SELECT head FROM unasked_seen WHERE pr=?", (n,)).fetchone()
         if notify and (not seen or seen[0] != head):
+            files = [f.get("path", "") for f in p.get("files") or []]
+            spec = ("it is local-dev-only (every file in ships.local_paths), so it needs no spec: if it passes, "
+                    if local_only(files, s.get("local_paths") or []) else "if it passes and its spec is approved, ")
             notices.append(f"READY, NOT ASKED: #{n} is out of draft and clean (head {head}) but no merge ask for it is on the "
-                           f"owner's list. Run 'factory ship ready {n}'; if it passes and its spec is approved, put the ask on the list now.")
+                           f"owner's list. Run 'factory ship ready {n}'; " + spec + "put the ask on the list now.")
             con.execute("INSERT OR REPLACE INTO unasked_seen (pr, head) VALUES (?, ?)", (n, head))
     con.commit()
     if notices:

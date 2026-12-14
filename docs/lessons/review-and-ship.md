@@ -214,3 +214,8 @@
 **What happened.** Two pull requests that changed a server other programs call reached the owner's merge ask with no real call to a local run in their bodies. The screenshot check covered only web pages, and one body said "User-visible: no" because its new capability sat behind a flag that was off.
 **Rule.** A change to such a server shows real calls to a local run: the loopback endpoint and the calls, with the flag on. A caller is a user, so "User-visible: no" does not excuse it; only a reasoned "Interface-visible: no" does.
 **Check.** `ship ready` blocks a change to `ships.interface_paths` without a "Real call proof" section or that line.
+
+### Specs for changes that never reach production
+**What happened.** Fixes to the local development stack each waited on a written spec and the owner's approval, the same path as a production feature, while the gaps they fixed kept interrupting the owner's own testing.
+**Rule.** Local development tooling that never ships skips the spec: build it, prove it on a local run, get a cross-family review, and ask to merge. The list of such paths stays narrow; one file outside it means the spec path.
+**Check.** `ships.local_paths`; `ship unasked --notify` names a local-only pull request as needing no spec.

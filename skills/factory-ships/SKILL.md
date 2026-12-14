@@ -70,6 +70,12 @@ watching (the launch step was seen working), done.
   of your own open pull requests that are out of draft and clean on the code
   host, with no merge ask and not already queued, catches any that slipped:
   `factory ship unasked --notify`.
+- Local development tooling that never ships to production (`ships.local_paths`:
+  launchers, their tests) skips the spec: build it, prove it on a real local
+  run, get a review from the other model family, mark it ready, and send the
+  merge ask. Low risk and easy to prove does not need the path a production
+  feature takes. One file outside the list puts the change back on that path;
+  split the file out rather than widen the list.
 - Screenshots of the hand walk go in with `factory shots PR IMAGE...`, which
   prints tags to paste into the body. `ship ready` counts only images from the
   code host (`ships.ui_paths`, `ships.user_paths`). A change to a server other programs call
