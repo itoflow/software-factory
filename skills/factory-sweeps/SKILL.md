@@ -90,6 +90,13 @@ between, and use `traces.splits` to show exploration beside first-pass
 acceptance. If the run store redacts inputs, print how many it kept next to
 the repeat count, so a blind counter never reads as no waste.
 
+Say what the cohort cannot see. Runs move between stores (a runtime change can
+take a whole class of runs out of the table you read), so list every run from a
+store that sees them all, mark the ones whose trace you read with `traced`, and
+read a rate only beside that coverage. Count every runtime's runs through the
+same counting code: two copies of a counter drift, and one of them ends up
+blind to a runtime.
+
 When the owner spots a waste first, add it as a counter with
 `caught_by = "owner"`. The section's last line counts how many counters the
 owner caught first and how many the digest did: the digest is working when the

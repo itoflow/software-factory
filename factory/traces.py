@@ -23,6 +23,10 @@ LABEL = {outcome = "first_pass_ok", by = "reads_before_action", at = 15} prints 
 above 'at' and below it. When the store keeps only some inputs (redacted paths, say), report how many it kept
 beside the repeat count, or the count reads as zero waste when it is blind.
 
+A source that knows every run (a billing table) but not every trace should still list them all, and mark the runs
+whose trace it could read with "traced": 1. The cohort line then says how many runs it can see inside, so a rate
+from a third of the runs never reads as the whole week's.
+
 Every waste the owner spots before the digest does becomes a new counter with caught_by = "owner"; the section's
 last line counts owner-caught vs digest-caught counters added in the week.
 
@@ -69,7 +73,9 @@ def cohorts(rows: list[dict], cfg_traces: dict) -> list[dict]:
     for (src, kind, rt), g in sorted(groups.items(), key=lambda kv: -len(kv[1]["this"])):
         if not g["this"]:
             continue
-        c = {"source": src, "kind": kind + (f" on {rt}" if rt else ""), "n": len(g["this"]), "prior_n": len(g["prior"]), "lines": [], "spread": {}, "shares": {}}
+        traced = any("traced" in r for r in g["this"] + g["prior"])
+        c = {"source": src, "kind": kind + (f" on {rt}" if rt else ""),
+             "traced": (sum("traced" in r for r in g["this"]), sum("traced" in r for r in g["prior"])) if traced else None, "n": len(g["this"]), "prior_n": len(g["prior"]), "lines": [], "spread": {}, "shares": {}}
         for name, k in cfg_traces["counters"].items():
             bad = float(k.get("by_source", {}).get(src, k["bad_at"]))
             have = [r for r in g["this"] if name in r]
@@ -136,7 +142,12 @@ def section(cfg, days: int = 7, now: float | None = None, run_fn=subprocess.run)
         pmap = {}
     lines = [f"## Trace cohorts: last {days} days (in brackets: the {days} days before)", ""]
     for c in cohorts(rows, t):
-        lines.append(f"**{c['source']} {c['kind']}**: {c['n']} runs ({c['prior_n']})")
+        head = f"**{c['source']} {c['kind']}**: {c['n']} runs ({c['prior_n']})"
+        if c["traced"]:
+            t_now, t_old = c["traced"]
+            head += f"; traced {_rate(t_now, c['n'])} ({_rate(t_old, c['prior_n'])})"
+            head += "" if t_now == c["n"] else ": trace counters below cover only those"
+        lines.append(head)
         for ln in c["lines"]:
             if ln["hit"] or ln["prior_hit"]:
                 pmap.update({p: {"source": c["source"], "run": run} for p, run in ln["examples"]})

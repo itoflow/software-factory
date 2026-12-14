@@ -57,7 +57,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `digest.min_messages` | `3` | Fewer new messages (and no new pull requests): wait for the next pass. |
 | `digest.skip_senders` | watch, ship-check, promise, digest | Machine senders left out of the digest. |
 | `digest.prs` | `false` | Also list pull requests opened since the last pass (`gh pr list` in `ships.repo`). |
-| `traces.sources` | none | Read-only commands, `{name, command}`, that print one JSON array of the runs started in the last 2 x `{days}` days: `run`, `kind`, optional `runtime`, `week` (`this` or `prior`) and one number per counter or spread column. |
+| `traces.sources` | none | Read-only commands, `{name, command}`, that print one JSON array of the runs started in the last 2 x `{days}` days: `run`, `kind`, optional `runtime`, `week` (`this` or `prior`), and `traced: 1` on the runs whose trace the source could read and one number per counter or spread column. |
 | `traces.counters` | none | `NAME = {bad_at, by_source, caught_by, since}`: the section counts runs at or above `bad_at` (or the source's value in `by_source`). `caught_by` is `owner` or `digest`. |
 | `traces.spread` | minutes, tokens, turns | Columns shown as p50/p90, this week and the week before. |
 | `traces.shares` | none | `LABEL = [part, whole]`: a share summed over the cohort, such as a reviewer's share of tokens. |

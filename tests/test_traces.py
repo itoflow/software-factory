@@ -47,6 +47,12 @@ def test_a_split_sets_exploration_beside_the_outcome_it_should_buy():
     assert c["splits"]["plan passed review first time"][:3] == ((3, 6), (3, 4), (0, 2))
 
 
+def test_the_cohort_line_says_how_many_runs_it_can_see_inside(cfg):
+    run = _cfg(cfg, [_run(0, traced=1, recompiled=1), _run(1, tokens=5), _run(2, tokens=5)])
+    text = "\n".join(traces.section(cfg, 7, run_fn=run))
+    assert "**local strategy**: 3 runs (0); traced 1/3 33% (-): trace counters below cover only those" in text
+
+
 def test_a_bar_can_differ_by_source():
     t = {"counters": {"tokens": {"bad_at": 100, "by_source": {"staging": 500}}}, "spread": [], "shares": {}}
     rows = [dict(_run(0, tokens=400), source="staging"), dict(_run(0, tokens=400), source="local")]
