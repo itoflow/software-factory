@@ -228,4 +228,4 @@
 ### A local run counted as the last check
 **What happened.** Changes proved on a local stack were treated as tested. A local stack lacks staging's real services, data and configuration, and the owner ruled that every change is tested on staging after merge, with local testing no substitute.
 **Rule.** Local proof before merge, staging proof after merge, both before production or a flag turns on.
-**Check.** Prompt rule in the ships skill and the START_HERE template.
+**Check.** Ship rows have a staged stage between merged and released: `check --rows` owes the owner a row until `ship staged` records the check, and `ship release-check` exits 1 while a merged ship is unstaged.

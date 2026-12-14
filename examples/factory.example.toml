@@ -118,6 +118,8 @@ interface_paths = []                # example: ["^tool-server/src/"]
 # Local development tooling that never ships to production (launchers, their tests). A pull request whose every
 # file matches needs no spec: build, prove it on a local run, cross-family review, then the merge ask. Keep it narrow.
 local_paths = []                    # example: ["^scripts/local-stack/", "^scripts/dev-stack[^/]*$"]
+staging = true                      # a merged ship owes a staging check ('ship staged') before release
+staging_since = ""                  # UTC; ships merged before this owe none (set it when you upgrade)
 author = "@me"                      # 'ship unasked': whose clean, out-of-draft PRs must have a merge ask
 handed_off = {}                     # example: {"123" = "the platform team owns the merge now"}
 # While work moves from one runtime to another, a change to the old one alone is half done.

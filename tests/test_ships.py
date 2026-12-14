@@ -21,7 +21,8 @@ def test_ship_moves_through_stages_and_owes_the_launch(cfg):
     git = FakeGit()
     assert ships.check(con, git, rows=True) == ["ships: nothing owed"]
     git.prs["12"] = ("MERGED", "abc")
-    assert ships.check(con, git, rows=True)[0].startswith("MERGED, NOT RELEASED")
+    assert ships.check(con, git, rows=True)[0].startswith("MERGED, NOT STAGED")
+    assert tracker.get(con, "ship-staging-f")["state"] == "open"
     git.on_release.add("abc")
     out = ships.check(con, git, rows=True)
     assert "OWED NOW: turn on the flag" in out[0]
@@ -207,3 +208,31 @@ def test_ready_blocks_a_walk_without_code_host_screenshots():
          "body": "## Local stack walk\n![s](shot.png)"}
     lines, ok = ships.ready_report("9", d, proof_cfg={"ui_paths": ["^web/app/"]})
     assert not ok and any("local path" in x for x in lines)
+
+
+def test_staging_after_merge_is_owed_recorded_and_checked_before_release(cfg, capsys):
+    assert ships.main(["add", "s", "--title", "S", "--prs", "8"], cfg=cfg) == 0
+    con = ships.connect(cfg.db)
+    git = FakeGit()
+    git.prs["8"] = ("MERGED", "s8")
+    ships.check(con, git, rows=True, ships_cfg=cfg["ships"])
+    assert ships.main(["release-check"], cfg=cfg) == 1
+    assert ships.main(["staged", "s", "--note", "ok"], cfg=cfg) == 2                      # says nothing
+    assert ships.main(["staged", "s", "--note", "signed in on staging, the new page loaded"], cfg=cfg) == 0
+    assert ships.main(["release-check"], cfg=cfg) == 0
+    out = ships.check(con, git, rows=True, ships_cfg=cfg["ships"])
+    assert out[0].startswith("STAGED, NOT RELEASED") and tracker.get(con, "ship-staging-s")["state"] == "done"
+
+
+def test_a_release_without_the_staging_check_is_named_and_local_tooling_is_exempt(cfg):
+    class FilesGit(FakeGit):
+        def pr_files(self, n):
+            return {"9": ["scripts/local-stack/up.sh"], "10": ["service/app.py"]}.get(n)
+    con = ships.connect(cfg.db)
+    con.execute("INSERT INTO ships (id,title,prs) VALUES ('tool','Tool','9'), ('app','App','10')")
+    git = FilesGit()
+    git.prs.update({"9": ("MERGED", "a9"), "10": ("MERGED", "a10")})
+    git.on_release.update({"a9", "a10"})
+    out = ships.check(con, git, ships_cfg=dict(cfg["ships"], local_paths=[r"^scripts/local-stack/"]))
+    assert any(x.startswith("RELEASED WITHOUT STAGING CHECK") and " app:" in x for x in out)
+    assert any(x.startswith("RELEASED, NOT LAUNCHED  tool") for x in out)

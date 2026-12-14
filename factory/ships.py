@@ -1,7 +1,13 @@
 """Ship rows: follow a feature from merge to the moment users have it, and after.
 
-Stages: building -> merged -> released (merge commit on the release ref) ->
-watching (launched: the step that turns it on was seen working) -> done.
+Stages: building -> merged -> staged (checked on staging after merge) -> released (merge commit on the release ref)
+-> watching (launched: the step that turns it on was seen working) -> done.
+A local run before merge never replaces the staging check: its owner runs the change on staging, on the path a user
+takes, and records it with 'ship staged ID --note ...'. A ship whose every file is in ships.local_paths ships nothing
+and passes to staged by itself. 'check --rows' owes the owner a row while a merged ship is unstaged, and prints
+RELEASED WITHOUT STAGING CHECK when one reaches the release ref unstaged. 'ship release-check' exits 1 while any
+merged ship is unstaged: run it before asking for a release. ships.staging = false turns the stage off;
+ships.staging_since exempts ships merged before that time.
 A merged pull request is not a shipped feature. When a feature is released but
 not launched, 'check --rows' opens a due row for the ship's owner naming the
 owed step, and sends the owner one bus line. Whoever registers a ship owns it
@@ -14,6 +20,8 @@ ships.agent_text_paths set, it also checks the agent text the PR adds (see agent
   factory ship add ID --title T --prs 12,13 --owner NAME --after-release "turn on the flag" --watch "daily users > 0"
   factory ship set ID [--prs 12,14] [--after-release ..] [--watch ..] [--title ..] [--owner ..]
   factory ship ready N
+  factory ship staged ID --note "what ran on staging and what it showed"
+  factory ship release-check
   factory ship launched ID [--watch-until +7d|YYYY-MM-DD]
   factory ship done ID | list | check [--rows]
   factory ship gate      (merge asks on the owner's list: pull the ones whose 'ready' no longer passes, close merged ones)
@@ -177,6 +185,10 @@ class Git:
         d = json.loads(out)
         return d["state"], (d.get("mergeCommit") or {}).get("oid")
 
+    def pr_files(self, number: str) -> list[str] | None:
+        rc, out = self._run("gh", "pr", "view", number, "--json", "files", "--jq", ".files[].path")
+        return None if rc else out.split()
+
     def released(self, sha: str) -> bool:
         return self._run("git", "merge-base", "--is-ancestor", sha, self.ref)[0] == 0
 
@@ -243,9 +255,17 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
 def connect(db):
     con = tracker.connect(db)
     con.execute(SCHEMA)
-    if "owner" not in [r[1] for r in con.execute("PRAGMA table_info(ships)")]:
+    have = [r[1] for r in con.execute("PRAGMA table_info(ships)")]
+    if "owner" not in have:
         con.execute("ALTER TABLE ships ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+    if "staged_utc" not in have:
+        con.execute("ALTER TABLE ships ADD COLUMN staged_utc TEXT")
+        con.execute("ALTER TABLE ships ADD COLUMN staged_note TEXT NOT NULL DEFAULT ''")
     return con
+
+
+def owes_staging(s, ships_cfg: dict) -> bool:
+    return bool(ships_cfg.get("staging", True)) and not s["staged_utc"] and (s["merged_utc"] or "") >= (ships_cfg.get("staging_since") or "")
 
 
 def _owe(con, rid: str, owner: str, router: str, title: str, notices: list) -> None:
@@ -254,7 +274,8 @@ def _owe(con, rid: str, owner: str, router: str, title: str, notices: list) -> N
         notices.append((owner, rid, f"SHIP CHECK: {title}. Yours to do; report to {router} when done."))
 
 
-def check(con, git, rows: bool = False, router: str = "router") -> list[str]:
+def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict | None = None) -> list[str]:
+    ships_cfg = ships_cfg or {}
     lines = []
     if not git.fetch():
         lines.append("git fetch failed; the release stage may be stale")
@@ -269,20 +290,37 @@ def check(con, git, rows: bool = False, router: str = "router") -> list[str]:
                 if stage == "building":
                     con.execute("UPDATE ships SET stage='merged', merged_utc=?, updated_utc=? WHERE id=?", (t, t, s["id"]))
                     stage = "merged"
+                files_fn = getattr(git, "pr_files", None)
+                if stage == "merged" and files_fn and ships_cfg.get("local_paths"):
+                    files = [f for p in prs for f in (files_fn(p) or [None])]
+                    if None not in files and local_only(files, ships_cfg["local_paths"]):
+                        con.execute("UPDATE ships SET stage='staged', staged_utc=?, staged_note=?, updated_utc=? WHERE id=?",
+                                    (t, "exempt: every file is local tooling", t, s["id"]))
+                        stage = "staged"
                 if all(git.released(sha) for _, sha in states if sha):
                     con.execute("UPDATE ships SET stage='released', released_utc=?, updated_utc=? WHERE id=?", (t, t, s["id"]))
                     stage = "released"
         s = con.execute("SELECT * FROM ships WHERE id=?", (s["id"],)).fetchone()
         ended = stage == "watching" and bool(s["watch_until"]) and s["watch_until"] <= t[:10]
+        unstaged = owes_staging(s, ships_cfg)
         if stage == "merged":
-            lines.append(f"MERGED, NOT RELEASED  {s['id']}: {s['title']}")
+            lines.append(f"MERGED, NOT STAGED  {s['id']}: {s['title']} -> OWED: check it on staging, then 'factory ship staged {s['id']} --note ...'"
+                         if unstaged else f"MERGED, NOT RELEASED  {s['id']}: {s['title']}")
+        elif stage == "staged":
+            lines.append(f"STAGED, NOT RELEASED  {s['id']}: {s['title']} (staging: {s['staged_note']})")
         elif stage == "released":
-            lines.append(f"RELEASED, NOT LAUNCHED  {s['id']}: {s['title']} -> OWED NOW: {s['after_release'] or 'name the launch step'}")
+            lines.append(("RELEASED WITHOUT STAGING CHECK  " if unstaged else "")
+                         + f"RELEASED, NOT LAUNCHED  {s['id']}: {s['title']} -> OWED NOW: {s['after_release'] or 'name the launch step'}")
         elif stage == "watching":
             lines.append(f"{'WATCH ENDS' if ended else 'WATCHING'}  {s['id']}: {s['watch']} (until {s['watch_until']})")
         if rows:
             owed_id, end_id = f"ship-owed-{s['id']}", f"ship-watch-end-{s['id']}"
             owner = s["owner"] or router
+            if stage == "merged" and unstaged:
+                _owe(con, f"ship-staging-{s['id']}", owner, router, f"Ship {s['id']} is merged: check it on staging on the path "
+                     f"a user takes (a local run does not count), then 'factory ship staged {s['id']} --note ...'", notices)
+            else:
+                tracker.ensure_closed(con, f"ship-staging-{s['id']}", WHO, "staged or moved on")
             if stage == "released":
                 _owe(con, owed_id, owner, router, f"Ship {s['id']} is released but not launched. Do now: "
                      f"{s['after_release'] or 'name the launch step'}; then 'factory ship launched {s['id']}'", notices)
@@ -296,6 +334,7 @@ def check(con, git, rows: bool = False, router: str = "router") -> list[str]:
     if rows:
         for d in con.execute("SELECT id FROM ships WHERE stage = 'done'").fetchall():
             tracker.ensure_closed(con, f"ship-owed-{d['id']}", WHO, "ship done")
+            tracker.ensure_closed(con, f"ship-staging-{d['id']}", WHO, "ship done")
             tracker.ensure_closed(con, f"ship-watch-end-{d['id']}", WHO, "ship done")
     con.commit()
     if notices:
@@ -427,6 +466,9 @@ def main(argv=None, cfg=None, git=None) -> int:
     for flag in ("--title", "--prs", "--after-release", "--watch", "--owner"):
         s.add_argument(flag)
     s = sub.add_parser("ready"); s.add_argument("number")
+    s = sub.add_parser("staged", help="record the staging check after merge")
+    s.add_argument("id"); s.add_argument("--note", required=True, help="what ran on staging and what it showed")
+    sub.add_parser("release-check", help="exit 1 while a merged ship has no staging check")
     s = sub.add_parser("launched"); s.add_argument("id"); s.add_argument("--watch-until")
     s = sub.add_parser("done"); s.add_argument("id")
     sub.add_parser("list")
@@ -439,8 +481,14 @@ def main(argv=None, cfg=None, git=None) -> int:
     t = fmt(now())
     if a.cmd == "check":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
-        print("\n".join(check(con, git, a.rows, cfg["router"]["name"])))
+        print("\n".join(check(con, git, a.rows, cfg["router"]["name"], cfg["ships"])))
         return 0
+    if a.cmd == "release-check":
+        bad = [s for s in con.execute("SELECT * FROM ships WHERE stage='merged' ORDER BY id").fetchall() if owes_staging(s, cfg["ships"])]
+        for s in bad:
+            print(f"NOT STAGED  {s['id']}: {s['title']}")
+        print("release-check: " + ("name these in the release ask or stage them first" if bad else "every merged ship is staged"))
+        return 1 if bad else 0
     if a.cmd == "gate":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
         print("\n".join(gate(con, git, cfg)))
@@ -479,6 +527,16 @@ def main(argv=None, cfg=None, git=None) -> int:
                 return 2
             con.execute(f"UPDATE ships SET {', '.join(f'{k}=?' for k in changes)}, updated_utc=? WHERE id=?",
                         [*changes.values(), t, a.id])
+        elif a.cmd == "staged":
+            row = con.execute("SELECT stage FROM ships WHERE id=?", (a.id,)).fetchone()
+            if row["stage"] == "building":
+                print(f"staged {a.id}: not merged yet; the staging check comes after merge", file=sys.stderr)
+                return 2
+            if len(a.note.strip()) < 15:
+                print("staged: --note must say what ran on staging and what it showed", file=sys.stderr)
+                return 2
+            con.execute("UPDATE ships SET stage=?, staged_utc=?, staged_note=?, updated_utc=? WHERE id=?",
+                        ("staged" if row["stage"] == "merged" else row["stage"], t, a.note, t, a.id))
         elif a.cmd == "launched":
             until = (parse_when(a.watch_until) or "")[:10] or (dt.date.today() + dt.timedelta(days=cfg["ships"]["watch_days"])).isoformat()
             con.execute("UPDATE ships SET stage='watching', launched_utc=?, watch_until=?, updated_utc=? WHERE id=?", (t, until, t, a.id))

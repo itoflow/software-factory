@@ -15,6 +15,8 @@ factory ship ready 42
 factory ship add login --title "New login page" --prs 41,42 --owner builder \
   --after-release "turn on the login flag for everyone" --watch "sign-ins per day above last week's"
 factory ship check --rows
+factory ship staged login --note "signed in on staging; the new page loaded"
+factory ship release-check
 factory ship launched login --watch-until +7d
 factory ship done login
 ```
@@ -23,7 +25,7 @@ factory ship done login
 - `factory ship check --rows`: run from cron every 30 minutes
 
 
-Stages: building, merged, released (the merge commit is on the release ref),
+Stages: building, merged, staged (checked on staging after merge), released (the merge commit is on the release ref),
 watching (the launch step was seen working), done.
 
 - You take your own pull request to merge-ready: mark it ready, fix CI and
@@ -94,8 +96,11 @@ watching (the launch step was seen working), done.
 - Check every shipping change on staging after it merges, on the path a user
   takes, before it goes to production or its flag turns on. A local run before
   merge is required and is never a substitute: staging has the real services,
-  data and configuration. Write what you ran and saw on the ship row. Tooling
-  that never ships has no staging step.
+  data and configuration. Record it with `factory ship staged ID --note "what
+  ran and what it showed"`; until then `check --rows` owes you a row. Before
+  any release ask, run `factory ship release-check`: it exits 1 while a merged
+  ship is unstaged. Tooling in `ships.local_paths` ships nothing and passes to
+  staged by itself.
 - Mark `launched` only after you saw the step work in production.
 - When a change fixes an issue someone filed (a bug report, an agent's own
   escalation), name the issue in `--after-release` ("close issue #N once seen
