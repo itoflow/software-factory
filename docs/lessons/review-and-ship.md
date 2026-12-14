@@ -204,3 +204,8 @@
 **What happened.** Each local run of the product started a sandbox container and a proxy beside it. Ending the stack removed the sandboxes but not the proxies, and hundreds piled up. The repo's clean-up script matched container names with a pattern that a rename had made stale months earlier, so it reported nothing to remove.
 **Rule.** Whoever ends a stack removes, by id, every container it made, sidecars included, and says the count in the end note. A clean-up script that matches by name has a test with today's real names.
 **Check.** The end note in the stack hand-off; the name test in the product repo's clean-up script.
+
+### A screenshot tag pointed at a commit the host never had
+**What happened.** Two threads uploaded screenshots at the same moment from different worktrees. Each worktree had its own lock, so one push lost, and its commit stayed local. A rerun found nothing new to stage, skipped the push, and printed tags for that local commit. The pull request showed broken images.
+**Rule.** One lock covers every worktree of the repo. Local commits are rebased onto the host's branch and pushed whenever the host lacks them, even with nothing new to stage. No tag prints until the host holds the commit.
+**Check.** `factory shots` and its test with a commit left local and a second thread pushing first.

@@ -29,6 +29,17 @@ def git(wt: str, *args: str) -> str:
     return subprocess.run(["git", "-C", wt, *args], capture_output=True, text=True, check=True, timeout=120).stdout.strip()
 
 
+def on_host(wt: str, br: str, rev: str) -> bool:
+    return subprocess.run(["git", "-C", wt, "merge-base", "--is-ancestor", rev, f"origin/{br}"]).returncode == 0
+
+
+def rebase(wt: str, br: str) -> None:
+    """Put local screenshot commits on top of the host's branch, so a run never drops another thread's commit."""
+    if subprocess.run(["git", "-C", wt, "rebase", "-q", "--autostash", f"origin/{br}"], capture_output=True, timeout=120).returncode:
+        subprocess.run(["git", "-C", wt, "rebase", "--abort"], capture_output=True)
+        raise SystemExit(f"could not rebase the local screenshot commits onto origin/{br}; nothing printed")
+
+
 def slug(wt: str, cfg: dict) -> str:
     if cfg.get("slug"):
         return cfg["slug"]
@@ -51,7 +62,9 @@ def upload(pr: str, images: list[str], cfg: dict) -> list[str]:
     hooks = subprocess.run(["git", "-C", wt, "config", "--get", "core.hooksPath"], capture_output=True, text=True).stdout.strip()
     if hooks and os.path.exists(os.path.join(wt, hooks, "pre-push")):
         raise SystemExit(f"refused: {wt} has a pre-push hook; the screenshots branch must hold images only")
-    lock = os.path.join(git(wt, "rev-parse", "--absolute-git-dir"), "factory-shots.lock")
+    # One lock for every worktree of the repo: with one lock per worktree, two threads pushed at once, one commit
+    # stayed local, and a rerun with nothing new to stage printed tags for a commit the host never had.
+    lock = os.path.join(os.path.abspath(os.path.join(wt, git(wt, "rev-parse", "--git-common-dir"))), "factory-shots.lock")
     while True:
         try:
             os.mkdir(lock)
@@ -60,22 +73,38 @@ def upload(pr: str, images: list[str], cfg: dict) -> list[str]:
             time.sleep(1)
     try:
         git(wt, "fetch", "-q", "origin", br)
-        git(wt, "merge", "-q", "--ff-only", f"origin/{br}")
-        dest = os.path.join(wt, d, pr)
-        os.makedirs(dest, exist_ok=True)
-        for f in images:
-            shutil.copy(f, dest)
-        git(wt, "add", os.path.join(d, pr))
         staged = git(wt, "diff", "--cached", "--name-only").splitlines()
         ahead = git(wt, "log", "--format=", "--name-only", f"origin/{br}..HEAD").splitlines()
         other = [x for x in staged + ahead if x and not NAME.match(os.path.basename(x))]
         if other:
             git(wt, "reset", "-q")
             raise SystemExit(f"refused: files that are not images are staged or unpushed on {br}: {', '.join(other[:5])}")
+        rebase(wt, br)
+        dest = os.path.join(wt, d, pr)
+        os.makedirs(dest, exist_ok=True)
+        for f in images:
+            shutil.copy(f, dest)
+        git(wt, "add", os.path.join(d, pr))
+        staged = git(wt, "diff", "--cached", "--name-only").splitlines()
+        other = [x for x in staged if x and not NAME.match(os.path.basename(x))]
+        if other:
+            git(wt, "reset", "-q")
+            raise SystemExit(f"refused: files that are not images are staged on {br}: {', '.join(other[:5])}")
         if staged:
             git(wt, "commit", "-q", "-m", f"Screenshots for #{pr}")
-            git(wt, "push", "-q", "origin", f"HEAD:{br}")
+        # Push whenever the host lacks HEAD, even with nothing new staged; a rejected push is rebased and retried.
+        for _ in range(3):
+            if on_host(wt, br, "HEAD"):
+                break
+            if subprocess.run(["git", "-C", wt, "push", "-q", "origin", f"HEAD:{br}"], capture_output=True, timeout=120).returncode:
+                git(wt, "fetch", "-q", "origin", br)
+                rebase(wt, br)
+            else:
+                git(wt, "fetch", "-q", "origin", br)
         sha, repo = git(wt, "rev-parse", "HEAD"), slug(wt, cfg)
+        git(wt, "fetch", "-q", "origin", br)
+        if not on_host(wt, br, sha):
+            raise SystemExit(f"origin/{br} does not hold {sha[:12]} after 3 tries; no tags printed (they would not render)")
     finally:
         os.rmdir(lock)
     return [f'<img src="https://github.com/{repo}/blob/{sha}/{d}/{pr}/{os.path.basename(f)}?raw=true" width="480" '

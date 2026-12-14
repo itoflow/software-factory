@@ -45,3 +45,26 @@ def test_refuses_code_on_the_branch_and_a_push_hook(tmp_path):
     sh("git", "-C", str(wt), "config", "core.hooksPath", "hooks")
     with pytest.raises(SystemExit, match="pre-push"):
         shots.upload("7", [str(shot)], cfg)
+
+
+def on_host(remote, sha):
+    return subprocess.run(["git", "--git-dir", str(remote), "merge-base", "--is-ancestor", sha, "pr-screenshots"]).returncode == 0
+
+
+def test_a_commit_left_local_is_pushed_and_another_threads_commit_survives(tmp_path):
+    cfg, wt, shot = setup(tmp_path)
+    remote = tmp_path / "remote.git"
+    (wt / "pr-shots" / "5").mkdir(parents=True)
+    (wt / "pr-shots" / "5" / "walk.png").write_bytes(b"png")
+    sh("git", "-C", str(wt), "add", "pr-shots")
+    sh("git", "-C", str(wt), "commit", "-q", "-m", "push never happened")
+    other = tmp_path / "other"
+    sh("git", "clone", "-q", "-b", "pr-screenshots", str(remote), str(other))
+    (other / "b.png").write_bytes(b"b")
+    sh("git", "-C", str(other), "add", "b.png")
+    sh("git", "-C", str(other), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "other")
+    sh("git", "-C", str(other), "push", "-q", "origin", "pr-screenshots")
+    theirs = subprocess.run(["git", "-C", str(other), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    tags = shots.upload("5", [str(shot)], cfg)   # same image: nothing new to stage
+    sha = tags[0].split("/blob/")[1].split("/")[0]
+    assert on_host(remote, sha) and on_host(remote, theirs)
