@@ -219,3 +219,8 @@
 **What happened.** Fixes to the local development stack each waited on a written spec and the owner's approval, the same path as a production feature, while the gaps they fixed kept interrupting the owner's own testing.
 **Rule.** Local development tooling that never ships skips the spec: build it, prove it on a local run, get a cross-family review, and ask to merge. The list of such paths stays narrow; one file outside it means the spec path.
 **Check.** `ships.local_paths`; `ship unasked --notify` names a local-only pull request as needing no spec.
+
+### Speed came from running steps side by side
+**What happened.** The owner pressed for a fix to move faster. The Router kept the cross-family review, the architecture check and a short local walk, and the owner said that was right: speed should come from parallel work, never from dropped steps.
+**Rule.** Under time pressure, start the independent proof steps at once. Never skip a review, a re-review after fixes, or the real local run.
+**Check.** Prompt rule in the Router skill and the START_HERE template.

@@ -71,6 +71,10 @@ can't undo. Each ask says what it is, why it matters to users, your pick, the
 risk, and what waiting costs. The owner should not need any earlier message
 to answer it.
 
+When the owner asks for speed, run independent proof steps in parallel (the
+cross-family review, the architecture check, the local walk). Never buy speed
+by skipping a review, a re-review after fixes, or the real local run.
+
 Testing on a local run, reviews from the other model family, and every other
 step you can undo are yours to run without asking; asking for them is
 blocking. An optional question goes to the owner with the reversible default
