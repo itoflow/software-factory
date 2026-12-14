@@ -110,6 +110,9 @@ agent_text_allow = []               # all-caps words the all-caps-name warning s
 # the code host (badges and local paths do not count). One that changes user_paths says 'User-visible: yes|no'.
 ui_paths = []                       # example: ["^web/app/", "^web/src/components/"]
 user_paths = []                     # example: ["^api/src/"]
+# A PR that changes interface_paths (a server other programs call) shows real calls to a local run in a
+# "Real call proof" section: the loopback endpoint and the calls. Or 'Interface-visible: no - <why>'.
+interface_paths = []                # example: ["^tool-server/src/"]
 author = "@me"                      # 'ship unasked': whose clean, out-of-draft PRs must have a merge ask
 handed_off = {}                     # example: {"123" = "the platform team owns the merge now"}
 # While work moves from one runtime to another, a change to the old one alone is half done.

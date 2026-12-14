@@ -209,3 +209,8 @@
 **What happened.** Two threads uploaded screenshots at the same moment from different worktrees. Each worktree had its own lock, so one push lost, and its commit stayed local. A rerun found nothing new to stage, skipped the push, and printed tags for that local commit. The pull request showed broken images.
 **Rule.** One lock covers every worktree of the repo. Local commits are rebased onto the host's branch and pushed whenever the host lacks them, even with nothing new to stage. No tag prints until the host holds the commit.
 **Check.** `factory shots` and its test with a commit left local and a second thread pushing first.
+
+### A tool server change reached a merge ask with unit tests only
+**What happened.** Two pull requests that changed a server other programs call reached the owner's merge ask with no real call to a local run in their bodies. The screenshot check covered only web pages, and one body said "User-visible: no" because its new capability sat behind a flag that was off.
+**Rule.** A change to such a server shows real calls to a local run: the loopback endpoint and the calls, with the flag on. A caller is a user, so "User-visible: no" does not excuse it; only a reasoned "Interface-visible: no" does.
+**Check.** `ship ready` blocks a change to `ships.interface_paths` without a "Real call proof" section or that line.

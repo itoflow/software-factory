@@ -28,3 +28,18 @@ def test_other_code_a_user_sees_must_say_so():
 def test_off_without_paths_and_quiet_for_other_files():
     assert proof.check(["web/app/page.tsx"], "", {}) == []
     assert proof.check(["docs/x.md"], "", CFG) == []
+
+
+ICFG = {"interface_paths": [r"^tool-server/src/"]}
+CALLS = "## Real call proof\nCalled `http://127.0.0.1:8868/mcp`:\n```\ntools/call search -> 3 results\n```\n"
+
+
+def test_an_interface_change_needs_real_calls_to_a_local_run():
+    files = ["tool-server/src/server.ts"]
+    assert any("Real call proof" in x for x in proof.check(files, "## Tests\n262 unit tests pass", ICFG))
+    assert proof.check(files, CALLS, ICFG) == []
+    assert proof.check(files, "## Real call proof\nran it, all good", ICFG)          # no endpoint, no calls
+    assert proof.check(files, "Interface-visible: no - renames a private helper; no tool changes", ICFG) == []
+    assert proof.check(files, "Interface-visible: no", ICFG)                          # no reason given
+    assert proof.check(files, "User-visible: no - behind a flag that is off", ICFG)   # a caller is a user
+    assert proof.check(files, "", {}) == []

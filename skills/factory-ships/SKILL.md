@@ -72,7 +72,8 @@ watching (the launch step was seen working), done.
   `factory ship unasked --notify`.
 - Screenshots of the hand walk go in with `factory shots PR IMAGE...`, which
   prints tags to paste into the body. `ship ready` counts only images from the
-  code host (`ships.ui_paths`, `ships.user_paths`).
+  code host (`ships.ui_paths`, `ships.user_paths`). A change to a server other programs call
+  (`ships.interface_paths`) shows real calls to a local run, not unit tests alone.
 - During a move from one runtime to another, list the pair in `ships.pairs`:
   `ship ready` then blocks a change to the old side alone unless the PR body
   says why the new side needs nothing.

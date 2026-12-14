@@ -8,7 +8,12 @@ builder can upload it ('factory shots').
   - A change to ships.ui_paths needs the walk section with at least one such screenshot.
   - A change to ships.user_paths (other code whose output a user sees: an API that renders in a dialog, chat cards)
     needs a body line 'User-visible: yes' (then the walk applies) or 'User-visible: no - <why>'.
-Both lists empty: the check is off. This checks the shape of the evidence; it cannot prove the walk happened.
+  - A change to ships.interface_paths (a server other programs call: a tool server, a public API) needs a section
+    (ships.call_heading, default "Real call proof") showing real calls to a local run: the endpoint on a loopback
+    address and the calls in a code block or a table. Or a line 'Interface-visible: no - <why no caller sees a change>'.
+    'User-visible: no' does not cover it: a caller is a user, and a capability behind a flag that is off still needs a
+    run with the flag on. Unit tests alone do not count.
+All lists empty: the check is off. This checks the shape of the evidence; it cannot prove the walk happened.
 """
 from __future__ import annotations
 
@@ -19,6 +24,10 @@ EMBED = re.compile(r"!\[[^\]]*\]\(\s*<?([^)\s>]+)|<img\b[^>]*?\bsrc\s*=\s*[\"']?
 GITHUB = (r"^https://(?:github\.com/[\w.-]+/[\w.-]+/(?:blob|raw)/[0-9a-f]{7,40}/\S+\.(?:png|jpe?g|webp|gif)(?:\?raw=true)?"
           r"|github\.com/user-attachments/assets/[\w-]+|(?:private-user-images|raw)\.githubusercontent\.com/\S+)$")
 VISIBLE = re.compile(r"^\s*\**\s*user-visible\s*:?\**\s*:?\s*(yes|no)\b", re.IGNORECASE | re.MULTILINE)
+IFACE_NO = re.compile(r"^\s*\**\s*interface-visible\s*:?\**\s*:?\s*no\b\s*[-:–—,.]\s*\S.{8,}", re.IGNORECASE | re.MULTILINE)
+LOOPBACK = re.compile(r"\b(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?", re.IGNORECASE)
+FENCE = re.compile(r"^\s*(?:```|~~~)", re.MULTILINE)
+ROW = re.compile(r"^\s*\|(.+)\|\s*$", re.MULTILINE)
 NEXT = re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*\n]+\*\*\s*$)", re.MULTILINE)
 
 
@@ -59,7 +68,26 @@ def walk(body: str, n: int, cfg: dict) -> list[str]:
     return out
 
 
+def calls(files: list[str], body: str, cfg: dict) -> list[str]:
+    pats = [re.compile(p) for p in cfg.get("interface_paths", [])]
+    hit = [f for f in files if any(p.search(f) for p in pats)]
+    if not hit or IFACE_NO.search(body):
+        return []
+    title = cfg.get("call_heading") or "Real call proof"
+    for t in (title, cfg.get("walk_heading") or "Local stack walk"):
+        sec = section(body, t)
+        if sec is not None and LOOPBACK.search(sec) and (FENCE.search(sec) or len(ROW.findall(sec)) >= 3):
+            return []
+    return [f"BLOCK: changes {len(hit)} interface file(s) and the body has no '{title}' section with real calls to a local "
+            "run (the loopback endpoint, and the calls in a code block or table); or say 'Interface-visible: no - <why>'. "
+            "Unit tests and a flag that is off do not count"]
+
+
 def check(files: list[str], body: str, cfg: dict) -> list[str]:
+    return calls(files, body, cfg) + _screens(files, body, cfg)
+
+
+def _screens(files: list[str], body: str, cfg: dict) -> list[str]:
     ui_pats = [re.compile(p) for p in cfg.get("ui_paths", [])]
     user_pats = [re.compile(p) for p in cfg.get("user_paths", [])]
     ui = [f for f in files if any(p.search(f) for p in ui_pats)]
