@@ -1,0 +1,96 @@
+"""Put pull request screenshots on the code host and print the tags to paste into its body.
+
+Screenshot proof stopped when each thread had to make its own screenshots branch by hand, or linked local files
+nobody could open. This is the one way: the images go to one branch (shots.branch) that holds images only, checked
+out at shots.worktree, and each tag points at the commit, so it renders for anyone who can read the repo.
+
+  factory shots PR IMAGE...
+
+Refused: a name that is not png, jpg, webp or gif; any staged or unpushed file on the branch that is not an image;
+a pre-push hook in that worktree (the branch must run no code). No person's or customer's name may show in an
+image: the branch is shared. A script cannot read pixels, so that one is yours: use test data, crop or blur.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+from . import config as cfgmod
+
+NAME = re.compile(r"^[A-Za-z0-9._-]+\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
+
+
+def git(wt: str, *args: str) -> str:
+    return subprocess.run(["git", "-C", wt, *args], capture_output=True, text=True, check=True, timeout=120).stdout.strip()
+
+
+def slug(wt: str, cfg: dict) -> str:
+    if cfg.get("slug"):
+        return cfg["slug"]
+    url = git(wt, "remote", "get-url", "origin")
+    m = re.search(r"[:/]([\w.-]+/[\w.-]+?)(?:\.git)?$", url)
+    if not m:
+        raise SystemExit(f"cannot tell the repo from origin {url!r}; set shots.slug")
+    return m.group(1)
+
+
+def upload(pr: str, images: list[str], cfg: dict) -> list[str]:
+    wt, br, d = os.path.expanduser(cfg["worktree"]), cfg["branch"], cfg.get("dir") or "pr-shots"
+    if not pr.isdigit():
+        raise SystemExit("usage: factory shots PR IMAGE...")
+    for f in images:
+        if not NAME.match(os.path.basename(f)) or not os.path.isfile(f):
+            raise SystemExit(f"not an image file this can use: {f}")
+    if not wt or not os.path.isdir(wt):
+        raise SystemExit(f"no screenshots worktree at {wt!r}: set shots.worktree, then git worktree add it on {br}")
+    hooks = subprocess.run(["git", "-C", wt, "config", "--get", "core.hooksPath"], capture_output=True, text=True).stdout.strip()
+    if hooks and os.path.exists(os.path.join(wt, hooks, "pre-push")):
+        raise SystemExit(f"refused: {wt} has a pre-push hook; the screenshots branch must hold images only")
+    lock = os.path.join(git(wt, "rev-parse", "--absolute-git-dir"), "factory-shots.lock")
+    while True:
+        try:
+            os.mkdir(lock)
+            break
+        except FileExistsError:
+            time.sleep(1)
+    try:
+        git(wt, "fetch", "-q", "origin", br)
+        git(wt, "merge", "-q", "--ff-only", f"origin/{br}")
+        dest = os.path.join(wt, d, pr)
+        os.makedirs(dest, exist_ok=True)
+        for f in images:
+            shutil.copy(f, dest)
+        git(wt, "add", os.path.join(d, pr))
+        staged = git(wt, "diff", "--cached", "--name-only").splitlines()
+        ahead = git(wt, "log", "--format=", "--name-only", f"origin/{br}..HEAD").splitlines()
+        other = [x for x in staged + ahead if x and not NAME.match(os.path.basename(x))]
+        if other:
+            git(wt, "reset", "-q")
+            raise SystemExit(f"refused: files that are not images are staged or unpushed on {br}: {', '.join(other[:5])}")
+        if staged:
+            git(wt, "commit", "-q", "-m", f"Screenshots for #{pr}")
+            git(wt, "push", "-q", "origin", f"HEAD:{br}")
+        sha, repo = git(wt, "rev-parse", "HEAD"), slug(wt, cfg)
+    finally:
+        os.rmdir(lock)
+    return [f'<img src="https://github.com/{repo}/blob/{sha}/{d}/{pr}/{os.path.basename(f)}?raw=true" width="480" '
+            f'alt="{os.path.basename(f)}">' for f in images]
+
+
+def main(argv=None, cfg=None) -> int:
+    cfg = cfg or cfgmod.load()
+    p = argparse.ArgumentParser(prog="factory shots", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("pr")
+    p.add_argument("images", nargs="+")
+    a = p.parse_args(argv)
+    print("\n".join(upload(a.pr.lstrip("#"), a.images, cfg["shots"])))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -13,6 +13,7 @@
   factory watch            the 2-minute cron pass: nudges, blocked panes, finished runs
   factory sweep            the Router's mechanical scan
   factory ship ...         follow a feature from merge to users; 'ship ready N' before saying merge-ready
+  factory shots PR IMG...  upload screenshots to the images-only branch and print the tags for the PR body
   factory pre-ready [DIR]  run the gates a draft pull request skips (CI steps, pre-push hooks) before 'gh pr ready'
   factory promise          dated rows past due: one line a day to the owner of each
   factory lanes            objectives whose owner has not reported on them: one line a day
@@ -118,6 +119,8 @@ def main(argv=None) -> int:
         from .sweep import main as m
     elif cmd == "ship":
         from .ships import main as m
+    elif cmd == "shots":
+        from .shots import main as m
     elif cmd == "promise":
         from .promise import main as m
     elif cmd == "lanes":

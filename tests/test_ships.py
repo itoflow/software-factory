@@ -159,3 +159,40 @@ def test_set_changes_an_existing_ship_and_refuses_an_unknown_one(cfg, capsys):
     assert tuple(row) == ("12,14", "turn on the export flag", "Export")
     assert ships.main(["set", "nope", "--prs", "1"], cfg=cfg) == 1
     assert ships.main(["set", "s1"], cfg=cfg) == 2
+
+
+class FakeHost:
+    def __init__(self, prs, queued=()):
+        self._prs, self._queued = prs, set(queued)
+
+    def open_prs(self, author):
+        return self._prs
+
+    def in_queue(self, numbers):
+        return self._queued & set(numbers)
+
+
+def _pr(n, draft=False, state="CLEAN", head="a" * 40):
+    return {"number": n, "title": f"pr {n}", "isDraft": draft, "mergeStateStatus": state, "autoMergeRequest": None, "headRefOid": head}
+
+
+def test_unasked_names_ready_prs_no_merge_ask_covers_and_tells_the_router_once_per_head(cfg):
+    con = ships.connect(cfg.db)
+    tracker.add(con, "merge-2", "test", "merge #2", tier=1)
+    cfg["ships"]["handed_off"] = {"5": "a teammate owns it now", "6": ""}
+    host = FakeHost([_pr(1), _pr(2), _pr(3, draft=True), _pr(4, state="BLOCKED"), _pr(5), _pr(6), _pr(7)], queued={"7"})
+    out = ships.unasked(con, host, cfg, notify=True)
+    assert [x.split()[4] for x in out] == ["#1", "#6"]   # 6's hand-off gives no reason, so it still counts
+    ships.unasked(con, host, cfg, notify=True)
+    mail = lambda: [r[0] for r in con.execute("SELECT text FROM messages WHERE text LIKE 'READY, NOT ASKED: #1 %'")]
+    assert len(mail()) == 1
+    host._prs[0] = _pr(1, head="b" * 40)
+    ships.unasked(con, host, cfg, notify=True)
+    assert len(mail()) == 2
+
+
+def test_ready_blocks_a_walk_without_code_host_screenshots():
+    d = {"checks": [], "draft": False, "merge": "CLEAN", "open_threads": 0, "head": "abc", "files": ["web/app/p.tsx"],
+         "body": "## Local stack walk\n![s](shot.png)"}
+    lines, ok = ships.ready_report("9", d, proof_cfg={"ui_paths": ["^web/app/"]})
+    assert not ok and any("local path" in x for x in lines)

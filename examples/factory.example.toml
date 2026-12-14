@@ -106,12 +106,23 @@ watch_days = 7
 agent_text_paths = []               # example: ["^prompts/", "^skills/.*\\.md$"]
 tool_description_files = []         # example: ["tools?\\.(py|ts)$"]: code files whose 'description' strings count
 agent_text_allow = []               # all-caps words the all-caps-name warning should ignore
+# Proof of a hand walk: a PR that changes ui_paths needs a "Local stack walk" section with a screenshot embedded from
+# the code host (badges and local paths do not count). One that changes user_paths says 'User-visible: yes|no'.
+ui_paths = []                       # example: ["^web/app/", "^web/src/components/"]
+user_paths = []                     # example: ["^api/src/"]
+author = "@me"                      # 'ship unasked': whose clean, out-of-draft PRs must have a merge ask
+handed_off = {}                     # example: {"123" = "the platform team owns the merge now"}
 # While work moves from one runtime to another, a change to the old one alone is half done.
 # 'ship ready' blocks a PR that touches 'touch' paths and no 'need' path, unless its body has a line starting with 'line'.
 # [[ships.pairs]]
 # touch = "^runtime-old/"
 # need = "^runtime-new/"
 # line = "Runtime-new:"
+
+# 'factory shots PR IMAGE...': screenshots go to one images-only branch; the tags it prints point at the commit.
+[shots]
+worktree = ""                       # example: "~/worktrees/myrepo-screenshots" (git worktree add it on the branch)
+branch = "pr-screenshots"
 
 # 'factory pre-ready': the gates a draft pull request skips, read from the repo.
 [preready]

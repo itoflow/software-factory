@@ -193,9 +193,14 @@
 ### Screenshot proof quietly stopped
 **What happened.** Pull requests used to carry screenshots of the local run, and the owner liked them. A week later most carried none, and the check still passed. It counted any image in the section, so a review badge appended to the end of the body passed as a screenshot, and so did a link to a file on the agent's own disk. Each thread had also made its own screenshots branch by hand, so there was no easy way to do it right.
 **Rule.** Count only images the reader can open: embedded from the code host. Give agents one command that uploads screenshots and prints the tags to paste. A change outside the UI folders that a user still sees says so, and carries the same proof.
-**Check.** The pre-ready check counts only code-host images and names local paths; one upload command prints the tags.
+**Check.** `ship ready` counts only code-host images in the walk section and names local paths (`ships.ui_paths`, `ships.user_paths`); `factory shots` uploads screenshots and prints the tags.
 
 ### A pull request ready to merge waited unseen
 **What happened.** A thread marked a pull request ready and moved on. Its checks passed a few minutes later, and nothing told the Router. The owner found it by asking. The merge-ask check re-checked only asks already on the owner's list, so a ready pull request with no ask was invisible to it.
 **Rule.** Whoever marks a pull request ready watches its checks and sends the merge ask the moment it passes. The Router brings merge-ready work to the owner without being asked. A sweep finds clean, out-of-draft pull requests of ours that no merge ask covers.
-**Check.** The watch rule in [factory-ships](../../skills/factory-ships/SKILL.md). The sweep is not yet a `factory` command.
+**Check.** The watch rule in [factory-ships](../../skills/factory-ships/SKILL.md); `factory ship unasked --notify` in the Router's scan.
+
+### Ended stacks left their sidecar containers running
+**What happened.** Each local run of the product started a sandbox container and a proxy beside it. Ending the stack removed the sandboxes but not the proxies, and hundreds piled up. The repo's clean-up script matched container names with a pattern that a rename had made stale months earlier, so it reported nothing to remove.
+**Rule.** Whoever ends a stack removes, by id, every container it made, sidecars included, and says the count in the end note. A clean-up script that matches by name has a test with today's real names.
+**Check.** The end note in the stack hand-off; the name test in the product repo's clean-up script.

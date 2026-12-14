@@ -17,6 +17,7 @@ ships.agent_text_paths set, it also checks the agent text the PR adds (see agent
   factory ship launched ID [--watch-until +7d|YYYY-MM-DD]
   factory ship done ID | list | check [--rows]
   factory ship gate      (merge asks on the owner's list: pull the ones whose 'ready' no longer passes, close merged ones)
+  factory ship unasked [--notify]   (clean, out-of-draft pull requests of ours that no merge ask covers)
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ import subprocess
 import sys
 import time
 
-from . import agenttext, inherited, tracker
+from . import agenttext, inherited, proof, tracker
 from . import config as cfgmod
 from .timeutil import fmt, now, parse_when
 
@@ -111,6 +112,23 @@ class Git:
                 "checks": json.loads(checks or "[]"), "inherited": found,
                 "files": file_list, "body": v.get("body") or ""}
 
+    def open_prs(self, author: str) -> list[dict] | None:
+        rc, out = self._run("gh", "pr", "list", "--state", "open", "--author", author, "--limit", "200", "--json",
+                            "number,title,isDraft,mergeStateStatus,autoMergeRequest,headRefOid")
+        return None if rc else json.loads(out or "[]")
+
+    def in_queue(self, numbers: list[str]) -> set[str]:
+        repo = self.slug()
+        if not repo or not numbers:
+            return set()
+        o, n = repo.split("/", 1)
+        parts = " ".join(f"p{x}:pullRequest(number:{x}){{isInMergeQueue}}" for x in numbers)
+        rc, out = self._run("gh", "api", "graphql", "-f", f'query=query{{repository(owner:"{o}",name:"{n}"){{{parts}}}}}')
+        if rc:
+            return set()  # unknown: name them; a false alarm costs one look, a miss is what this catches
+        got = (json.loads(out).get("data") or {}).get("repository") or {}
+        return {k[1:] for k, v in got.items() if (v or {}).get("isInMergeQueue")}
+
     def required(self, repo: str, branch: str) -> set[str] | None:
         rc, out = self._run("gh", "api", f"repos/{repo}/rules/branches/{branch}", "-q",
                             '.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context')
@@ -180,7 +198,8 @@ def pair_blocks(d: dict, pairs: list[dict]) -> list[str]:
 
 
 def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
-                 ci_bases: list[str] | None = None, agent_text: dict | None = None) -> tuple[list[str], bool]:
+                 ci_bases: list[str] | None = None, agent_text: dict | None = None,
+                 proof_cfg: dict | None = None) -> tuple[list[str], bool]:
     counts = {b: d["checks"].count(b) for b in sorted(set(d["checks"]))}
     base = f" base={d['base']}" if d.get("base") else ""
     lines = [f"#{number}{base} head={d['head']} draft={str(d['draft']).lower()} merge={d['merge']} "
@@ -211,6 +230,8 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     if "UNKNOWN" in (d["merge"], d.get("mergeable")):
         lines.append("BLOCK: merge state unknown: GitHub has not computed mergeability; run again later")
     lines += pair_blocks(d, pairs or [])
+    if proof_cfg:
+        lines += proof.check(d.get("files", []), d.get("body", ""), proof_cfg)
     if agent_text and agent_text.get("agent_text_paths"):
         try:
             lines += agenttext.check(d.get("patches", []), d.get("body", ""), agent_text)
@@ -326,7 +347,7 @@ def gate(con, git, cfg) -> list[str]:
             if d is None:
                 out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
                 continue
-            lines, ok = ready_report(p, d, s.get("pairs", []), s.get("ci_bases", []))
+            lines, ok = ready_report(p, d, s.get("pairs", []), s.get("ci_bases", []), proof_cfg=s)
             missing = missing_lines(lines, f"{r['title']}\n{r['ask'] or ''}")
             if ok and not missing:
                 out.append(f"ok   {r['id']} #{p}")
@@ -348,6 +369,43 @@ def gate(con, git, cfg) -> list[str]:
     return out or ["merge gate: no merge asks on the owner's list"]
 
 
+def unasked(con, git, cfg, notify: bool = False) -> list[str]:
+    """Our open pull requests that are out of draft and clean on the code host (mergeable, required checks passed),
+    not set to merge or queued already, and named by no merge ask on the owner's list. A thread marked one ready and
+    moved on, its checks passed minutes later, and nothing told the Router: the owner found it by asking. With
+    notify, the Router hears once per pull request head, so a new push asks again. ships.handed_off lists pull
+    requests someone else now owns ({number = "why"})."""
+    s = cfg["ships"]
+    prs = git.open_prs(s.get("author") or "@me")
+    if prs is None:
+        return ["?? could not list open pull requests with gh"]
+    asked = {p for r in con.execute("SELECT * FROM items WHERE tier > 0 AND state IN ('open','waiting')") for p in merge_prs(r)}
+    skip = {str(k) for k, why in (s.get("handed_off") or {}).items() if str(why).strip()}
+    found = [p for p in prs if not p.get("isDraft") and p.get("mergeStateStatus") == "CLEAN" and not p.get("autoMergeRequest")
+             and str(p["number"]) not in asked | skip]
+    queued = git.in_queue([str(p["number"]) for p in found])
+    found = [p for p in found if str(p["number"]) not in queued]
+    if not found:
+        return ["none: every clean, out-of-draft pull request of ours has a merge ask or is queued"]
+    con.execute("CREATE TABLE IF NOT EXISTS unasked_seen (pr TEXT PRIMARY KEY, head TEXT NOT NULL)")
+    out, notices = [], []
+    for p in found:
+        n, head = str(p["number"]), (p.get("headRefOid") or "")[:11]
+        out.append(f"!! READY, NOT ASKED: #{n} {p.get('title', '')[:90]} (head {head})")
+        seen = con.execute("SELECT head FROM unasked_seen WHERE pr=?", (n,)).fetchone()
+        if notify and (not seen or seen[0] != head):
+            notices.append(f"READY, NOT ASKED: #{n} is out of draft and clean (head {head}) but no merge ask for it is on the "
+                           f"owner's list. Run 'factory ship ready {n}'; if it passes and its spec is approved, put the ask on the list now.")
+            con.execute("INSERT OR REPLACE INTO unasked_seen (pr, head) VALUES (?, ?)", (n, head))
+    con.commit()
+    if notices:
+        from . import bus
+        db = con.execute("PRAGMA database_list").fetchone()[2]
+        for text in notices:
+            bus.send(db, cfg["router"]["name"], text, WHO)
+    return out
+
+
 def main(argv=None, cfg=None, git=None) -> int:
     cfg = cfg or cfgmod.load()
     p = argparse.ArgumentParser(prog="factory ship", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -365,6 +423,8 @@ def main(argv=None, cfg=None, git=None) -> int:
     sub.add_parser("list")
     s = sub.add_parser("check"); s.add_argument("--rows", action="store_true")
     sub.add_parser("gate", help="re-check every merge ask on the owner's list; pull the ones that no longer pass")
+    s = sub.add_parser("unasked", help="our clean, out-of-draft pull requests with no merge ask on the owner's list")
+    s.add_argument("--notify", action="store_true", help="tell the Router, once per pull request head")
     a = p.parse_args(argv)
     con = connect(cfg.db)
     t = fmt(now())
@@ -376,6 +436,10 @@ def main(argv=None, cfg=None, git=None) -> int:
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
         print("\n".join(gate(con, git, cfg)))
         return 0
+    if a.cmd == "unasked":
+        git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
+        print("\n".join(unasked(con, git, cfg, a.notify)))
+        return 0
     if a.cmd == "ready":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
         text_cfg = cfg["ships"] if cfg["ships"].get("agent_text_paths") else None
@@ -383,7 +447,8 @@ def main(argv=None, cfg=None, git=None) -> int:
         if d is None:
             print(f"could not read pull request {a.number} with gh", file=sys.stderr)
             return 2
-        lines, ok = ready_report(a.number.lstrip("#"), d, cfg["ships"].get("pairs", []), cfg["ships"].get("ci_bases", []), text_cfg)
+        lines, ok = ready_report(a.number.lstrip("#"), d, cfg["ships"].get("pairs", []), cfg["ships"].get("ci_bases", []), text_cfg,
+                                 cfg["ships"])
         print("\n".join(lines))
         return 0 if ok else 1
     if a.cmd == "list":

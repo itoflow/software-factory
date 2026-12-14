@@ -68,7 +68,11 @@ watching (the launch step was seen working), done.
   send the merge ask to the Router. The Router puts every merge-ready pull
   request on the owner's list without waiting to be asked. A periodic sweep
   of your own open pull requests that are out of draft and clean on the code
-  host, with no merge ask and not already queued, catches any that slipped.
+  host, with no merge ask and not already queued, catches any that slipped:
+  `factory ship unasked --notify`.
+- Screenshots of the hand walk go in with `factory shots PR IMAGE...`, which
+  prints tags to paste into the body. `ship ready` counts only images from the
+  code host (`ships.ui_paths`, `ships.user_paths`).
 - During a move from one runtime to another, list the pair in `ships.pairs`:
   `ship ready` then blocks a change to the old side alone unless the PR body
   says why the new side needs nothing.

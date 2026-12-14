@@ -109,7 +109,11 @@ DEFAULTS: dict = {
                                  "gemini": "gemini"},
                     "retired": []},
     "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": [], "ci_bases": ["main"],
-              "agent_text_paths": [], "tool_description_files": [], "agent_text_allow": [], "known_base_failures": {}},
+              "agent_text_paths": [], "tool_description_files": [], "agent_text_allow": [], "known_base_failures": {},
+              "ui_paths": [], "user_paths": [], "image_hosts": "", "walk_heading": "Local stack walk",
+              "author": "@me", "handed_off": {}},
+    # factory shots: screenshots go to one branch that holds images only; tags point at the commit.
+    "shots": {"worktree": "", "branch": "pr-screenshots", "dir": "pr-shots", "slug": ""},
     # factory pre-ready: the gates a draft pull request skips. Paths are relative to the worktree.
     #   job + step_prefix: run every step of that CI job whose name starts with the prefix (read from the workflow file).
     #   Both empty: no CI steps, only pre-push hooks and 'extra'.
