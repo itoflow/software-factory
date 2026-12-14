@@ -91,6 +91,11 @@ watching (the launch step was seen working), done.
 - When every pull request is merged and on the release ref, `check --rows` opens
   a due row for the owner (the Router when none is set) and sends them one
   line: "released but not launched: do now: ...". Do it and tell the Router.
+- Check every shipping change on staging after it merges, on the path a user
+  takes, before it goes to production or its flag turns on. A local run before
+  merge is required and is never a substitute: staging has the real services,
+  data and configuration. Write what you ran and saw on the ship row. Tooling
+  that never ships has no staging step.
 - Mark `launched` only after you saw the step work in production.
 - When a change fixes an issue someone filed (a bug report, an agent's own
   escalation), name the issue in `--after-release` ("close issue #N once seen

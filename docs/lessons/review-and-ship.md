@@ -224,3 +224,8 @@
 **What happened.** The owner pressed for a fix to move faster. The Router kept the cross-family review, the architecture check and a short local walk, and the owner said that was right: speed should come from parallel work, never from dropped steps.
 **Rule.** Under time pressure, start the independent proof steps at once. Never skip a review, a re-review after fixes, or the real local run.
 **Check.** Prompt rule in the Router skill and the START_HERE template.
+
+### A local run counted as the last check
+**What happened.** Changes proved on a local stack were treated as tested. A local stack lacks staging's real services, data and configuration, and the owner ruled that every change is tested on staging after merge, with local testing no substitute.
+**Rule.** Local proof before merge, staging proof after merge, both before production or a flag turns on.
+**Check.** Prompt rule in the ships skill and the START_HERE template.
