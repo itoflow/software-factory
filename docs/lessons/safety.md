@@ -74,3 +74,8 @@
 **What happened.** A read-only probe asked a cloud service for an object by name, in the wrong namespace. On that service, asking for an object by name starts it, and starting it writes its schema. The read left a new, empty object in production.
 **Rule.** Where a read by name can create what it names, every read goes through one helper. The caller names the kind of object, never a raw namespace. The name must be on that kind's list, built from the system of record and never by hand. Only one SELECT, and a daily budget. A hook refuses any such call the helper did not build.
 **Check.** Prompt rule here. Our private copy has the helper, its tests and the hook.
+
+### A permission dialog held the Router all night
+**What happened.** A scan listed dead terminal sessions with the raw command to close each one. The Router ran it, the command needed a permission the Router did not have, and the dialog waited five hours for an owner who was asleep. Nothing else moved in that time.
+**Rule.** Every routine operation goes through a wrapper script the owner adds to the allowed commands once. The script carries its own safety check: it re-reads the state and refuses anything that is not plainly safe (a session that is live, attached, young or protected). Scans print the wrapper's command, never the raw one. The owner grants the wrapper; an agent never widens an allowed script on the owner's behalf.
+**Check.** Prompt rule in the Router skill. Our private copy has the wrapper and a test of its refusals.

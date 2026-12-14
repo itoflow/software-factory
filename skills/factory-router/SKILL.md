@@ -89,6 +89,10 @@ to answer it.
   check so the factory keeps it.
 - Keep private details in local owner-only notes with counts-only summaries in
   shared run reports, tracker rows, and bus messages.
+- Run factory operations only through wrapper scripts the owner has allowed,
+  each with its own safety check (close a session only if it is dead now).
+  Never print or run a raw command that raises a permission dialog: nobody
+  answers it at night, and the whole factory waits behind it.
 
 See [lessons for the Router and tracker](../../docs/lessons/tracker.md) and
 [roles](../../docs/explanation/roles.md).
