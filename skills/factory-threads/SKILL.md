@@ -14,8 +14,8 @@ it, and the owner can attach and type to any of them.
 
 | name | window | agent | model | effort | cwd | session_id | brief | areas |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| router | router | claude | opus | high | ~/code/app | | ~/.factory/briefs/router.md | |
-| builder | builder | claude | sonnet | high | ~/code/app-builder | | ~/.factory/briefs/builder.md | billing |
+| router | router | claude | <top model> | high | ~/code/app | | ~/.factory/briefs/router.md | |
+| builder | builder | claude | <build model> | high | ~/code/app-builder | | ~/.factory/briefs/builder.md | billing |
 
 - `name` is the thread's bus name and its owner name on tracker rows: one name everywhere.
 - `agent` picks the start and resume commands from `[agents.<agent>]` in the config.

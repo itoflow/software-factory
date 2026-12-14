@@ -77,7 +77,9 @@ cmd = 'codex {model_flag} -c model_reasoning_effort={effort} -a never -C {workdi
 
 # Model roles: which kind, model and effort you want for each job. 'factory run <role> NAME ...' uses them.
 # None is built in; name your own. Pair a builder with a reviewer from another family, and add a
-# specialist reviewer for work where one model is known to be stronger.
+# specialist reviewer for work where one model is known to be stronger. Cover four jobs: discovery,
+# architecture, build, adversarial review (skills/factory-models). This table is the only place a model is
+# named: prompts and charters name the role, so a better model is a one-line change here.
 # [roles.builder]
 # kind = "codex"
 # model = ""
@@ -176,7 +178,7 @@ approvals = ""                  # example: "~/.claude/skills/owner-mode/standing
 [cost]
 transcripts = "~/.claude/projects"
 # Price per million tokens by model family. Left empty, the sweep shows tokens only.
-# [cost.prices.opus]
+# [cost.prices.FAMILY]          # FAMILY as 'factory cost' prints it
 # input = 0.0
 # output = 0.0
 # cache_read = 0.0
