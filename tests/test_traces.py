@@ -32,6 +32,13 @@ def test_prevalence_against_the_prior_week_with_the_worst_examples(cfg):
     assert text.endswith("counters added in 7 days: 1 (owner caught first: 1, digest caught: 0)")
 
 
+def test_each_runtime_is_its_own_cohort():
+    t = {"counters": {"recompiled": {"bad_at": 1}}, "spread": [], "shares": {}}
+    rows = [dict(_run(0, recompiled=1, runtime="v1"), source="local"), dict(_run(1, recompiled=0, runtime="v2"), source="local"),
+            dict(_run(1, tokens=5), source="local")]          # a row without runtime keeps the run's runtime
+    assert sorted((c["kind"], c["lines"][0]["hit"]) for c in traces.cohorts(rows, t)) == [("strategy on v1", 1), ("strategy on v2", 0)]
+
+
 def test_a_bar_can_differ_by_source():
     t = {"counters": {"tokens": {"bad_at": 100, "by_source": {"staging": 500}}}, "spread": [], "shares": {}}
     rows = [dict(_run(0, tokens=400), source="staging"), dict(_run(0, tokens=400), source="local")]

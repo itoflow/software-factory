@@ -7,9 +7,10 @@ one running command, failed tools retried, discovery calls before the first acti
 tokens) and give traces.sources: read-only commands that print one JSON array of runs from the last 2 x {days}
 days, each marked with the week it started in:
 
-  [{"run": "<run id>", "kind": "chat", "week": "this", "compiles": 3, "tokens": 120000, "minutes": 4.5}, ...]
+  [{"run": "<run id>", "kind": "chat", "runtime": "v2", "week": "this", "compiles": 3, "tokens": 120000}, ...]
 
-Rows from two sources with the same source name and run merge (the larger value wins). The section shows
+Each (source, kind, runtime) is its own cohort, so a fix can be ranked by where the pattern clusters; runtime is
+optional. Rows from two sources with the same source name and run merge (the larger value wins). The section shows
 p50/p90 of the traces.spread columns, traces.shares as token-weighted percentages, and examples as pointers
 (<source>:t-<8 hex>, a hash of the run id), never run ids; the pointer -> run map stays in
 <home>/traces/pointers.json. The Planner maps each pattern that rose, or reaches a set share of runs, to open
@@ -39,9 +40,10 @@ def merge(rows: list[dict]) -> list[dict]:
     out: dict = {}
     for r in rows:
         m = out.setdefault((r["source"], r["run"]), {"source": r["source"], "run": r["run"], "kind": r.get("kind") or "",
-                                                      "week": r.get("week") or "this"})
+                                                      "runtime": "", "week": r.get("week") or "this"})
+        m["runtime"] = m["runtime"] or r.get("runtime") or ""
         for k, v in r.items():
-            if k not in ("source", "run", "kind", "week") and v is not None:
+            if k not in ("source", "run", "kind", "runtime", "week") and v is not None:
                 m[k] = max(float(v), float(m.get(k, v)))
     return list(out.values())
 
@@ -52,15 +54,15 @@ def pct(vals: list[float], p: float) -> float | None:
 
 
 def cohorts(rows: list[dict], cfg_traces: dict) -> list[dict]:
-    """Per (source, kind): run counts, each counter's prevalence with its worst examples, spread and shares."""
+    """Per (source, kind, runtime): run counts, each counter's prevalence with its worst examples, spread and shares."""
     groups: dict = {}
     for r in merge(rows):
-        groups.setdefault((r["source"], r["kind"]), {"this": [], "prior": []})[r["week"]].append(r)
+        groups.setdefault((r["source"], r["kind"], r["runtime"]), {"this": [], "prior": []})[r["week"]].append(r)
     out = []
-    for (src, kind), g in sorted(groups.items(), key=lambda kv: -len(kv[1]["this"])):
+    for (src, kind, rt), g in sorted(groups.items(), key=lambda kv: -len(kv[1]["this"])):
         if not g["this"]:
             continue
-        c = {"source": src, "kind": kind, "n": len(g["this"]), "prior_n": len(g["prior"]), "lines": [], "spread": {}, "shares": {}}
+        c = {"source": src, "kind": kind + (f" on {rt}" if rt else ""), "n": len(g["this"]), "prior_n": len(g["prior"]), "lines": [], "spread": {}, "shares": {}}
         for name, k in cfg_traces["counters"].items():
             bad = float(k.get("by_source", {}).get(src, k["bad_at"]))
             have = [r for r in g["this"] if name in r]
