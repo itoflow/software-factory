@@ -65,22 +65,28 @@ finding to the other rows and threads it touches, send a fault class to its
 three messages. Set `router.keep_informed = { planner = 4 }` so the sweep
 warns when the Router stops sending the Planner decisions and merges.
 
-## Trace waste flags (`factory traces`)
+## Trace cohorts (`factory traces`)
 
 The factory's own agents are not the only ones that waste work: the product's
-agents do too, and nobody reads every run. Name the waste you can count per run
-(compiles after a review already passed, polls of one running command, turns,
-tokens, failed tools retried, minutes from the ask to the result) in
-`traces.counters`, and give `traces.sources` read-only queries that print those
-counts per run. Set each threshold near the 95th to 99th percentile of a week of
-runs, or most runs get flagged and none get read. The digest then lists each run
-over a threshold once, as a pointer rather than its id, and asks the Planner to
-map it to open work and start one fresh run to read the trace.
+agents do too, and nobody reads every run. Reading one trace finds a lead; a
+change made from one trace tends to fit that run and nothing else. So name the
+waste you can count per run (compiles after a review already passed, polls of
+one running command, failed tools retried, discovery calls before the first
+action, forced fallbacks, turns, tokens) in `traces.counters`, and give
+`traces.sources` read-only queries that print those counts per run, marked
+with the week each run started in. Once a day the digest shows each pattern as
+X of N runs this week against the week before, with up to three example
+pointers, plus p50/p90 of minutes, tokens and turns.
+
+The Planner maps each pattern that rose, or that reaches a set share of runs,
+to open work and starts one fresh run per pattern that reads its examples
+together and names the common cause. Before anyone changes the agent, a prompt
+or an eval from one trace, ask for that finding's X of N.
 
 When the owner spots a waste first, add it as a counter with
-`caught_by = "owner"`. `factory traces --weekly` reports how many the owner
-caught first and how many the digest did: the digest is working when the second
-number grows and the first shrinks.
+`caught_by = "owner"`. The section's last line counts how many counters the
+owner caught first and how many the digest did: the digest is working when the
+second number grows and the first shrinks.
 
 ## The worktree reaper (`factory reap`)
 

@@ -176,16 +176,19 @@ planner = "planner"             # who links findings across rows and threads
 min_messages = 3
 prs = false                     # also list pull requests opened since the last pass
 
-[traces]                        # factory traces: agent runs over a waste threshold, added to the digest
-hours = 2
-# Each source is a read-only command printing [{"run": ..., "kind": ..., "<counter>": n}, ...] for the last {hours} hours.
-# sources = [{ name = "local", command = "psql -X -At \"$LOCAL_DB\" -f ~/.factory/traces.sql -v hours={hours}" }]
-# [traces.counters.compiles_after_ok]
-# threshold = 1                 # set near the 95th-99th percentile of a week of runs
+[traces]                        # factory traces: waste patterns as X of N runs, week over week, in the digest
+days = 7
+# Each source is a read-only command printing the runs started in the last 2 x {days} days:
+# [{"run": ..., "kind": ..., "week": "this" | "prior", "<counter>": n, "minutes": n, "tokens": n}, ...]
+# sources = [{ name = "local", command = "psql -X -At \"$LOCAL_DB\" -v days={days} -f ~/.factory/traces.sql" }]
+# spread = ["minutes", "tokens", "turns"]
+# shares = { "Reviewer share of tokens" = ["review_tokens", "tokens"] }
+# [traces.counters.recompiled_after_review]
+# bad_at = 1                    # a run counts once it reaches this
 # caught_by = "owner"           # "owner" when the owner spotted this waste before the digest did
 # since = "2026-01-01"
 # [traces.counters.tokens]
-# threshold = 8000000
+# bad_at = 8000000
 # by_source = { staging = 25000000 }   # a source that counts cache reads reads larger
 
 [memory]

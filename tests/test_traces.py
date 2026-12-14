@@ -5,40 +5,45 @@ from factory import bus, digest, traces
 
 
 def _cfg(cfg, rows):
-    cfg["traces"]["sources"] = [{"name": "local", "command": "query --hours {hours}"}]
-    cfg["traces"]["counters"] = {"compiles_after_ok": {"threshold": 1, "caught_by": "owner", "since": "2027-01-14"},
-                                 "tokens": {"threshold": 100, "by_source": {"staging": 500}}}
+    cfg["traces"]["sources"] = [{"name": "local", "command": "query --days {days}"}]
+    cfg["traces"]["counters"] = {"recompiled": {"bad_at": 1, "caught_by": "owner", "since": "2027-01-14"},
+                                 "tokens": {"bad_at": 100, "by_source": {"staging": 500}}}
+    cfg["traces"]["shares"] = {"Reviewer share of tokens": ["review_tokens", "tokens"]}
     out = json.dumps(rows)
     return lambda cmd, **kw: types.SimpleNamespace(returncode=0, stdout="banner\n" + out, stderr="")
 
 
-def test_flags_once_with_pointers_and_counts_the_week(cfg):
-    run = _cfg(cfg, [{"run": "run-secret", "kind": "strategy", "compiles_after_ok": 2},
-                     {"run": "run-secret", "tokens": 150}, {"run": "quiet", "tokens": 99}])
-    lines, n = traces.section(cfg, 2, now=1_800_000_000, run_fn=run)
-    text = "\n".join(lines)
-    assert n == 1 and "2 runs read, 1 newly flagged)" in text and "compiles_after_ok 2, tokens 150" in text
+def _run(i, week="this", **kw):
+    return dict({"run": f"run-secret-{week}-{i}", "kind": "strategy", "week": week}, **kw)
+
+
+def test_prevalence_against_the_prior_week_with_the_worst_examples(cfg):
+    rows = [_run(i, recompiled=i % 4, tokens=50, review_tokens=10, minutes=i) for i in range(20)]
+    rows += [_run(i, "prior", recompiled=int(i == 0), tokens=50) for i in range(10)]
+    rows += [{"run": "run-secret-this-0", "tokens": 150}]          # a second source row for the same run merges
+    run = _cfg(cfg, rows)
+    text = "\n".join(traces.section(cfg, 7, now=1_800_000_000, run_fn=run))
+    assert "**local strategy**: 20 runs (10)" in text
+    assert "- recompiled >= 1: 15/20 75% (1/10 10%) e.g. " in text and "- tokens >= 100: 1/20 5% (0/10 0%)" in text
+    assert "- p50/p90: minutes 10/18 (-/-)" in text and "Reviewer share of tokens: 18% (-)" in text
     assert "run-secret" not in text
-    assert json.loads((cfg.home / "traces" / "pointers.json").read_text()) == \
-        {traces.pointer("local", "run-secret"): {"source": "local", "run": "run-secret"}}
-    lines, n = traces.section(cfg, 2, now=1_800_000_000, run_fn=run)
-    assert n == 0 and "1 flagged in an earlier pass" in lines[0]
-    assert traces.weekly(cfg, now=1_800_000_060) == ["trace waste, 7 days: compiles_after_ok 1, tokens 1",
-                                                     "counters added this week: 1 (owner caught first: 1, digest caught: 0)"]
+    pmap = json.loads((cfg.home / "traces" / "pointers.json").read_text())
+    assert {v["run"] for v in pmap.values()} == {"run-secret-this-3", "run-secret-this-7", "run-secret-this-11", "run-secret-this-0"}
+    assert text.endswith("counters added in 7 days: 1 (owner caught first: 1, digest caught: 0)")
 
 
-def test_a_threshold_can_differ_by_source():
-    c = {"tokens": {"threshold": 100, "by_source": {"staging": 500}}}
-    rows = [{"source": "staging", "run": "a", "tokens": 400}, {"source": "local", "run": "b", "tokens": 400}]
-    assert [f["source"] for f in traces.flag(rows, c)] == ["local"]
+def test_a_bar_can_differ_by_source():
+    t = {"counters": {"tokens": {"bad_at": 100, "by_source": {"staging": 500}}}, "spread": [], "shares": {}}
+    rows = [dict(_run(0, tokens=400), source="staging"), dict(_run(0, tokens=400), source="local")]
+    assert {c["source"]: c["lines"][0]["hit"] for c in traces.cohorts(rows, t)} == {"staging": 0, "local": 1}
 
 
-def test_an_unreadable_source_is_named_and_flags_alone_send_the_digest(cfg):
+def test_the_digest_adds_cohorts_once_a_day_and_names_an_unreadable_source(cfg):
     _cfg(cfg, [])
     bad = lambda cmd, **kw: types.SimpleNamespace(returncode=1, stdout="", stderr="connection refused")
-    assert "- not read: local: not read (connection refused)" in traces.section(cfg, 2, run_fn=bad)[0]
-    flagged = lambda c, h: (["## Trace waste flags", "", "- local:t-0000abcd (chat): tokens 900"], 1)
-    out = digest.run(cfg, prs_fn=lambda c, s: [], traces_fn=flagged)
-    assert out.startswith("digest: wrote")
+    assert "- not read: local: not read (connection refused)" in traces.section(cfg, 7, run_fn=bad)
+    cohort = lambda c, days: ["## Trace cohorts", "", "**local chat**: 30 runs (25)"]
+    assert digest.run(cfg, prs_fn=lambda c, s: [], traces_fn=cohort).startswith("digest: wrote")
     [m] = bus.inbox(cfg.db, "planner")
-    assert "1 trace waste flags" in m["text"]
+    assert "Trace cohorts are in it" in m["text"]
+    assert "waiting" in digest.run(cfg, prs_fn=lambda c, s: [], traces_fn=cohort)    # not again the same day

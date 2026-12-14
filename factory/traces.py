@@ -1,22 +1,24 @@
-"""Trace waste flags: agent runs that went over a waste threshold, handed to the Planner. No model call.
+"""Trace cohorts: how often each kind of waste shows up across a week of agent runs. No model call.
 
-An agent product records its runs somewhere (event tables, logs). Each run can waste work in ways you can count:
-compiles after a review already passed, polls of one running command, turns, tokens, failed tools retried, minutes
-from the ask to the result. You name those counters and their thresholds in traces.counters; each source in
-traces.sources is a read-only command that prints one JSON array of runs for the last {hours} hours:
+One trace shows what one run did; a change made from one trace tends to fit that run and nothing else. So this
+counts each waste pattern across the whole cohort: X of N runs this week, against the week before, with a few
+example runs to read. You name the patterns in traces.counters (compiles after a review already passed, polls of
+one running command, failed tools retried, discovery calls before the first action, forced fallbacks, turns,
+tokens) and give traces.sources: read-only commands that print one JSON array of runs from the last 2 x {days}
+days, each marked with the week it started in:
 
-  [{"run": "<run id>", "kind": "chat", "compiles": 3, "tokens": 120000}, ...]
+  [{"run": "<run id>", "kind": "chat", "week": "this", "compiles": 3, "tokens": 120000, "minutes": 4.5}, ...]
 
-A run at or above a counter's threshold is flagged once. The digest prints a pointer (<source>:t-<8 hex>, a hash of
-the run id), never the run id, so the digest stays free of user data; the pointer -> run map stays in
-<home>/traces/pointers.json for whoever reads the trace. The Planner maps each flag to open work and starts one
-fresh run per flagged trace to find the waste's cause.
+Rows from two sources with the same source name and run merge (the larger value wins). The section shows
+p50/p90 of the traces.spread columns, traces.shares as token-weighted percentages, and examples as pointers
+(<source>:t-<8 hex>, a hash of the run id), never run ids; the pointer -> run map stays in
+<home>/traces/pointers.json. The Planner maps each pattern that rose, or reaches a set share of runs, to open
+work and starts one fresh run per pattern that reads its examples together.
 
-Every waste the owner spots before the digest does becomes a new counter with caught_by = "owner".
-'factory traces --weekly' counts flags per counter and owner-caught vs digest-caught counters for the week.
+Every waste the owner spots before the digest does becomes a new counter with caught_by = "owner"; the section's
+last line counts owner-caught vs digest-caught counters added in the week.
 
-  factory traces [--hours N]   print the section ('factory digest' adds it when traces.sources is set)
-  factory traces --weekly
+  factory traces [--days N]    print the section ('factory digest' adds it once a day when traces.sources is set)
 """
 from __future__ import annotations
 
@@ -29,98 +31,126 @@ import time
 from . import config as cfgmod
 
 
-def threshold(c: dict, source: str) -> float:
-    return float(c.get("by_source", {}).get(source, c["threshold"]))
-
-
 def pointer(source: str, run: str) -> str:
     return f"{source}:t-" + hashlib.sha1(f"{source}:{run}".encode()).hexdigest()[:8]
 
 
 def merge(rows: list[dict]) -> list[dict]:
-    """One row per (source, run): the larger count where two queries report the same counter."""
     out: dict = {}
     for r in rows:
-        m = out.setdefault((r["source"], r["run"]), {"source": r["source"], "run": r["run"], "kind": r.get("kind") or ""})
+        m = out.setdefault((r["source"], r["run"]), {"source": r["source"], "run": r["run"], "kind": r.get("kind") or "",
+                                                      "week": r.get("week") or "this"})
         for k, v in r.items():
-            if k not in ("source", "run", "kind") and v is not None:
+            if k not in ("source", "run", "kind", "week") and v is not None:
                 m[k] = max(float(v), float(m.get(k, v)))
     return list(out.values())
 
 
-def flag(rows: list[dict], counters: dict) -> list[dict]:
-    out = []
+def pct(vals: list[float], p: float) -> float | None:
+    v = sorted(vals)
+    return v[min(len(v) - 1, int(p * len(v)))] if v else None
+
+
+def cohorts(rows: list[dict], cfg_traces: dict) -> list[dict]:
+    """Per (source, kind): run counts, each counter's prevalence with its worst examples, spread and shares."""
+    groups: dict = {}
     for r in merge(rows):
-        hits = [(n, r[n]) for n, c in counters.items() if r.get(n) is not None and r[n] >= threshold(c, r["source"])]
-        if hits:
-            out.append({"pointer": pointer(r["source"], r["run"]), "source": r["source"], "run": r["run"],
-                        "kind": r["kind"], "hits": hits})
+        groups.setdefault((r["source"], r["kind"]), {"this": [], "prior": []})[r["week"]].append(r)
+    out = []
+    for (src, kind), g in sorted(groups.items(), key=lambda kv: -len(kv[1]["this"])):
+        if not g["this"]:
+            continue
+        c = {"source": src, "kind": kind, "n": len(g["this"]), "prior_n": len(g["prior"]), "lines": [], "spread": {}, "shares": {}}
+        for name, k in cfg_traces["counters"].items():
+            bad = float(k.get("by_source", {}).get(src, k["bad_at"]))
+            have = [r for r in g["this"] if name in r]
+            if not have:
+                continue
+            hit = sorted((r for r in have if r[name] >= bad), key=lambda r: -r[name])
+            prior = [r for r in g["prior"] if name in r]
+            c["lines"].append({"name": name, "bad_at": bad, "hit": len(hit), "of": len(have),
+                               "prior_hit": sum(r[name] >= bad for r in prior), "prior_of": len(prior),
+                               "examples": [(pointer(src, r["run"]), r["run"]) for r in hit[:3]]})
+        for s in cfg_traces["spread"]:
+            now_v, old_v = [r[s] for r in g["this"] if s in r], [r[s] for r in g["prior"] if s in r]
+            if now_v:
+                c["spread"][s] = (pct(now_v, .5), pct(now_v, .9), pct(old_v, .5), pct(old_v, .9))
+        for label, (num, den) in cfg_traces["shares"].items():
+            def share(rs):
+                d = sum(r.get(den, 0) for r in rs if num in r)
+                return 100 * sum(r[num] for r in rs if num in r) / d if d else None
+            if share(g["this"]) is not None:
+                c["shares"][label] = (share(g["this"]), share(g["prior"]))
+        out.append(c)
     return out
 
 
-def gather(cfg, hours: float, run_fn=subprocess.run) -> tuple[list[dict], list[str]]:
+def gather(cfg, days: int, run_fn=subprocess.run) -> tuple[list[dict], list[str]]:
     rows, notes = [], []
     for s in cfg["traces"]["sources"]:
         try:
-            r = run_fn(s["command"].format(hours=float(hours)), shell=True, capture_output=True, text=True, timeout=300)
+            r = run_fn(s["command"].format(days=days), shell=True, capture_output=True, text=True, timeout=600)
             if r.returncode:
-                raise RuntimeError((r.stderr or r.stdout).strip()[:160])
+                raise RuntimeError((r.stderr or r.stdout).strip()[-160:])
             got = json.JSONDecoder().raw_decode(r.stdout[r.stdout.index("["):])[0]
             rows += [dict(x, source=s["name"]) for x in got]
         except (RuntimeError, ValueError, subprocess.TimeoutExpired, OSError) as e:
-            notes.append(f"{s['name']}: not read ({str(e)[:120]})")
+            notes.append(f"{s['name']}: not read ({'timed out' if isinstance(e, subprocess.TimeoutExpired) else str(e)[:120]})")
     return rows, notes
 
 
-def weekly(cfg, now: float | None = None) -> list[str]:
-    now = now or time.time()
-    counters = cfg["traces"]["counters"]
-    seen: dict = {}
-    try:
-        for ln in cfg.home.joinpath("traces", "flags.jsonl").read_text().splitlines():
-            d = json.loads(ln)
-            if d["at"] >= now - 7 * 86400:
-                for h in d["hits"]:
-                    seen[h] = seen.get(h, 0) + 1
-    except OSError:
-        pass
-    day = time.strftime("%Y-%m-%d", time.gmtime(now - 7 * 86400))
-    new = [c for c in counters.values() if c.get("since", "") >= day]
-    owner = sum(c.get("caught_by") == "owner" for c in new)
-    return ["trace waste, 7 days: " + ", ".join(f"{n} {seen.get(n, 0)}" for n in counters),
-            f"counters added this week: {len(new)} (owner caught first: {owner}, digest caught: {len(new) - owner})"]
+def _f(x: float | None) -> str:
+    return "-" if x is None else f"{x / 1e6:.1f}M" if x >= 1e6 else f"{x:.0f}" if x >= 10 else f"{x:.2g}"
 
 
-def section(cfg, hours: float = 2, now: float | None = None, run_fn=subprocess.run) -> tuple[list[str], int]:
-    """The digest's section and how many runs it newly flagged."""
+def _rate(hit: int, of: int) -> str:
+    return f"{hit}/{of} {100 * hit / of:.0f}%" if of else "-"
+
+
+def section(cfg, days: int = 7, now: float | None = None, run_fn=subprocess.run) -> list[str]:
     now = now or time.time()
-    rows, notes = gather(cfg, hours, run_fn)
+    t = cfg["traces"]
+    rows, notes = gather(cfg, days, run_fn)
     d = cfg.home / "traces"
     d.mkdir(parents=True, exist_ok=True)
     try:
         pmap = json.loads((d / "pointers.json").read_text())
     except (OSError, ValueError):
         pmap = {}
-    flagged = flag(rows, cfg["traces"]["counters"])
-    new = [f for f in flagged if f["pointer"] not in pmap]   # a run that spans passes is flagged once
-    with open(d / "flags.jsonl", "a") as fh:
-        for f in new:
-            pmap[f["pointer"]] = {"source": f["source"], "run": f["run"]}
-            fh.write(json.dumps({"at": int(now), "pointer": f["pointer"], "hits": [h[0] for h in f["hits"]]}) + "\n")
+    lines = [f"## Trace cohorts: last {days} days (in brackets: the {days} days before)", ""]
+    for c in cohorts(rows, t):
+        lines.append(f"**{c['source']} {c['kind']}**: {c['n']} runs ({c['prior_n']})")
+        for ln in c["lines"]:
+            if ln["hit"] or ln["prior_hit"]:
+                pmap.update({p: {"source": c["source"], "run": run} for p, run in ln["examples"]})
+                ex = (" e.g. " + " ".join(p for p, _ in ln["examples"])) if ln["examples"] else ""
+                lines.append(f"- {ln['name']} >= {_f(ln['bad_at'])}: {_rate(ln['hit'], ln['of'])} ({_rate(ln['prior_hit'], ln['prior_of'])}){ex}")
+        if c["spread"]:
+            lines.append("- p50/p90: " + "; ".join(f"{s} {_f(a)}/{_f(b)} ({_f(x)}/{_f(y)})" for s, (a, b, x, y) in c["spread"].items()))
+        lines += [f"- {label}: {a:.0f}% ({'-' if b is None else f'{b:.0f}%'})" for label, (a, b) in c["shares"].items()]
     (d / "pointers.json").write_text(json.dumps(pmap))
-    again = len(flagged) - len(new)
-    lines = [f"## Trace waste flags (last {hours:g} h: {len(merge(rows))} runs read, {len(new)} newly flagged"
-             + (f", {again} flagged in an earlier pass" if again else "") + ")", ""]
-    lines += [f"- {f['pointer']} ({f['kind']}): " + ", ".join(f"{n} {v:g}" for n, v in f["hits"]) for f in new]
-    lines += [f"- not read: {n}" for n in notes] + [f"- {w}" for w in weekly(cfg, now)]
-    return lines, len(new)
+    day = time.strftime("%Y-%m-%d", time.gmtime(now - 7 * 86400))
+    new = [k for k in t["counters"].values() if k.get("since", "") >= day]
+    owner = sum(k.get("caught_by") == "owner" for k in new)
+    lines += [f"- not read: {n}" for n in notes]
+    lines += ["", f"counters added in 7 days: {len(new)} (owner caught first: {owner}, digest caught: {len(new) - owner})"]
+    return lines
+
+
+def due(cfg, now: float | None = None) -> bool:
+    """Once a UTC day: the cohorts move slowly, and the digest runs every few hours."""
+    today = time.strftime("%Y-%m-%d", time.gmtime(now or time.time()))
+    p = cfg.home / "traces" / "last_day"
+    if p.exists() and p.read_text().strip() == today:
+        return False
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(today)
+    return True
 
 
 def main(argv=None, cfg=None) -> int:
     cfg = cfg or cfgmod.load()
     p = argparse.ArgumentParser(prog="factory traces", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--hours", type=float, default=cfg["traces"]["hours"])
-    p.add_argument("--weekly", action="store_true")
-    a = p.parse_args(argv)
-    print("\n".join(weekly(cfg) if a.weekly else section(cfg, a.hours)[0]))
+    p.add_argument("--days", type=int, default=cfg["traces"]["days"])
+    print("\n".join(section(cfg, p.parse_args(argv).days)))
     return 0

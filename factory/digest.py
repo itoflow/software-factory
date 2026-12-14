@@ -58,11 +58,12 @@ def run(cfg, dry: bool = False, prs_fn=new_prs, traces_fn=None) -> str:
     top = max([m["id"] for m in msgs], default=st["last_id"])
     msgs = [m for m in msgs if m["sender"].lower() not in skip]
     prs = prs_fn(cfg, st["last_utc"]) if d["prs"] else []
-    trace, flagged = [], 0
+    trace = []
     if cfg["traces"]["sources"] and not dry:
         from . import traces
-        trace, flagged = (traces_fn or traces.section)(cfg, cfg["traces"]["hours"])
-    if len(msgs) < d["min_messages"] and not prs and not flagged:
+        if traces.due(cfg):
+            trace = (traces_fn or traces.section)(cfg, cfg["traces"]["days"])
+    if len(msgs) < d["min_messages"] and not prs and not trace:
         return f"digest: {len(msgs)} new message(s), {len(prs)} new pull request(s); waiting for {d['min_messages']}"
     stamp = fmt_s(bus.now_s())
     lines = [f"# Digest {stamp}", "", f"{len(msgs)} bus messages since #{st['last_id']}; {len(prs)} new pull requests.", ""]
@@ -81,8 +82,9 @@ def run(cfg, dry: bool = False, prs_fn=new_prs, traces_fn=None) -> str:
     bus.send(cfg.db, d["planner"], f"DIGEST: {len(msgs)} bus messages and {len(prs)} new pull requests in {path}. "
              "Link each finding to the other rows and threads it touches; send a fault class to its @area; "
              f"tell {cfg['router']['name']} the count you linked."
-             + (f" {flagged} trace waste flags: map each to open work and start one fresh run per flagged trace to find"
-                " the cause (the run behind each pointer is in the factory home's traces/pointers.json)." if flagged else ""),
+             + (" Trace cohorts are in it: map each waste pattern that rose, or reaches 5% of runs, to open work and"
+                " start one fresh run per pattern that reads its example traces together; never conclude from one trace"
+                " (the run behind each pointer is in the factory home's traces/pointers.json)." if trace else ""),
              WHO)
     _state_path(cfg).write_text(json.dumps({"last_id": top, "last_utc": stamp}))
     return f"digest: wrote {path}, told {d['planner']}"
