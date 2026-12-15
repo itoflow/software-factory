@@ -43,3 +43,11 @@ def test_an_interface_change_needs_real_calls_to_a_local_run():
     assert proof.check(files, "Interface-visible: no", ICFG)                          # no reason given
     assert proof.check(files, "User-visible: no - behind a flag that is off", ICFG)   # a caller is a user
     assert proof.check(files, "", {}) == []
+
+
+def test_an_agent_change_users_watch_in_an_activity_view_cannot_skip_it_with_a_bare_no():
+    cfg = dict(CFG, activity_paths=[r"^agent/runtime/"], activity_view="Run log")
+    files = ["agent/runtime/subagents.ts"]
+    assert any("Run log" in x for x in proof.check(files, "User-visible: no - internal delivery fix", cfg))
+    assert proof.check(files, "User-visible: no - Run log shows the same steps; only retry timing changed", cfg) == []
+    assert any("User-visible" in x for x in proof.check(files, "Summary", cfg))

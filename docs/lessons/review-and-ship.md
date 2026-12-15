@@ -215,6 +215,11 @@
 **Rule.** A change to such a server shows real calls to a local run: the loopback endpoint and the calls, with the flag on. A caller is a user, so "User-visible: no" does not excuse it; only a reasoned "Interface-visible: no" does.
 **Check.** `ship ready` blocks a change to `ships.interface_paths` without a "Real call proof" section or that line.
 
+### An agent fix said "User-visible: no" while users watch the agent's steps
+**What happened.** A fix to how a scheduled agent hands work to a helper reached the owner with no screenshots and "User-visible: no". The product shows each run's steps to its users in an activity view, so the failure and the fix were both on screen.
+**Rule.** When users can read an agent's steps, a fix to those steps is user-visible: show the activity view before and after. "User-visible: no" must name that view and say why it does not show the change.
+**Check.** `ship ready` blocks a change to `ships.activity_paths` whose "User-visible: no" does not name `ships.activity_view`.
+
 ### Specs for changes that never reach production
 **What happened.** Fixes to the local development stack each waited on a written spec and the owner's approval, the same path as a production feature, while the gaps they fixed kept interrupting the owner's own testing.
 **Rule.** Local development tooling that never ships skips the spec: build it, prove it on a local run, get a cross-family review, and ask to merge. The list of such paths stays narrow; one file outside it means the spec path.

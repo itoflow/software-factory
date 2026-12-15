@@ -89,3 +89,8 @@
 **What happened.** The cleanup kept a finished, read run window open while its pane had changed in the last ten minutes, judged by the terminal's activity time. An idle agent interface writes to the terminal every second without changing a character, so almost every window looked active and the hourly pass closed none: dozens of finished windows stayed open until the owner noticed.
 **Rule.** Judge a window idle by its visible text: unchanged since a snapshot taken at least ten minutes ago. Close finished windows whose result the owner has read.
 **Check.** `factory watch` closes a run window once its run-done row is done and its text has held for `watch.close_quiet_s`.
+
+### A tight cap set before any run crossed it
+**What happened.** A hop limit on agent messages was set low before any agent had looped. Ordinary work started to hit it, and the owner asked why it was not higher.
+**Rule.** Start a new cap or guardrail (message hops, turns, polls, read budgets) as a generous circuit breaker that stops an unbounded run without choking ordinary work. Measure where real runs land, such as a trace cohort's p90, and tighten only when runs cross it again and again. Do not fence before you see the cattle run.
+**Check.** Prompt rule. `factory traces` gives the distribution to set a cap from.
