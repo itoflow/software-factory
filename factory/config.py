@@ -42,7 +42,7 @@ DEFAULTS: dict = {
     # factory digest: hand new bus traffic (and new pull requests) to the Planner thread.
     "digest": {"planner": "planner", "min_messages": 3, "skip_senders": ["watch", "ship-check", "promise", "digest", "lanes", "liveness"], "prs": False},
     # factory traces: agent runs over a waste threshold, added to the digest. See factory/traces.py.
-    "traces": {"days": 7, "sources": [], "counters": {}, "spread": ["minutes", "tokens", "turns"], "shares": {}, "splits": {}},
+    "traces": {"days": 7, "sources": [], "counters": {}, "spread": ["minutes", "tokens", "turns"], "shares": {}, "splits": {}, "cuts": []},
     "watch": {"dialog_after_s": 180, "run_idle_s": 1200, "notify": True, "close_read_runs": True, "close_quiet_s": 600},
     "disk": {"path": "/", "min_free_gb": 20, "alert_cooldown_s": 21600, "recover_margin_gb": 5},
     # factory reap: worktrees with no open PR and no commits younger than this are candidates.

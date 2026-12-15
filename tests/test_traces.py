@@ -68,3 +68,33 @@ def test_the_digest_adds_cohorts_once_a_day_and_names_an_unreadable_source(cfg):
     [m] = bus.inbox(cfg.db, "planner")
     assert "Trace cohorts are in it" in m["text"]
     assert "waiting" in digest.run(cfg, prs_fn=lambda c, s: [], traces_fn=cohort)    # not again the same day
+
+
+def test_one_run_is_one_row_across_aliases_and_a_stale_copy():
+    from factory import traces
+    rows = [{"source": "s", "run": "r1", "kind": "job", "aliases": ["seg-a", "seg-b"], "compiles": 1, "started": 50},
+            {"source": "s", "run": "seg-b", "kind": "job", "turns": 7, "started": 40},
+            {"source": "s", "run": "r1", "kind": "job", "stale_copy": 1, "compiles": 9}]
+    [m] = traces.merge(rows)
+    assert (m["run"], m["compiles"], m["turns"], m["started"]) == ("r1", 1, 7, 40)
+
+
+def test_a_line_names_its_busiest_group_day_and_splits_at_a_named_change():
+    from factory import traces
+    day = 1_800_000_000.0
+    rows = [{"source": "s", "run": f"r{i}", "kind": "job", "week": "this", "started": day + i * 3600,
+             "group": "a" if i < 3 else "b", "waste": 1} for i in range(4)]
+    cfg = {"counters": {"waste": {"bad_at": 1}}, "spread": [], "shares": {},
+           "cuts": [{"source": "s", "at": "2027-01-15T10:30:00Z", "label": "the fix"}]}
+    [c] = traces.cohorts(rows, cfg)
+    ln = c["lines"][0]
+    assert (ln["hit"], ln["top_group_day"], ln["cuts"]) == (4, 3, [("the fix", 3, 3, 1, 1)])
+
+
+def test_a_threshold_can_differ_per_source_and_kind():
+    from factory import traces
+    rows = [{"source": "s", "run": "a", "kind": "chat", "week": "this", "turns": 12},
+            {"source": "s", "run": "b", "kind": "job", "week": "this", "turns": 12}]
+    cfg = {"counters": {"turns": {"bad_at": 10, "by_source": {"s:job": 50}}}, "spread": [], "shares": {}}
+    got = {c["kind"]: c["lines"][0]["hit"] for c in traces.cohorts(rows, cfg)}
+    assert got == {"chat": 1, "job": 0}

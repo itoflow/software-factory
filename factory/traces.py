@@ -27,6 +27,20 @@ A source that knows every run (a billing table) but not every trace should still
 whose trace it could read with "traced": 1. The cohort line then says how many runs it can see inside, so a rate
 from a third of the runs never reads as the whole week's.
 
+Count what the run did, not what its log order suggests. Two runtimes can write the same step's events in a
+different order (one writes a review before the result it reviewed, the other after), so count a repeated step
+from the start of its call. A retry is the same call with the same input after a failure; a different command
+after an error is ordinary debugging.
+
+One run, one row. When a run's events sit in two stores, or a run restarts under a new id, give the row the run's
+own id and list the others in "aliases"; a row from an older copy of the same run sets "stale_copy": 1 and is
+dropped when a newer row exists.
+
+A rise from one bad session should read as that before anyone studies it: rows that carry "group" (the machine or
+session that ran them) and "started" (epoch seconds) add 'top group-day X/N' to a line with 3 or more hits. A change
+that lands inside the week goes in traces.cuts ({source, at: ISO time, label}); each counter line then adds its rate
+before and after. Thresholds can differ per source or per "source:kind" in a counter's by_source.
+
 Every waste the owner spots before the digest does becomes a new counter with caught_by = "owner"; the section's
 last line counts owner-caught vs digest-caught counters added in the week.
 
@@ -35,6 +49,7 @@ last line counts owner-caught vs digest-caught counters added in the week.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import hashlib
 import json
 import subprocess
@@ -48,15 +63,35 @@ def pointer(source: str, run: str) -> str:
 
 
 def merge(rows: list[dict]) -> list[dict]:
+    """One row per (source, run): aliases join a run's other ids, a stale copy gives way to a newer row, and where two
+    rows report the same column the larger value wins (the earliest for 'started')."""
+    alias = {(r["source"], a): r["run"] for r in rows for a in r.get("aliases") or ()}
+    key = lambda r: (r["source"], alias.get((r["source"], r["run"]), r["run"]))  # noqa: E731
+    fresh = {key(r) for r in rows if not r.get("stale_copy")}
     out: dict = {}
     for r in rows:
-        m = out.setdefault((r["source"], r["run"]), {"source": r["source"], "run": r["run"], "kind": r.get("kind") or "",
-                                                      "runtime": "", "week": r.get("week") or "this"})
+        k = key(r)
+        if r.get("stale_copy") and k in fresh:
+            continue
+        m = out.setdefault(k, {"source": r["source"], "run": k[1], "kind": r.get("kind") or "", "runtime": "",
+                               "week": r.get("week") or "this"})
         m["runtime"] = m["runtime"] or r.get("runtime") or ""
-        for k, v in r.items():
-            if k not in ("source", "run", "kind", "runtime", "week") and v is not None:
-                m[k] = max(float(v), float(m.get(k, v)))
+        for c, v in r.items():
+            if c == "group":
+                m.setdefault("group", v)
+            elif c not in ("source", "run", "kind", "runtime", "week", "aliases", "stale_copy") and v is not None:
+                m[c] = (min if c == "started" else max)(float(v), float(m.get(c, v)))
     return list(out.values())
+
+
+def top_group_day(hit: list[dict]) -> int | None:
+    keys = [(r["group"], time.strftime("%Y-%m-%d", time.gmtime(r["started"]))) for r in hit if "group" in r and "started" in r]
+    return max(keys.count(k) for k in set(keys)) if keys else None
+
+
+def _cuts(cfg_traces: dict, src: str) -> list[tuple[str, float]]:
+    return [(c["label"], datetime.fromisoformat(c["at"].replace("Z", "+00:00")).timestamp())
+            for c in cfg_traces.get("cuts", []) if c.get("source") in (src, "*")]
 
 
 def pct(vals: list[float], p: float) -> float | None:
@@ -76,8 +111,13 @@ def cohorts(rows: list[dict], cfg_traces: dict) -> list[dict]:
         traced = any("traced" in r for r in g["this"] + g["prior"])
         c = {"source": src, "kind": kind + (f" on {rt}" if rt else ""),
              "traced": (sum("traced" in r for r in g["this"]), sum("traced" in r for r in g["prior"])) if traced else None, "n": len(g["this"]), "prior_n": len(g["prior"]), "lines": [], "spread": {}, "shares": {}}
+        timed = [r for r in g["this"] if "started" in r]
+        splits = [(label, [r for r in timed if r["started"] < at], [r for r in timed if r["started"] >= at])
+                  for label, at in _cuts(cfg_traces, src)]
+        splits = [s for s in splits if s[1] and s[2]]
         for name, k in cfg_traces["counters"].items():
-            bad = float(k.get("by_source", {}).get(src, k["bad_at"]))
+            bys = k.get("by_source", {})
+            bad = float(bys.get(f"{src}:{kind}", bys.get(src, k["bad_at"])))
             have = [r for r in g["this"] if name in r]
             if not have:
                 continue
@@ -85,7 +125,11 @@ def cohorts(rows: list[dict], cfg_traces: dict) -> list[dict]:
             prior = [r for r in g["prior"] if name in r]
             c["lines"].append({"name": name, "bad_at": bad, "hit": len(hit), "of": len(have),
                                "prior_hit": sum(r[name] >= bad for r in prior), "prior_of": len(prior),
-                               "examples": [(pointer(src, r["run"]), r["run"]) for r in hit[:3]]})
+                               "examples": [(pointer(src, r["run"]), r["run"]) for r in hit[:3]],
+                               "top_group_day": top_group_day(hit),
+                               "cuts": [(label, sum(r[name] >= bad for r in b if name in r), sum(name in r for r in b),
+                                         sum(r[name] >= bad for r in a if name in r), sum(name in r for r in a))
+                                        for label, b, a in splits]})
         for s in cfg_traces["spread"]:
             now_v, old_v = [r[s] for r in g["this"] if s in r], [r[s] for r in g["prior"] if s in r]
             if now_v:
@@ -152,7 +196,11 @@ def section(cfg, days: int = 7, now: float | None = None, run_fn=subprocess.run)
             if ln["hit"] or ln["prior_hit"]:
                 pmap.update({p: {"source": c["source"], "run": run} for p, run in ln["examples"]})
                 ex = (" e.g. " + " ".join(p for p, _ in ln["examples"])) if ln["examples"] else ""
-                lines.append(f"- {ln['name']} >= {_f(ln['bad_at'])}: {_rate(ln['hit'], ln['of'])} ({_rate(ln['prior_hit'], ln['prior_of'])}){ex}")
+                cut = "".join(f"; before {lb} {_rate(bh, bo)}, after {_rate(ah, ao)}" for lb, bh, bo, ah, ao in ln["cuts"])
+                top = ln["top_group_day"]
+                conc = f"; top group-day {top}/{ln['hit']}" if top and ln["hit"] >= 3 else ""
+                lines.append(f"- {ln['name']} >= {_f(ln['bad_at'])}: {_rate(ln['hit'], ln['of'])} "
+                             f"({_rate(ln['prior_hit'], ln['prior_of'])}){cut}{conc}{ex}")
         if c["spread"]:
             lines.append("- p50/p90: " + "; ".join(f"{s} {_f(a)}/{_f(b)} ({_f(x)}/{_f(y)})" for s, (a, b, x, y) in c["spread"].items()))
         lines += [f"- {label}: {a:.0f}% ({'-' if b is None else f'{b:.0f}%'})" for label, (a, b) in c["shares"].items()]

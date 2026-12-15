@@ -57,11 +57,12 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `digest.min_messages` | `3` | Fewer new messages (and no new pull requests): wait for the next pass. |
 | `digest.skip_senders` | watch, ship-check, promise, digest | Machine senders left out of the digest. |
 | `digest.prs` | `false` | Also list pull requests opened since the last pass (`gh pr list` in `ships.repo`). |
-| `traces.sources` | none | Read-only commands, `{name, command}`, that print one JSON array of the runs started in the last 2 x `{days}` days: `run`, `kind`, optional `runtime`, `week` (`this` or `prior`), and `traced: 1` on the runs whose trace the source could read and one number per counter or spread column. |
-| `traces.counters` | none | `NAME = {bad_at, by_source, caught_by, since}`: the section counts runs at or above `bad_at` (or the source's value in `by_source`). `caught_by` is `owner` or `digest`. |
+| `traces.sources` | none | Read-only commands, `{name, command}`, that print one JSON array of the runs started in the last 2 x `{days}` days: `run`, `kind`, optional `runtime`, `week` (`this` or `prior`), and `traced: 1` on the runs whose trace the source could read and one number per counter or spread column. Optional: `aliases` (the run's other ids, such as a restarted segment's), `stale_copy: 1` (a row from an older copy, dropped when a newer row of the run exists), `group` (the machine or session that ran it) and `started` (epoch seconds). |
+| `traces.counters` | none | `NAME = {bad_at, by_source, caught_by, since}`: the section counts runs at or above `bad_at` (or the value in `by_source` for `source:kind`, then for `source`). A line with 3 or more hits from rows that carry `group` and `started` adds `top group-day X/N`. `caught_by` is `owner` or `digest`. |
 | `traces.spread` | minutes, tokens, turns | Columns shown as p50/p90, this week and the week before. |
 | `traces.shares` | none | `LABEL = [part, whole]`: a share summed over the cohort, such as a reviewer's share of tokens. |
 | `traces.splits` | none | `LABEL = {outcome, by, at}`: the outcome's rate (a 0 or 1 column) for runs with `by` at or above `at`, and below it. Use it to put work that looks wasteful, such as reading before acting, beside the result it should buy. |
+| `traces.cuts` | `[]` | `{source, at, label}` (`source` may be `*`, `at` an ISO time): a change inside the week. Each counter line adds its rate before and after it. Remove one once it is older than the comparison week. |
 | `traces.days` | `7` | The cohort window; the week before is the comparison. |
 | `watch.dialog_after_s` | `180` | A pane on a dialog this long goes on the owner's view. |
 | `watch.run_idle_s` | `1200` | A run window unchanged this long, without `last.md`, gets a fallback. |
