@@ -40,7 +40,7 @@ import time
 
 from . import agenttext, inherited, proof, tracker
 from . import config as cfgmod
-from .timeutil import fmt, now, parse_when
+from .timeutil import fmt, now, parse_ts, parse_when
 
 WHO = "ship-check"
 SCHEMA = """CREATE TABLE IF NOT EXISTS ships (
@@ -124,6 +124,17 @@ class Git:
         rc, out = self._run("gh", "pr", "list", "--state", "open", "--author", author, "--limit", "200", "--json",
                             "number,title,isDraft,mergeStateStatus,autoMergeRequest,headRefOid,files")
         return None if rc else json.loads(out or "[]")
+
+    def open_prs_detail(self, author: str) -> list[dict] | None:
+        """Open pull requests by author with what a stall needs: checks rollup, open threads, conflicts, last commit."""
+        repo = self.slug()
+        if not repo:
+            return None
+        q = ("query($q:String!){search(query:$q,type:ISSUE,first:100){nodes{... on PullRequest{number title isDraft "
+             "mergeable mergeStateStatus headRefOid isInMergeQueue autoMergeRequest{enabledAt} labels(first:20){nodes{name}} "
+             "reviewThreads(first:100){nodes{isResolved}} commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}}}}}}")
+        rc, out = self._run("gh", "api", "graphql", "-f", f"query={q}", "-f", f"q=repo:{repo} is:pr is:open author:{author}")
+        return None if rc else [x for x in json.loads(out)["data"]["search"]["nodes"] if x]
 
     def in_queue(self, numbers: list[str]) -> set[str]:
         repo = self.slug()
@@ -454,6 +465,74 @@ def unasked(con, git, cfg, notify: bool = False) -> list[str]:
     return out
 
 
+def _stall(p: dict, at, ready_h: float, draft_h: float) -> tuple[str, int] | None:
+    commit = ((p.get("commits") or {}).get("nodes") or [{}])[-1].get("commit") or {}
+    if not commit.get("committedDate"):
+        return None
+    quiet = int((at - parse_ts(commit["committedDate"])).total_seconds() // 3600)
+    if p.get("isDraft"):
+        return ("draft", quiet) if quiet >= draft_h else None
+    why = []
+    if (commit.get("statusCheckRollup") or {}).get("state") in ("FAILURE", "ERROR"):
+        why.append("failing checks")
+    threads = sum(1 for t in (p.get("reviewThreads") or {}).get("nodes") or [] if not t.get("isResolved"))
+    if threads:
+        why.append(f"{threads} unresolved thread(s)")
+    if p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY":
+        why.append("conflicts")
+    return (", ".join(why), quiet) if why and quiet >= ready_h else None
+
+
+def stalled(con, git, cfg, notify: bool = False) -> list[str]:
+    """Our open pull requests that went quiet: out of draft and blocked (a failing check, an open review thread or a
+    conflict) with no commit for ships.stalled_ready_hours, or a draft with none for ships.stalled_draft_hours. The
+    merge-ready sweep saw only clean ones, so a blocked pull request dropped off every list until the owner asked
+    about it. Hand-offs and pull requests carrying ships.parked_label are left out. With notify the Router gets one
+    digest and each owner (the owner of the newest open row naming "#N") one line, once per pull request head a day."""
+    s = cfg["ships"]
+    prs = git.open_prs_detail(s.get("author") or "@me")
+    if prs is None:
+        return ["?? could not list open pull requests with gh"]
+    skip = {str(k) for k, why in (s.get("handed_off") or {}).items() if str(why).strip()}
+    parked = (s.get("parked_label") or "").lower()
+    at = now()
+    found = []
+    for p in prs:
+        labels = {(x.get("name") or "").lower() for x in (p.get("labels") or {}).get("nodes") or []}
+        if str(p["number"]) in skip or (parked and parked in labels) or p.get("isInMergeQueue") or p.get("autoMergeRequest"):
+            continue
+        hit = _stall(p, at, s.get("stalled_ready_hours", 6), s.get("stalled_draft_hours", 24))
+        if hit:
+            found.append((p, *hit))
+    if not found:
+        return ["none: no open pull request of ours is blocked and quiet, and no draft is quiet"]
+    con.execute("CREATE TABLE IF NOT EXISTS stalled_seen (key TEXT PRIMARY KEY)")
+    rows = con.execute("SELECT owner, title || ' ' || coalesce(ask,'') || ' ' || coalesce(notes,'') FROM items "
+                       "WHERE state IN ('open','waiting') AND owner IS NOT NULL ORDER BY updated_utc DESC").fetchall()
+    out, fresh, day = [], {}, f"{at:%Y-%m-%d}"
+    for p, why, quiet in found:
+        n = str(p["number"])
+        who = next((o for o, text in rows if re.search(rf"#{n}\b", text or "")), None)
+        line = f"#{n} ({why}, quiet {quiet}h)"
+        out.append(f"!! STALLED {line}: {p.get('title', '')[:80]} owner={who or 'unknown'}")
+        key = f"{n}:{(p.get('headRefOid') or '')[:11]}:{day}"
+        if notify and not con.execute("SELECT 1 FROM stalled_seen WHERE key=?", (key,)).fetchone():
+            fresh.setdefault(who, []).append(line)
+            con.execute("INSERT INTO stalled_seen (key) VALUES (?)", (key,))
+    con.commit()
+    if fresh:
+        from . import bus
+        db = con.execute("PRAGMA database_list").fetchone()[2]
+        tail = ("Push the fix, answer the threads, or say on the pull request why it waits; hand it off in ships.handed_off "
+                "or label it parked.")
+        bus.send(db, cfg["router"]["name"], "STALLED: " + " | ".join(f"{w or 'no owner, assign one'}: " + "; ".join(v)
+                                                                       for w, v in fresh.items()) + ". " + tail, WHO)
+        for w, v in fresh.items():
+            if w:
+                bus.send(db, w, "STALLED, yours: " + "; ".join(v) + ". " + tail, WHO)
+    return out
+
+
 def main(argv=None, cfg=None, git=None) -> int:
     cfg = cfg or cfgmod.load()
     p = argparse.ArgumentParser(prog="factory ship", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -476,6 +555,8 @@ def main(argv=None, cfg=None, git=None) -> int:
     sub.add_parser("gate", help="re-check every merge ask on the owner's list; pull the ones that no longer pass")
     s = sub.add_parser("unasked", help="our clean, out-of-draft pull requests with no merge ask on the owner's list")
     s.add_argument("--notify", action="store_true", help="tell the Router, once per pull request head")
+    s = sub.add_parser("stalled", help="our open pull requests that are blocked and quiet, and drafts that are quiet")
+    s.add_argument("--notify", action="store_true", help="tell the Router and each owner, once per head a day")
     a = p.parse_args(argv)
     con = connect(cfg.db)
     t = fmt(now())
@@ -496,6 +577,10 @@ def main(argv=None, cfg=None, git=None) -> int:
     if a.cmd == "unasked":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
         print("\n".join(unasked(con, git, cfg, a.notify)))
+        return 0
+    if a.cmd == "stalled":
+        git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
+        print("\n".join(stalled(con, git, cfg, a.notify)))
         return 0
     if a.cmd == "ready":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])

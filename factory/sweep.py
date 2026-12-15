@@ -96,6 +96,7 @@ def run(cfg, ships: bool = True, cost: bool = True) -> tuple[list[str], bool]:
             out += ["   " + x for x in owed]
             out += ["   merge gate: " + x for x in shipsmod.gate(scon, git, cfg) if x.startswith(("PULLED", "DONE", "??"))]
             out += ["   unasked: " + x for x in shipsmod.unasked(scon, git, cfg, notify=True) if x.startswith(("!!", "??"))]
+            out += ["   stalled: " + x for x in shipsmod.stalled(scon, git, cfg, notify=True) if x.startswith(("!!", "??"))][:15]
             from . import specgate
             out += ["   spec gate: " + x for x in specgate.gate(scon, cfg)]
         except Exception as e:

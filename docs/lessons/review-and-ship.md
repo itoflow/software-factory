@@ -200,6 +200,16 @@
 **Rule.** Whoever marks a pull request ready watches its checks and sends the merge ask the moment it passes. The Router brings merge-ready work to the owner without being asked. A sweep finds clean, out-of-draft pull requests of ours that no merge ask covers.
 **Check.** The watch rule in [factory-ships](../../skills/factory-ships/SKILL.md); `factory ship unasked --notify` in the Router's scan.
 
+### A blocked pull request dropped off every list
+**What happened.** A pull request marked ready had a failing check and two open review threads. Nobody pushed to it for more than a day. The merge-ready sweep looked only at clean pull requests, so nothing named it until the owner remembered it.
+**Rule.** No open pull request goes quiet unseen. One that is blocked with no commit for hours, or a draft quiet for a day, is named to its owner and the Router daily until someone pushes, answers, hands it off or parks it on purpose.
+**Check.** `factory ship stalled --notify` in the Router's scan (`ships.stalled_ready_hours`, `ships.stalled_draft_hours`, `ships.parked_label`).
+
+### Most pull requests of one day went back to their builders
+**What happened.** In one day the owner sent most pull requests back. A fix rested on a fault seen only on a local run. Screenshots were embedded but nobody had looked at them: one showed a raw internal id, another an unexplained error banner. "Not walked" lines were taken on trust, and agent-behaviour changes were walked only with seeded data or direct calls. Two changes went untested because their feature flag was off on the local run; one of them forced the flag on in a working copy and called that proof.
+**Rule.** Specs and reviews of fixes and guards carry 14 to 30 days of production and staging counts. Reviewers open every screenshot. "Not walked" names a blocker the reviewer checks. Agent-behaviour changes get a plain-words walk on a real model. A flag off locally is a local-run gap to fix, never a reason to skip proof.
+**Check.** The review bar template (production premise, open every screenshot, "not walked" is a claim).
+
 ### Ended stacks left their sidecar containers running
 **What happened.** Each local run of the product started a sandbox container and a proxy beside it. Ending the stack removed the sandboxes but not the proxies, and hundreds piled up. The repo's clean-up script matched container names with a pattern that a rename had made stale months earlier, so it reported nothing to remove.
 **Rule.** Whoever ends a stack removes, by id, every container it made, sidecars included, and says the count in the end note. A clean-up script that matches by name has a test with today's real names.

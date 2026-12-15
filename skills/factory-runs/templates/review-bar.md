@@ -24,4 +24,10 @@ more areas express the same concept (Rule of Two) with no single owner, design
 and extract the shared component now — or require a neutral seam plus a filed
 consolidation row when sweeping every caller exceeds scope.
 
+**Production premise.** A spec or review of a bug fix, retry, guard or limit carries production and staging counts for the last 14 to 30 days (how often, for whom, and the query that counted it) and the cause found there. A fault seen only on a local run is a local-run bug until those counts show it in staging or production; a fix built on local evidence alone is a FIX finding.
+
+**Open every screenshot.** Look at each image in the pull request, not only that one is embedded. A raw internal or vendor id on screen, cut-off text, an error banner the change does not explain, or a loss of craft is a FIX. Name the image and what you saw.
+
+**"Not walked" is a claim.** Each "not walked" or "could not test" line names the exact blocker and what showed it; check it yourself. A blocker that is not real, or a local-run gap someone could fix, is a FIX. A change to agent behaviour also needs a walk in the product on a real model, asked in plain words with no hint of the expected answer; a seeded or direct-call walk is not that walk. A feature flag that is off on the local run is never the reason: turn it on locally, and treat a flag check edited in a working copy as a local-run gap, not proof.
+
 **Guard against overengineering.** Reviewers, whichever family they come from, tend to raise theoretical edge cases and ask for guards, retries, settings and layers to cover them. Mark those LIMIT, not FIX, and say so plainly. A finding is a FIX only when its Seen, Repro and Reach lines hold up; the author adopts nothing just because it was raised.

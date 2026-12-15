@@ -172,6 +172,9 @@ class FakeHost:
     def in_queue(self, numbers):
         return self._queued & set(numbers)
 
+    def open_prs_detail(self, author):
+        return self._prs
+
 
 def _pr(n, draft=False, state="CLEAN", head="a" * 40):
     return {"number": n, "title": f"pr {n}", "isDraft": draft, "mergeStateStatus": state, "autoMergeRequest": None, "headRefOid": head}
@@ -236,3 +239,29 @@ def test_a_release_without_the_staging_check_is_named_and_local_tooling_is_exemp
     out = ships.check(con, git, ships_cfg=dict(cfg["ships"], local_paths=[r"^scripts/local-stack/"]))
     assert any(x.startswith("RELEASED WITHOUT STAGING CHECK") and " app:" in x for x in out)
     assert any(x.startswith("RELEASED, NOT LAUNCHED  tool") for x in out)
+
+
+def _detail(n, draft=False, hours_ago=10, rollup="SUCCESS", threads=0, mergeable="MERGEABLE", labels=(), head="a" * 40):
+    from factory.timeutil import fmt, now
+    import datetime as dt
+    when = fmt(now() - dt.timedelta(hours=hours_ago))
+    return {"number": n, "title": f"pr {n}", "isDraft": draft, "mergeable": mergeable, "mergeStateStatus": "BLOCKED",
+            "headRefOid": head, "isInMergeQueue": False, "autoMergeRequest": None,
+            "labels": {"nodes": [{"name": x} for x in labels]}, "reviewThreads": {"nodes": [{"isResolved": False}] * threads},
+            "commits": {"nodes": [{"commit": {"committedDate": when, "statusCheckRollup": {"state": rollup}}}]}}
+
+
+def test_stalled_names_blocked_quiet_prs_and_quiet_drafts_and_tells_router_and_owner_once(cfg):
+    con = ships.connect(cfg.db)
+    tracker.add(con, "build-1", "test", "build for #1", owner="builder")
+    cfg["ships"]["handed_off"] = {"6": "a teammate owns it now"}
+    host = FakeHost([_detail(1, rollup="FAILURE"), _detail(2, threads=2), _detail(3, mergeable="CONFLICTING"),
+                     _detail(4, rollup="FAILURE", hours_ago=2), _detail(5, draft=True, hours_ago=30),
+                     _detail(6, rollup="FAILURE"), _detail(7, rollup="FAILURE", labels=("parked",)), _detail(8),
+                     _detail(9, draft=True, hours_ago=5)])
+    out = ships.stalled(con, host, cfg, notify=True)
+    assert [x.split()[2] for x in out] == ["#1", "#2", "#3", "#5"]
+    assert "#1 (failing checks, quiet 10h)" in out[0] and out[0].endswith("owner=builder")
+    ships.stalled(con, host, cfg, notify=True)
+    got = sorted(r[0] for r in con.execute("SELECT recipient FROM messages WHERE text LIKE 'STALLED%'"))
+    assert got == ["builder", cfg["router"]["name"]]

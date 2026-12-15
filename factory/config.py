@@ -113,7 +113,8 @@ DEFAULTS: dict = {
     "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": [], "ci_bases": ["main"],
               "agent_text_paths": [], "tool_description_files": [], "agent_text_allow": [], "known_base_failures": {},
               "ui_paths": [], "user_paths": [], "interface_paths": [], "activity_paths": [], "activity_view": "", "call_heading": "Real call proof", "local_paths": [], "staging": True, "staging_since": "", "image_hosts": "", "walk_heading": "Local stack walk",
-              "author": "@me", "handed_off": {}},
+              "author": "@me", "handed_off": {},
+              "stalled_ready_hours": 6, "stalled_draft_hours": 24, "parked_label": "parked"},
     # factory shots: screenshots go to one branch that holds images only; tags point at the commit.
     "shots": {"worktree": "", "branch": "pr-screenshots", "dir": "pr-shots", "slug": ""},
     # factory pre-ready: the gates a draft pull request skips. Paths are relative to the worktree.

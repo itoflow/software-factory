@@ -99,3 +99,8 @@
 **What happened.** A weekly usage count came from a product-analytics tool. A cross-check against the server's own request log disagreed: the analytics project also took events from a test site, and it missed users whose browsers send no analytics.
 **Rule.** A number the owner steers by comes from the system of record, with the team's own accounts left out. Analytics serves for paths and behaviour, filtered to the live site.
 **Check.** Prompt rule in the measuring lane's brief; the scoreboard line names its source.
+
+### The care sweep called a day quiet after an email went out
+**What happened.** The product sent a priority client an email whose headline gave a share of capital and a share of risk. The lane that sweeps client care reported the day as quiet: it read errors, escalations and broken runs, not what was sent. The owner saw the email first and expected the lane to have checked its numbers.
+**Rule.** A care sweep reads what was delivered to priority users (emails, notifications, reports) since the last sweep. It re-computes each headline number from the source data and says verified, wrong (with the right number) or could not check (why). A wrong number already sent goes to the Router at once. Without this, the sweep is not quiet.
+**Check.** Prompt rule in the care lane's charter.
