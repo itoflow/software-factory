@@ -198,8 +198,10 @@ def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: st
             raise ValueError(str(e)) from None
     task_dir.mkdir(parents=True)
     (task_dir / "prompt.md").write_text(prompt_text(cfg, name, brief, bar, task_dir, rounds["text"], bar_text=bar_text))
-    if rounds["key"] or pr == "none":
-        review_rounds.record(str(task_dir), rounds["key"] or "none", rounds["round"], triage, smell, rounds["text"])
+    if rounds["key"]:
+        review_rounds.record(str(task_dir), rounds["key"], rounds["round"], triage, smell, rounds["text"])
+    else:
+        (task_dir / "review_key").write_text("none\n")
     (task_dir / "started").write_text(fmt_s(now()) + "\n")
     (task_dir / "owner").write_text((owner or os.environ.get("FACTORY_WHO") or cfg["router"]["name"]) + "\n")
     (task_dir / "kind").write_text(kind + "\n")

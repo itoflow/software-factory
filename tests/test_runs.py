@@ -189,3 +189,14 @@ def test_a_second_review_of_a_pull_request_needs_the_triage_and_is_scoped(cfg, t
         runs.launch(cfg, "codex", "followup-pasted-bar", str(tmp_path), str(pf_bar), effort="high", bar="off")
     runs.launch(cfg, "codex", "spec-check", str(tmp_path), str(pf), effort="high", pr="none")
     assert cfg.path("runs", "spec-check", "review_key").read_text().strip() == "none"
+    # Narrowed review_names: a completed non-review run ('preview') persists review_key=none so history never reclassifies it
+    cfg["runs"]["review_names"] = r"^review-"
+    pf_prev = tmp_path / "preview.md"
+    pf_prev.write_text("Preview the diff of PR #4.\n")
+    runs.launch(cfg, "codex", "preview", str(tmp_path), str(pf_prev), effort="high")
+    assert cfg.path("runs", "preview", "review_key").read_text().strip() == "none"
+    (cfg.path("runs", "preview") / "last.md").write_text("diff summary\n")
+    pf_rev = tmp_path / "review4.md"
+    pf_rev.write_text("Review PR #4.\n")
+    runs.launch(cfg, "codex", "review-first", str(tmp_path), str(pf_rev), effort="high")
+    assert cfg.path("runs", "review-first", "review_round").read_text().strip() == "1"
