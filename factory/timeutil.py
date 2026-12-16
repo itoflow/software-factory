@@ -16,7 +16,10 @@ def fmt(t: dt.datetime) -> str:
 
 
 def fmt_s(t: dt.datetime) -> str:
-    return t.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return t.astimezone(_UTC_39).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+_UTC_39 = dt.timezone.utc  # noqa: UP017 - dt.UTC needs Python 3.11; the board reads fmt_s from an older cron Python too
 
 
 def parse_ts(ts: str) -> dt.datetime:

@@ -22,7 +22,7 @@ def setup(cfg):
 def make(cfg, panes_by_window, clock, sent, killed=None):
     return Watcher(cfg, capture_fn=lambda target: panes_by_window.get(target.split(":", 1)[1]),
                    windows_fn=lambda: list(panes_by_window), send_fn=lambda t, x: sent.append((t, x)),
-                   notify_fn=lambda *a: None, clock=clock,
+                   notify_fn=lambda *a: None, clock=clock, mode_fn=lambda target: False,
                    kill_fn=lambda t: (killed.append(t) if killed is not None else None) or True)
 
 
@@ -339,3 +339,43 @@ def test_a_run_still_working_renews_its_owner_leases(setup):
     make(cfg, {"builder": BUSY, "router": IDLE_CLAUDE, "run-long": BUSY}, Clock(t0.timestamp() + 25 * 60), [] ).run()
     row = con.execute("SELECT lease_until FROM board").fetchone()
     assert row[0] == board.fmt_s(t0 + dt.timedelta(minutes=55))
+
+
+def test_board_work_waits_while_the_thread_has_unread_mail(setup):
+    from factory import board
+    cfg = setup
+    t0 = bus.now_s()
+    board.post(board.connect(cfg.db), "router", "builder", "job", at=t0)
+    bus.send(cfg.db, "builder", "PAUSE", sender="router", at=t0)
+    sent = []
+    make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 200), sent).run()
+    assert sent == [("factory:builder", nudge_line("builder"))]  # the mail line only
+
+
+def test_a_board_error_does_not_stop_the_pass(setup, monkeypatch):
+    import sqlite3
+
+    from factory import board
+    cfg = setup
+    monkeypatch.setattr(board, "free_lanes", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("locked")))
+    bus.send(cfg.db, "builder", "x", sender="router")
+    sent = []
+    log = make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, Clock(bus.now_s().timestamp() + 200), sent).run()
+    assert sent == [("factory:builder", nudge_line("builder"))] and any("BOARD-ERROR" in x for x in log)
+    assert cfg.path("watch.heartbeat").exists()
+
+
+def test_a_board_send_that_fails_leaves_the_rest_of_the_pass_running(setup):
+    import subprocess
+
+    from factory import board
+    cfg = setup
+    t0 = bus.now_s()
+    board.post(board.connect(cfg.db), "router", "builder", "job", at=t0)
+
+    def closed(target, text):
+        raise subprocess.CalledProcessError(1, "tmux")
+    w = Watcher(cfg, capture_fn=lambda target: IDLE_CLAUDE, windows_fn=lambda: ["builder", "router"], send_fn=closed,
+                notify_fn=lambda *a: None, clock=Clock(t0.timestamp() + 10), mode_fn=lambda target: False)
+    log = w.run()
+    assert any("BOARD-SEND-FAILED builder" in x for x in log) and cfg.path("watch.heartbeat").exists()

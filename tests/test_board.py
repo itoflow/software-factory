@@ -33,14 +33,52 @@ def test_a_task_waits_until_everything_it_follows_is_done(con):
     assert board.claim(con, "reviewer", "reviewer", at=T0)["title"] == "review the fix"
 
 
-def test_a_lapsed_lease_goes_back_to_the_lane_and_is_reported_once(con):
+def test_a_lapsed_lease_goes_back_to_the_lane_and_is_reported_until_told(con):
     t = board.post(con, "planner", "builder", "job", at=T0)
     board.claim(con, "builder", "builder", "30m", at=T0)
     assert board.claim(con, "builder-2", "builder", at=T0 + dt.timedelta(minutes=29)) is None
-    assert [r["id"] for r in board.lapsed(con, at=T0 + dt.timedelta(minutes=31))] == [t]
+    notices = board.lapsed(con, at=T0 + dt.timedelta(minutes=31))
+    assert [(r["task_id"], r["lease_owner"]) for r in notices] == [(t, "builder")]
+    assert len(board.lapsed(con, at=T0 + dt.timedelta(minutes=32))) == 1  # looking does not mark it told
+    board.told(con, notices[0]["n"])
     assert board.lapsed(con, at=T0 + dt.timedelta(minutes=32)) == []
     row = board.claim(con, "builder-2", "builder", at=T0 + dt.timedelta(minutes=33))
     assert (row["lease_owner"], row["claims"], row["lapses"]) == ("builder-2", 2, 1)
+
+
+def test_a_lease_taken_over_before_any_scan_still_reports_and_a_second_lapse_reports_again(con):
+    board.post(con, "planner", "builder", "job", at=T0)
+    board.claim(con, "builder", "builder", "30m", at=T0)
+    board.claim(con, "builder-2", "builder", "30m", at=T0 + dt.timedelta(minutes=31))  # straight takeover
+    board.claim(con, "builder-3", "builder", "30m", at=T0 + dt.timedelta(minutes=62))
+    owners = [r["lease_owner"] for r in board.lapsed(con, at=T0 + dt.timedelta(minutes=63))]
+    assert owners == ["builder", "builder-2"]
+
+
+def test_renewing_never_revives_a_lapsed_lease_nor_shortens_a_long_one(con):
+    t = board.post(con, "planner", "builder", "job", at=T0)
+    board.claim(con, "builder", "builder", "2h", at=T0)
+    board.renew(con, "builder", lease="30m", at=T0 + dt.timedelta(minutes=2))
+    assert board._get(con, t)["lease_until"] == "2027-01-14T12:00:00Z"
+    assert board.renew(con, "builder", at=T0 + dt.timedelta(hours=2, seconds=1)) == []
+    with pytest.raises(board.BoardError):
+        board.renew(con, "builder", t, at=T0 + dt.timedelta(hours=2, seconds=1))
+
+
+def test_a_blank_lane_or_a_comma_in_an_id_is_refused(con):
+    with pytest.raises(board.BoardError):
+        board.post(con, "planner", "", "job")
+    with pytest.raises(board.BoardError):
+        board.post(con, "planner", "builder", "job", task_id="a,b")
+
+
+def test_free_lanes_skips_a_lane_whose_thread_holds_a_live_lease(con):
+    board.post(con, "planner", "builder", "one", at=T0)
+    board.post(con, "planner", "builder", "two", at=T0)
+    board.post(con, "planner", "reviewer", "three", at=T0)
+    assert board.free_lanes(con, T0) == {"builder": 2, "reviewer": 1}
+    board.claim(con, "builder", "builder", at=T0)
+    assert board.free_lanes(con, T0) == {"reviewer": 1}
 
 
 def test_renewing_keeps_the_task_and_only_the_holder_may_renew(con):
@@ -92,3 +130,25 @@ def test_cli_claim_prints_the_brief_and_exits_3_when_nothing_is_ready(tmp_path, 
     out = capsys.readouterr().out
     assert "leased to builder" in out and "do the thing" in out
     assert board.main(["--who", "builder", "claim", "--lane", "builder"]) == 3
+
+
+def test_tasks_posted_in_one_second_are_claimed_in_posting_order(con):
+    for title in ("first", "second", "third"):
+        board.post(con, "planner", "builder", title, task_id={"first": "z", "second": "b10", "third": "a"}[title], at=T0)
+    assert [board.claim(con, "builder", "builder", at=T0)["title"] for _ in range(3)] == ["first", "second", "third"]
+
+
+def test_a_release_from_a_lapsed_holder_cannot_undo_a_takeover(con, monkeypatch):
+    t = board.post(con, "planner", "builder", "job", at=T0)
+    board.claim(con, "builder", "builder", "30m", at=T0)
+    real_get = board._get
+
+    def get_then_taken_over(c, task_id):   # another thread takes the task over between the read and the write
+        row = real_get(c, task_id)
+        board.claim(c, "builder-2", "builder", "2h", at=T0 + dt.timedelta(minutes=31))
+        return row
+    monkeypatch.setattr(board, "_get", get_then_taken_over)
+    with pytest.raises(board.BoardError):
+        board.release(con, "builder", t, "late", at=T0 + dt.timedelta(minutes=31))
+    monkeypatch.setattr(board, "_get", real_get)
+    assert board._get(con, t)["lease_owner"] == "builder-2"

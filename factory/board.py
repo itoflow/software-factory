@@ -26,8 +26,10 @@ import sqlite3
 import sys
 import time
 
+from .timeutil import fmt_s
+
 # Python 3.9 compatible on purpose: an owner's cron may run an older system Python, and the board is read from there.
-UTC = dt.timezone.utc  # noqa: UP017 - dt.UTC needs Python 3.11; the board is also read from 3.9
+UTC = dt.timezone.utc  # noqa: UP017 - dt.UTC needs Python 3.11
 
 LEASE = "30m"
 SCHEMA = """
@@ -37,6 +39,9 @@ CREATE TABLE IF NOT EXISTS board (
   claims INTEGER NOT NULL DEFAULT 0, lapses INTEGER NOT NULL DEFAULT 0, lapse_told INTEGER NOT NULL DEFAULT 0,
   result TEXT, created_utc TEXT NOT NULL, updated_utc TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_board_lane ON board(lane, state, created_utc);
+CREATE TABLE IF NOT EXISTS board_lapses (
+  n INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, lane TEXT, title TEXT, poster TEXT, lease_owner TEXT,
+  lease_until TEXT, told_utc TEXT);
 CREATE TABLE IF NOT EXISTS board_events (
   n INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, at_utc TEXT NOT NULL, who TEXT, text TEXT NOT NULL);
 """
@@ -52,9 +57,6 @@ class BoardError(Exception):
 def now() -> dt.datetime:
     return dt.datetime.now(UTC).replace(microsecond=0)
 
-
-def fmt_s(t: dt.datetime) -> str:
-    return t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def span(text: str) -> dt.timedelta:
@@ -87,7 +89,11 @@ def _get(con, task_id: str):
 def post(con, who: str, lane: str, title: str, brief: str | None = None, after: list[str] | None = None,
          task_id: str | None = None, at: dt.datetime | None = None) -> str:
     at = at or now()
-    after = [a for a in (after or []) if a]
+    after = [a.strip() for a in (after or []) if a.strip()]
+    if not (lane or "").strip() or not (title or "").strip():
+        raise BoardError("a task needs a lane and a title", 2)
+    if task_id is not None and (not task_id.strip() or "," in task_id):
+        raise BoardError("a task id must be non-empty and hold no comma", 2)
     con.execute("BEGIN IMMEDIATE")
     try:
         for a in after:
@@ -114,46 +120,73 @@ _CLAIMABLE = """lane=? AND (state='ready' OR (state='claimed' AND lease_until < 
   AND NOT EXISTS (SELECT 1 FROM board d WHERE instr(',' || board.after || ',', ',' || d.id || ',') > 0 AND d.state != 'done')"""
 
 
+def _record_lapses(con, t: str, lane: str | None = None) -> None:
+    """Note each lease that ran out once, as a notice for its poster, before anyone can take the task over."""
+    cond, args = ("lane=? AND ", [lane]) if lane is not None else ("", [])
+    con.execute(f"""INSERT INTO board_lapses(task_id, lane, title, poster, lease_owner, lease_until)
+        SELECT id, lane, title, poster, lease_owner, lease_until FROM board
+        WHERE {cond}state='claimed' AND lease_until < ? AND lapse_told=0""", (*args, t))
+    con.execute(f"UPDATE board SET lapse_told=1 WHERE {cond}state='claimed' AND lease_until < ? AND lapse_told=0", (*args, t))
+
+
+def _write(con, fn):
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        out = fn()
+        con.execute("COMMIT")
+        return out
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+
+
 def claim(con, who: str, lane: str, lease: str = LEASE, at: dt.datetime | None = None):
-    """One task for this lane, leased to who, or None. One statement, so two threads never get the same task."""
+    """One task for this lane, leased to who, or None. One UPDATE picks and takes it, so two threads never share one."""
     at = at or now()
     t = fmt_s(at)
-    row = con.execute(f"""UPDATE board SET state='claimed', lease_owner=?, lease_until=?, claims=claims+1,
-        lapses=lapses + (state='claimed'), lapse_told=CASE WHEN state='claimed' THEN lapse_told ELSE 0 END, updated_utc=?
-        WHERE id = (SELECT id FROM board WHERE {_CLAIMABLE} ORDER BY created_utc, id LIMIT 1)
-        RETURNING *""", (who, fmt_s(at + span(lease)), t, lane, t)).fetchone()
-    if row:
-        _log(con, row["id"], who, f"claimed until {row['lease_until']}", at)
-    return row
+
+    def go():
+        _record_lapses(con, t, lane)
+        row = con.execute(f"""UPDATE board SET state='claimed', lease_owner=?, lease_until=?, claims=claims+1,
+            lapses=lapses + (state='claimed'), lapse_told=0, updated_utc=?
+            WHERE id = (SELECT id FROM board WHERE {_CLAIMABLE} ORDER BY created_utc, rowid LIMIT 1)
+            RETURNING *""", (who, fmt_s(at + span(lease)), t, lane, t)).fetchone()
+        if row:
+            _log(con, row["id"], who, f"claimed until {row['lease_until']}", at)
+        return row
+    return _write(con, go)
 
 
 def renew(con, who: str, task_id: str | None = None, lease: str = LEASE, at: dt.datetime | None = None) -> list[str]:
-    """Extend who's lease on one task, or on every task who holds (task_id None)."""
+    """Extend who's live leases (one task, or all of them). A lease that already ran out is not revived: the task
+    belongs to its lane again. A longer lease is never shortened."""
     at = at or now()
-    until = fmt_s(at + span(lease))
-    if task_id:
-        row = _get(con, task_id)
-        if row["state"] != "claimed" or row["lease_owner"] != who:
-            raise BoardError(f"{task_id} is not leased to {who}")
-        ids = [task_id]
-    else:
-        ids = [r[0] for r in con.execute("SELECT id FROM board WHERE state='claimed' AND lease_owner=?", (who,))]
-    for i in ids:
-        con.execute("UPDATE board SET lease_until=?, updated_utc=? WHERE id=?", (until, fmt_s(at), i))
+    t, until = fmt_s(at), fmt_s(at + span(lease))
+    cond, args = ("AND id=?", [task_id]) if task_id else ("", [])
+    ids = [r[0] for r in con.execute(
+        f"""UPDATE board SET lease_until=max(lease_until, ?), updated_utc=?
+            WHERE state='claimed' AND lease_owner=? AND lease_until >= ? {cond} RETURNING id""",
+        (until, t, who, t, *args)).fetchall()]
+    if task_id and not ids:
+        raise BoardError(f"{task_id} holds no live lease for {who}")
     return ids
 
 
 def _finish(con, who: str, task_id: str, state: str, text: str, at: dt.datetime | None) -> None:
     at = at or now()
+    t = fmt_s(at)
     row = _get(con, task_id)
     if row["state"] in ("done", "dropped"):
         raise BoardError(f"{task_id} is already {row['state']}")
-    if row["state"] == "claimed" and row["lease_owner"] not in (who, None) and row["poster"] != who \
-            and (row["lease_until"] or "") >= fmt_s(at):
+    if row["state"] == "claimed" and row["lease_owner"] != who and row["poster"] != who and (row["lease_until"] or "") >= t:
         raise BoardError(f"{task_id} is leased to {row['lease_owner']} until {row['lease_until']}")
-    con.execute("UPDATE board SET state=?, result=?, lease_owner=CASE WHEN ?='ready' THEN NULL ELSE lease_owner END, "
-                "lease_until=CASE WHEN ?='ready' THEN NULL ELSE lease_until END, updated_utc=? WHERE id=?",
-                (state, text, state, state, fmt_s(at), task_id))
+    # Only if nobody claimed it since we read it: a takeover in between must not lose its new lease.
+    n = con.execute("""UPDATE board SET state=?, result=?, lease_owner=CASE WHEN ?='ready' THEN NULL ELSE lease_owner END,
+        lease_until=CASE WHEN ?='ready' THEN NULL ELSE lease_until END, updated_utc=?
+        WHERE id=? AND state=? AND lease_owner IS ? AND lease_until IS ?""",
+                    (state, text, state, state, t, task_id, row["state"], row["lease_owner"], row["lease_until"])).rowcount
+    if n != 1:
+        raise BoardError(f"{task_id} changed hands while you finished it; run show {task_id}")
     _log(con, task_id, who, f"{'released' if state == 'ready' else state}: {text}", at)
 
 
@@ -167,20 +200,34 @@ def release(con, who: str, task_id: str, text: str, at: dt.datetime | None = Non
 
 def ready(con, lane: str | None = None, at: dt.datetime | None = None) -> list:
     t = fmt_s(at or now())
-    if lane:
-        return con.execute(f"SELECT * FROM board WHERE {_CLAIMABLE} ORDER BY created_utc, id", (lane, t)).fetchall()
-    return [r for ln in [x[0] for x in con.execute("SELECT DISTINCT lane FROM board")] for r in ready(con, ln, at)]
+    if lane is not None:
+        return con.execute(f"SELECT * FROM board WHERE {_CLAIMABLE} ORDER BY created_utc, rowid", (lane, t)).fetchall()
+    lanes = [x[0] for x in con.execute("SELECT DISTINCT lane FROM board WHERE state IN ('ready','claimed')")]
+    return [r for ln in lanes for r in ready(con, ln, at)]
 
 
-def lapsed(con, at: dt.datetime | None = None, mark: bool = True) -> list:
-    """Claimed tasks whose lease ran out and nobody has been told about yet; marks them told."""
+def free_lanes(con, at: dt.datetime | None = None) -> dict:
+    """lane -> tasks it could claim now, for lanes whose thread holds no live lease (a thread mid-task is left alone)."""
     t = fmt_s(at or now())
-    rows = con.execute("SELECT * FROM board WHERE state='claimed' AND lease_until < ? AND lapse_told=0 ORDER BY lease_until",
-                       (t,)).fetchall()
-    if mark:
-        for r in rows:
-            con.execute("UPDATE board SET lapse_told=1 WHERE id=?", (r["id"],))
-    return rows
+    busy = set()
+    for lane, owner in con.execute("SELECT lane, lease_owner FROM board WHERE state='claimed' AND lease_until >= ?", (t,)):
+        busy.update((lane, owner))
+    out: dict = {}
+    for r in ready(con, None, at):
+        if r["lane"] not in busy:
+            out[r["lane"]] = out.get(r["lane"], 0) + 1
+    return out
+
+
+def lapsed(con, at: dt.datetime | None = None) -> list:
+    """Notices not yet delivered: one per lease that ran out. Mark each with told() once its message is sent."""
+    t = fmt_s(at or now())
+    _write(con, lambda: _record_lapses(con, t))
+    return con.execute("SELECT * FROM board_lapses WHERE told_utc IS NULL ORDER BY n").fetchall()
+
+
+def told(con, n: int, at: dt.datetime | None = None) -> None:
+    con.execute("UPDATE board_lapses SET told_utc=? WHERE n=?", (fmt_s(at or now()), n))
 
 
 def _line(r) -> str:
@@ -237,6 +284,7 @@ def main(argv=None) -> int:
 
 
 def _who(a) -> str:
+    a.who = (a.who or "").strip()
     if not a.who:
         raise BoardError("set --who NAME or FACTORY_WHO", 2)
     return a.who
@@ -274,8 +322,8 @@ def _run(con, a) -> int:
         rows = con.execute("SELECT * FROM board WHERE state='claimed' ORDER BY lane, lease_until").fetchall()
         print("\n".join(_line(r) + (" LAPSED" if r["lease_until"] < t else "") for r in rows) or "no leases")
     elif a.cmd == "lapsed":
-        for r in lapsed(con):
-            print(f"{r['id']}\t{r['lane']}\t{r['lease_owner']}\t{r['poster']}\t{r['title']}")
+        for r in lapsed(con):   # looking does not mark them told: the watcher does, once it has sent each one
+            print(f"{r['task_id']}\t{r['lane']}\t{r['lease_owner']}\t{r['lease_until']}\t{r['poster']}\t{r['title']}")
     elif a.cmd == "list":
         q, args = "SELECT * FROM board", []
         conds = [] if a.all else ["state IN ('ready','claimed')"]
