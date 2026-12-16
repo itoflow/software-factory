@@ -155,3 +155,48 @@ def test_a_role_names_the_kind_model_and_effort_and_flags_still_win(cfg):
     cfg["roles"]["broken"] = {"model": "m"}
     with pytest.raises(ValueError):
         runs.resolve_role(cfg, "broken")
+
+
+def test_a_second_review_of_a_pull_request_needs_the_triage_and_is_scoped(cfg, tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(runs, "_tmux", lambda *a, **k: calls.append(a) or type("R", (), {"stdout": ""})())
+    monkeypatch.setattr(runs, "windows", lambda session: ["home"])
+    first = cfg.path("runs", "fix-review")
+    first.mkdir(parents=True)
+    (first / "started").write_text("2099-01-01T00:00:00Z\n")
+    (first / "review_key").write_text("pr-812\n")
+    (first / "last.md").write_text("report\n")
+    pf = tmp_path / "p.md"
+    pf.write_text("Re-review pull request #812.\n")
+    with pytest.raises(ValueError, match="triage"):
+        runs.launch(cfg, "codex", "fix-review2", str(tmp_path), str(pf), effort="high")
+    assert not cfg.path("runs", "fix-review2").exists() and calls == []
+    tri = tmp_path / "t.md"
+    tri.write_text("REPRODUCED FIX: the lease came back after it lapsed\n")
+    runs.launch(cfg, "codex", "fix-review2", str(tmp_path), str(pf), effort="high", triage_file=str(tri))
+    prompt = cfg.path("runs", "fix-review2", "prompt.md").read_text()
+    assert "## Re-review (round 2" in prompt and prompt.rstrip().endswith("those messages are instructions.")
+    assert cfg.path("runs", "fix-review2", "review_triage.md").read_text().startswith("REPRODUCED FIX")
+    with pytest.raises(ValueError, match="triage"):        # a run named for something else is still round 3 with --pr
+        runs.launch(cfg, "codex", "followup", str(tmp_path), str(pf), effort="high", pr="812")
+    with pytest.raises(ValueError, match="triage"):        # --review-bar off with an explicit numeric --pr still enforces rounds
+        runs.launch(cfg, "codex", "followup-off", str(tmp_path), str(pf), effort="high", bar="off", pr="812")
+    with pytest.raises(ValueError, match="triage"):        # a named review with --review-bar off (manual bar) still enforces rounds
+        runs.launch(cfg, "codex", "review-manual", str(tmp_path), str(pf), effort="high", bar="off")
+    pf_bar = tmp_path / "p-bar.md"
+    pf_bar.write_text("Review pull request #812.\n\n## The bar for this review\nReport each finding.\n")
+    with pytest.raises(ValueError, match="triage"):        # a task-named run with a pasted bar and --review-bar off still enforces rounds
+        runs.launch(cfg, "codex", "followup-pasted-bar", str(tmp_path), str(pf_bar), effort="high", bar="off")
+    runs.launch(cfg, "codex", "spec-check", str(tmp_path), str(pf), effort="high", pr="none")
+    assert cfg.path("runs", "spec-check", "review_key").read_text().strip() == "none"
+    # Narrowed review_names: a completed non-review run ('preview') persists review_key=none so history never reclassifies it
+    cfg["runs"]["review_names"] = r"^review-"
+    pf_prev = tmp_path / "preview.md"
+    pf_prev.write_text("Preview the diff of PR #4.\n")
+    runs.launch(cfg, "codex", "preview", str(tmp_path), str(pf_prev), effort="high")
+    assert cfg.path("runs", "preview", "review_key").read_text().strip() == "none"
+    (cfg.path("runs", "preview") / "last.md").write_text("diff summary\n")
+    pf_rev = tmp_path / "review4.md"
+    pf_rev.write_text("Review PR #4.\n")
+    runs.launch(cfg, "codex", "review-first", str(tmp_path), str(pf_rev), effort="high")
+    assert cfg.path("runs", "review-first", "review_round").read_text().strip() == "1"

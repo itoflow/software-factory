@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 from . import config as cfgmod
-from . import panes
+from . import panes, review_rounds
 from .threads import _tmux, windows
 from .timeutil import fmt_s, now
 
@@ -105,15 +105,16 @@ def build_command(cfg, kind: str, workdir: str, task_dir: Path, effort: str, mod
 BUILTIN_BAR = Path(__file__).resolve().parent.parent / "skills" / "factory-runs" / "templates" / "review-bar.md"
 
 
-def prompt_text(cfg, name: str, body: str, bar: str, task_dir: Path) -> str:
-    """The run's prompt: runs.first_rules first, then the brief, the review bar when it applies, and where to write
-    the result. A rule that must hold from the first command goes in first_rules: a run acts on its first steps
+def prompt_text(cfg, name: str, body: str, bar: str, task_dir: Path, scope: str = "", bar_text: str | None = None) -> str:
+    """The run's prompt: runs.first_rules first, then the brief, the review bar when it applies, a later review round's
+    scope, and where to write the result. A rule that must hold from the first command goes in first_rules: a run acts on its first steps
     before it reads to the end of a long brief."""
     first = (cfg["runs"].get("first_rules") or "").strip()
     text = (first + "\n\n" if first else "") + body
-    extra = review_bar(cfg, name, bar)
-    if extra:
-        text = text.rstrip() + "\n\n" + extra
+    resolved_bar = review_bar(cfg, name, bar) if bar_text is None else bar_text
+    for extra in (resolved_bar, scope):
+        if extra:
+            text = text.rstrip() + "\n\n" + extra.rstrip()
     return (text + f"\n\nWhen you finish, write your final report to {task_dir}/last.md, then stop and wait. "
             f"The {cfg['owner']['name']} may type to you in this window; those messages are instructions.\n")
 
@@ -162,7 +163,8 @@ def accept_trust_prompt_bg(
 
 
 def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: str | None = None,
-           model: str = "", owner: str | None = None, bar: str = "auto") -> str:
+           model: str = "", owner: str | None = None, bar: str = "auto", pr: str | None = None,
+           triage_file: str | None = None, smell: str = "") -> str:
     effort = effort or cfg["runs"]["default_effort"]
     if effort not in cfg["runs"]["efforts"]:
         raise ValueError(f"effort must be one of {', '.join(cfg['runs']['efforts'])}")
@@ -181,8 +183,25 @@ def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: st
         _tmux("new-session", "-d", "-s", session, "-n", "home")
     elif win in live:
         raise ValueError(f"window {session}:{win} exists")
+    brief = Path(prompt_file).read_text()
+    triage = Path(triage_file).read_text() if triage_file else ""
+    explicit_pr = bool(pr and pr.lstrip("#").isdigit())
+    if bar == "auto" and explicit_pr:
+        bar = "on"   # a pull request named on the command line makes this a review whatever its name
+    bar_text = review_bar(cfg, name, bar)
+    is_review = bar == "on" or explicit_pr or review_rounds.is_review(name, brief, cfg["runs"].get("review_names") or "$^")
+    rounds = {"key": "", "round": 1, "text": ""}
+    if is_review:   # decide review mode independently of whether bar text is appended (--pr none opts out)
+        try:
+            rounds = review_rounds.plan([str(cfg.path("runs"))], name, brief, pr, triage, smell)
+        except review_rounds.Refused as e:
+            raise ValueError(str(e)) from None
     task_dir.mkdir(parents=True)
-    (task_dir / "prompt.md").write_text(prompt_text(cfg, name, Path(prompt_file).read_text(), bar, task_dir))
+    (task_dir / "prompt.md").write_text(prompt_text(cfg, name, brief, bar, task_dir, rounds["text"], bar_text=bar_text))
+    if rounds["key"]:
+        review_rounds.record(str(task_dir), rounds["key"], rounds["round"], triage, smell, rounds["text"])
+    else:
+        (task_dir / "review_key").write_text("none\n")
     (task_dir / "started").write_text(fmt_s(now()) + "\n")
     (task_dir / "owner").write_text((owner or os.environ.get("FACTORY_WHO") or cfg["router"]["name"]) + "\n")
     (task_dir / "kind").write_text(kind + "\n")
@@ -212,10 +231,17 @@ def main(argv=None, cfg=None) -> int:
     p.add_argument("--effort"); p.add_argument("--model", default=""); p.add_argument("--owner")
     p.add_argument("--review-bar", choices=("auto", "on", "off"), default="auto",
                    help="add the review bar to the prompt (auto: when the name matches runs.review_names)")
+    p.add_argument("--pr", help="the pull request a review run is about, when the brief does not name it; "
+                                     "none: the review is not about one (a spec that mentions one)")
+    p.add_argument("--triage", help="round 2 and later: the builder's triage of the last round, one line per finding "
+                                    "starting REPRODUCED FIX or REJECTED LIMIT")
+    p.add_argument("--smell", default="", help="round 3 and later, or a file flagged in several rounds: 'SMELL: <area>: "
+                                               "architectural|ownership|local - <why>'")
     a = p.parse_args(argv)
     try:
         kind, model, effort = resolve_role(cfg, a.kind, a.model, a.effort)
-        print(launch(cfg, kind, a.name, a.workdir, a.prompt_file, effort, model, a.owner, a.review_bar))
+        print(launch(cfg, kind, a.name, a.workdir, a.prompt_file, effort, model, a.owner, a.review_bar,
+                     a.pr, a.triage, a.smell))
     except (ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

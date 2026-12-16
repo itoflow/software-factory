@@ -26,9 +26,9 @@
 **Check.** Prompt rule.
 
 ### The review loop never ended
-**What happened.** A review loop ran for many rounds with no stop.
-**Rule.** Cap review rounds; list the known limits and move on.
-**Check.** Prompt rule.
+**What happened.** A review loop ran for many rounds with no stop. In one week, one pull request had 19 review rounds and another had 13; builders coded each round's findings, nits included. A first fix capped the reviewer instead, scoping later rounds to earlier findings. That was the wrong lever: some late rounds had caught real bugs that shipped. In the same loops, one file was flagged in 10 or more rounds, which said more about its design than any single finding did.
+**Rule.** Reviewers review in full every round. The builder decides what to act on: reproduce each finding on a real path, fix what reproduces, decline nits and unreachable cases as stated limits. When findings keep landing in the same place, diagnose the design there (an architectural or ownership smell, or a local fix, and why) before another patch.
+**Check.** `factory run` refuses round 2 or later without the builder's triage, and round 3 or a repeated file without a smell diagnosis (`factory/review_rounds.py`); `factory review-rounds audit` lists untriaged rounds and repeated files.
 
 ### The same finding, reader by reader
 **What happened.** Each review round fixed the same shared fact in one more place, and the rounds never converged.
