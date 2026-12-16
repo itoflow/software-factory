@@ -175,4 +175,5 @@ def test_a_second_review_of_a_pull_request_needs_the_triage_and_is_scoped(cfg, t
     tri.write_text("REPRODUCED FIX: the lease came back after it lapsed\n")
     runs.launch(cfg, "codex", "fix-review2", str(tmp_path), str(pf), effort="high", triage_file=str(tri))
     prompt = cfg.path("runs", "fix-review2", "prompt.md").read_text()
-    assert "Re-review scope (round 2" in prompt and prompt.rstrip().endswith("those messages are instructions.")
+    assert "## Re-review (round 2" in prompt and prompt.rstrip().endswith("those messages are instructions.")
+    assert cfg.path("runs", "fix-review2", "review_triage.md").read_text().startswith("REPRODUCED FIX")

@@ -1,17 +1,22 @@
-"""Review rounds: one full review, one scoped re-review, and a stated reason for any round after that.
+"""Review rounds: reviewers review in full every round; the builder decides what is worth acting on.
 
-Reviewers from another model family tend to find something new in every pass, and a loop of full reviews drifts
-into nits and new layers. So the rounds on one pull request are counted from the run folders:
+Reviewers from another family find something new in most passes, and some of it is real: later rounds have caught
+shipped bugs. So the reviewer is never told to look at less. The gate sits on the builder instead:
 
   round 1   the full review, with the review bar
-  round 2   a scoped re-review: the builder's triage of round 1 is required (one line per finding, REPRODUCED FIX
-            or REJECTED LIMIT), and the reviewer checks only the reproduced fixes and the lines changed since
-  round 3+  refused unless the caller states why (a new scope, a merge blocker, a sign-off), and listed by audit
+  round 2+  still a full review, but it starts only after the builder's triage of the last round: one line per finding,
+            REPRODUCED FIX (with the repro on a real path) or REJECTED LIMIT (a nit, prose, or a case nobody reaches,
+            declined on purpose and stated in the pull request, never coded). The reviewer sees the triage, checks each
+            fix, and raises a declined limit again only with a new repro.
+  smell     when the same file is flagged in two or more rounds, or a third round starts, the builder first says whether
+            that cluster is an architectural or ownership smell (a redesign, or a ruling from the design lane) or a
+            local fix, and why. Repeated findings in one place usually mean the design there is wrong, not the last patch.
 
-  python -m factory.review_rounds plan --runs DIR [--runs DIR] --name N --prompt FILE [--pr N] [--triage FILE] [--reason TEXT] [--out RUN_DIR]
-      prints the round's key, number and the text to add to the prompt (JSON); exit 2 when the round is refused
-  python -m factory.review_rounds audit --runs DIR [--runs DIR] [--days 7] [--min 3]
-      pull requests reviewed that many times, with the reason given for each round past the second
+  python -m factory.review_rounds plan --runs DIR [--runs DIR] --name N --prompt FILE [--pr N|none] [--triage FILE] [--smell TEXT] [--out RUN_DIR]
+      prints the round's key, number, repeated areas and the text to add to the prompt (JSON); exit 2 when refused
+  python -m factory.review_rounds audit --runs DIR [--runs DIR] [--days 7]
+      pull requests with rounds that ran without a triage, or with files flagged in several rounds, and the smell
+      diagnosis given
 
 Python 3.9 compatible: an owner's launcher may call it from an older system Python.
 """
@@ -26,6 +31,10 @@ import sys
 
 REVIEW_NAMES = re.compile(r"review|interrogate")
 TRIAGE_LINE = re.compile(r"^\s*[-*]?\s*(REPRODUCED FIX|REJECTED LIMIT)\b", re.I | re.M)
+SMELL_LINE = re.compile(r"\bSMELL\s*:\s*\S.*?:\s*(architectural|ownership|local)\b\s*[-:–—,]\s*\S.{8,}", re.I)
+# A file a finding names: a path with a folder and an extension, optionally :line, on a line that carries a finding.
+FINDING = re.compile(r"\b(BLOCKER|SHOULD|FIX|MUST)\b")
+AREA = re.compile(r"(?<![\w/.-])((?:[\w.-]+/)+[\w.-]+\.[A-Za-z]{1,5})(?::\d+)?")
 _PR = re.compile(r"/pull/(\d+)|\bPR\s*#?(\d{2,6})\b|\bpull request\s*#?(\d{2,6})\b|\bgh pr \w+ (\d{2,6})\b", re.I)
 # A pull request named as the base of a stack is not the one under review ("stacked on #424").
 _BARE = re.compile(r"(?<![\w/&])#(\d{3,6})\b")
@@ -34,7 +43,7 @@ _NOT_PR = re.compile(r"(router|planner|bus|message|msg|arch|thread|row|issue|git
                      r"|stacked on|on top of|onto|based on|base)\W{0,3}$", re.I)
 _BASE = re.compile(r"(stacked on|on top of|onto|based on|base)\W{0,3}$", re.I)
 # Text the launcher appends to every review prompt (the bar, an earlier scope block) names messages, not this PR.
-_APPENDED = re.compile(r"^## (The bar for this review|Re-review scope)", re.M)
+_APPENDED = re.compile(r"^## (The bar for this review|Re-review)", re.M)
 
 
 class Refused(Exception):
@@ -71,8 +80,8 @@ def _read(path: str) -> str:
 def history(run_dirs: list[str], since: dt.datetime) -> dict:
     """Review rounds per pull request since a time: {key: [(started, run_dir), ...]} oldest first. A round is a review
     run that wrote its report (last.md); a run that stopped without one, or whose last.md is the watcher's
-    "# NO REPORT" fallback, is a failed attempt, not a round. A run folder
-    records its key in review_key; an older folder without one counts when its name or its prompt marks a review."""
+    "# NO REPORT" fallback, is a failed attempt, not a round. A run folder records its key in review_key; an older folder
+    without one counts when its name or its prompt marks a review."""
     cut = since.strftime("%Y-%m-%dT%H:%M:%S")
     out: dict = {}
     for root in run_dirs:
@@ -81,8 +90,8 @@ def history(run_dirs: list[str], since: dt.datetime) -> dict:
         for name in os.listdir(root):
             d = os.path.join(root, name)
             started = _read(os.path.join(d, "started")).strip()
-            if not started or started[:19] < cut or not _read(os.path.join(d, "last.md")) \
-                    or _read(os.path.join(d, "last.md")).startswith("# NO REPORT"):
+            report = _read(os.path.join(d, "last.md"))
+            if not started or started[:19] < cut or not report or report.startswith("# NO REPORT"):
                 continue
             k = _read(os.path.join(d, "review_key")).strip()
             if not k:
@@ -99,58 +108,107 @@ def prior_rounds(run_dirs: list[str], key: str, since: dt.datetime) -> list[str]
     return [d for _, d in history(run_dirs, since).get(key, [])]
 
 
-def scope_text(round_no: int, key: str, earlier: list[str], triage: str, reason: str) -> str:
+SECTION = re.compile(r"^(?:#{1,6}\s|\s{0,1}[-*]\s+\*\*|\d+\.\s)", re.M)
+
+
+def areas(report: str) -> set[str]:
+    """Files named in a report's findings: a section (a heading or a top-level list item) that carries BLOCKER, SHOULD,
+    FIX or MUST. A file only mentioned elsewhere is not flagged."""
+    starts = [m.start() for m in SECTION.finditer(report)] or [0]
+    cuts = [0, *starts, len(report)] if starts[0] else [*starts, len(report)]
+    out = set()
+    for i in range(len(cuts) - 1):   # no zip(strict=): this runs on Python 3.9 too
+        part = report[cuts[i]:cuts[i + 1]]
+        if FINDING.search(part):
+            out |= {re.sub(r"^(?:\.{1,2}/)+", "", m.group(1)) for m in AREA.finditer(part)}
+    return out
+
+
+def repeated(rounds: list[str], at_least: int = 2) -> list[tuple[str, int]]:
+    """Files flagged in at least that many rounds, most-flagged first. A short form of a path ("chat/x.md") counts as
+    the longest path seen that ends with it ("app/prompts/chat/x.md")."""
+    per = [areas(_read(os.path.join(d, "last.md"))) for d in rounds]
+    every = {a for s in per for a in s}
+
+    def full(a: str) -> str:
+        return max((b for b in every if b == a or b.endswith("/" + a)), key=len)
+
+    seen: dict = {}
+    for s in per:
+        for a in {full(x) for x in s}:
+            seen[a] = seen.get(a, 0) + 1
+    return sorted(((a, n) for a, n in seen.items() if n >= at_least), key=lambda x: (-x[1], x[0]))
+
+
+def _names(cl: list[tuple[str, int]], n: int = 5) -> str:
+    return ", ".join(f"{a} ({k} rounds)" for a, k in cl[:n])
+
+
+def scope_text(round_no: int, key: str, earlier: list[str], triage: str, smell: str, cl: list[tuple[str, int]]) -> str:
     reports = "\n".join(f"- {os.path.join(d, 'last.md')}" for d in earlier[-3:])
-    head = f"## Re-review scope (round {round_no} on {key.replace('pr-', 'pull request #')})"
-    why = f"\nWhy this round runs: {reason}\n" if round_no > 2 else ""
+    head = f"## Re-review (round {round_no} on {key.replace('pr-', 'pull request #')})"
+    smell_block = ""
+    if smell:
+        smell_block = (f"\nFiles flagged in several rounds: {_names(cl) or 'none'}. The author's diagnosis:\n\n{smell.strip()}\n\n"
+                       "Say whether the diagnosis holds. If repeated findings in one place point to a design or ownership "
+                       "problem the author called local, say so as a FIX with the evidence: another local patch there is the "
+                       "wrong fix.\n")
     return f"""{head}
-{why}
-This is not a fresh review. Earlier reports:
+
+Review the whole change as in round 1, and report any real defect you find, whether or not an earlier round raised it.
+Earlier reports:
 {reports}
 
-The builder's triage of the last round, one line per finding:
+The author's triage of the last round, one line per finding:
 
 {triage.strip()}
 
-Check only:
-1. Each REPRODUCED FIX: is it fixed on the real path, and did the fix break anything on the lines it touched.
-2. Lines changed since the last round's head.
-
-Do not open a new full-diff sweep. Do not report prose polish, style, or anything without a repro on a path users or
-jobs reach, and do not hold the change back for them. A REJECTED LIMIT stands: raise it again only with a new repro on
-such a path, and then as a FIX with that repro. If nothing in scope is wrong, say so in one line.
-"""
+Check each REPRODUCED FIX on the real path. A REJECTED LIMIT was declined on purpose (a nit, prose, or a case no user or
+job reaches): raise it again only with a new repro on such a path, as a FIX with that repro.
+{smell_block}"""
 
 
-def plan(run_dirs: list[str], name: str, prompt: str, pr: str | None = None, triage: str = "", reason: str = "",
+def plan(run_dirs: list[str], name: str, prompt: str, pr: str | None = None, triage: str = "", smell: str = "",
          now: dt.datetime | None = None, days: int = 14) -> dict:
     key = pr_key(prompt, pr)
     if not key:
-        return {"key": "", "round": 1, "text": ""}
+        return {"key": "", "round": 1, "text": "", "repeated": []}
     now = now or dt.datetime.now(dt.timezone.utc)  # noqa: UP017 - runs on Python 3.9 too
     earlier = prior_rounds(run_dirs, key, now - dt.timedelta(days=days))
     n = len(earlier) + 1
     if n == 1:
-        return {"key": key, "round": 1, "text": ""}
+        return {"key": key, "round": 1, "text": "", "repeated": []}
     if not TRIAGE_LINE.search(triage or ""):
-        raise Refused(f"round {n} on {key}: give the builder's triage of the last round first (--triage FILE, one line "
-                      "per finding starting REPRODUCED FIX or REJECTED LIMIT; reproduce each on a real path before fixing)")
-    if n >= 3 and not (reason or "").strip():
-        raise Refused(f"round {n} on {key}: a third review needs a stated reason (a new scope, a merge blocker, or a "
-                      "sign-off); pass --reason. Otherwise ship with the limits listed.")
-    return {"key": key, "round": n, "text": scope_text(n, key, earlier, triage, reason)}
+        raise Refused(f"round {n} on {key}: triage the last round first (--triage FILE, one line per finding: REPRODUCED "
+                      "FIX with its repro on a real path, or REJECTED LIMIT for a nit, prose or a case nobody reaches, "
+                      "declined and stated in the pull request, not coded)")
+    cl = repeated(earlier)
+    if (cl or n >= 3) and not SMELL_LINE.search(smell or ""):
+        where = f"files flagged in several rounds: {_names(cl)}" if cl else f"this is round {n}"
+        raise Refused(f"round {n} on {key}: {where}. Before another round, say whether that is an architectural or "
+                      "ownership smell or a local fix: --smell 'SMELL: <area>: architectural - <the redesign or the "
+                      "ruling to ask for>' or 'SMELL: <area>: local - <why a local fix is right here>'")
+    return {"key": key, "round": n, "text": scope_text(n, key, earlier, triage, smell, cl), "repeated": cl}
 
 
-def audit(run_dirs: list[str], days: int = 7, min_rounds: int = 3, now: dt.datetime | None = None) -> list[str]:
+def audit(run_dirs: list[str], days: int = 7, now: dt.datetime | None = None) -> list[str]:
+    """Loops worth a look: rounds after the first that ran without a triage, and files flagged in several rounds,
+    with the smell diagnosis given. Thorough review is not a fault; acting on findings without discernment is."""
     now = now or dt.datetime.now(dt.timezone.utc)  # noqa: UP017
     lines = []
-    for k, runs in sorted(history(run_dirs, now - dt.timedelta(days=days)).items(), key=lambda kv: -len(kv[1])):
-        if len(runs) < min_rounds:
+    for k, runs in history(run_dirs, now - dt.timedelta(days=days)).items():
+        dirs = [d for _, d in runs]
+        if len(dirs) < 2:
             continue
-        why = "; ".join(f"{os.path.basename(d)}: {_read(os.path.join(d, 'review_reason')).strip() or 'NO REASON GIVEN'}"
-                        for _, d in runs[2:])
-        lines.append(f"{k}: {len(runs)} review rounds in {days} d. Past round 2: {why}")
-    return lines
+        untriaged = sum(1 for d in dirs[1:] if not TRIAGE_LINE.search(_read(os.path.join(d, "review_triage.md"))))
+        cl = repeated(dirs)
+        if not untriaged and not cl:
+            continue
+        smell = next((_read(os.path.join(d, "review_smell")).strip() for d in reversed(dirs)
+                      if _read(os.path.join(d, "review_smell")).strip()), "")
+        lines.append((untriaged + len(cl), f"{k}: {len(dirs)} rounds in {days} d; {untriaged} without a triage; "
+                      f"repeated: {_names(cl, 3) or 'none'}; smell: {smell or ('NOT DIAGNOSED' if cl else 'n/a')}"))
+    return [t for _, t in sorted(lines, key=lambda x: -x[0])]
 
 
 def main(argv=None) -> int:
@@ -162,27 +220,27 @@ def main(argv=None) -> int:
     s.add_argument("--prompt", required=True)
     s.add_argument("--pr")
     s.add_argument("--triage")
-    s.add_argument("--reason", default="")
-    s.add_argument("--out", help="write review_key, review_round, review_reason and review_scope.md into this run folder")
+    s.add_argument("--smell", default="")
+    s.add_argument("--out", help="write review_key, review_round, review_triage.md, review_smell and review_scope.md here")
     s = sub.add_parser("audit")
     s.add_argument("--runs", action="append", help="run folders to count in (default: the factory home's runs/)")
     s.add_argument("--days", type=int, default=7)
-    s.add_argument("--min", type=int, default=3)
     a = p.parse_args(argv)
     if not a.runs:
         from . import config
         a.runs = [str(config.load().path("runs"))]
     if a.cmd == "audit":
-        print("\n".join(audit(a.runs, a.days, a.min)) or "none")
+        print("\n".join(audit(a.runs, a.days)) or "none")
         return 0
+    triage = _read(a.triage) if a.triage else ""
     try:
-        out = plan(a.runs, a.name, _read(a.prompt), a.pr, _read(a.triage) if a.triage else "", a.reason)
+        out = plan(a.runs, a.name, _read(a.prompt), a.pr, triage, a.smell)
     except Refused as e:
         print(f"review-rounds: {e}", file=sys.stderr)
         return 2
     if a.out and out["key"]:
-        for fname, val in (("review_key", out["key"]), ("review_round", str(out["round"])), ("review_reason", a.reason),
-                           ("review_scope.md", out["text"])):
+        for fname, val in (("review_key", out["key"]), ("review_round", str(out["round"])), ("review_triage.md", triage),
+                           ("review_smell", a.smell), ("review_scope.md", out["text"])):
             with open(os.path.join(a.out, fname), "w", encoding="utf-8") as fh:
                 fh.write(val + ("\n" if val and not val.endswith("\n") else ""))
     print(json.dumps(out))

@@ -163,7 +163,7 @@ def accept_trust_prompt_bg(
 
 def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: str | None = None,
            model: str = "", owner: str | None = None, bar: str = "auto", pr: str | None = None,
-           triage_file: str | None = None, round_reason: str = "") -> str:
+           triage_file: str | None = None, smell: str = "") -> str:
     effort = effort or cfg["runs"]["default_effort"]
     if effort not in cfg["runs"]["efforts"]:
         raise ValueError(f"effort must be one of {', '.join(cfg['runs']['efforts'])}")
@@ -187,7 +187,7 @@ def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: st
     if review_bar(cfg, name, bar):   # a review: count its rounds on the pull request (factory/review_rounds.py)
         try:
             rounds = review_rounds.plan([str(cfg.path("runs"))], name, brief, pr,
-                                        Path(triage_file).read_text() if triage_file else "", round_reason)
+                                        Path(triage_file).read_text() if triage_file else "", smell)
         except review_rounds.Refused as e:
             raise ValueError(str(e)) from None
     task_dir.mkdir(parents=True)
@@ -198,7 +198,8 @@ def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: st
     (task_dir / "prompt.md").write_text(text)
     if rounds["key"]:
         (task_dir / "review_key").write_text(rounds["key"] + "\n")
-        (task_dir / "review_reason").write_text(round_reason + "\n")
+        (task_dir / "review_triage.md").write_text(Path(triage_file).read_text() if triage_file else "")
+        (task_dir / "review_smell").write_text(smell + "\n")
     (task_dir / "started").write_text(fmt_s(now()) + "\n")
     (task_dir / "owner").write_text((owner or os.environ.get("FACTORY_WHO") or cfg["router"]["name"]) + "\n")
     (task_dir / "kind").write_text(kind + "\n")
@@ -232,12 +233,13 @@ def main(argv=None, cfg=None) -> int:
                                      "none: the review is not about one (a spec that mentions one)")
     p.add_argument("--triage", help="round 2 and later: the builder's triage of the last round, one line per finding "
                                     "starting REPRODUCED FIX or REJECTED LIMIT")
-    p.add_argument("--round-reason", default="", help="round 3 and later: why this round runs")
+    p.add_argument("--smell", default="", help="round 3 and later, or a file flagged in several rounds: 'SMELL: <area>: "
+                                               "architectural|ownership|local - <why>'")
     a = p.parse_args(argv)
     try:
         kind, model, effort = resolve_role(cfg, a.kind, a.model, a.effort)
         print(launch(cfg, kind, a.name, a.workdir, a.prompt_file, effort, model, a.owner, a.review_bar,
-                     a.pr, a.triage, a.round_reason))
+                     a.pr, a.triage, a.smell))
     except (ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
