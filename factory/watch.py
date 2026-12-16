@@ -202,7 +202,7 @@ class Watcher:
 
     # ---- 3. runs
     def run_owner(self, d, threads) -> str:
-        """The thread a run reports to. The owner file may hold a bus name or a window name, in any case;
+        """The thread a run reports to. Prefer an exact thread name over a shared-window fallback, in any case;
         anything else goes to the Router, so a finished run never reports into an unread mailbox."""
         router = self.cfg["router"]["name"]
         try:
@@ -210,7 +210,10 @@ class Watcher:
         except OSError:
             return router
         for t in threads:
-            if raw in (t.name.lower(), t.window.lower()):
+            if raw == t.name.lower():
+                return t.name
+        for t in threads:
+            if raw == t.window.lower():
                 return t.name
         return raw if raw == router.lower() else router
 
@@ -307,15 +310,19 @@ class Watcher:
                                  f"its poster {r['poster']!r} has no mailbox.", sender=WHO, at=at)
                     board.told(con, r["n"], at)
             free = board.free_lanes(con, at)
+            busy = {x.lower() for x in board.busy_lanes(con, at)}
         finally:
             con.close()
         unread = {g["recipient"] for g in bus.unread_by_recipient(self.cfg.db)}
-        # by window, not name: two names can share one window, and mail to either must go before work to the other
+        # by window, not name: two names sharing a window share both mail priority and live-lease suppression
         unread_windows = {t.window for t in threads if t.name.lower() in unread}
+        busy_windows = {t.window for t in threads if t.name.lower() in busy}
+        nudged_windows: set[str] = set()
         for t in threads:
             n = free.get(t.name)
-            # mail goes first: a thread with unread mail (a pause, say) reads it before it hears of work
-            if not n or t.window in unread_windows or live is None or t.window not in live:
+            # mail goes first, and a window holding a live lease under any alias gets no second task
+            if (not n or t.window in unread_windows or t.window in busy_windows
+                    or t.window in nudged_windows or live is None or t.window not in live):
                 continue
             if panes.state(self.pane(t.window)) != "idle":
                 continue
@@ -337,6 +344,7 @@ class Watcher:
                     self.say(f"BOARD-SEND-FAILED {t.name}: {type(e).__name__}")
                     continue
             self.state[f"board:{t.name}"] = now
+            nudged_windows.add(t.window)
             self.say(f"BOARD {t.name} ready={n}")
 
     # ---- 5. disk

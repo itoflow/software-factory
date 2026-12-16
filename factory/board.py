@@ -202,12 +202,18 @@ def ready(con, lane: str | None = None, at: dt.datetime | None = None) -> list:
     return [r for ln in lanes for r in ready(con, ln, at)]
 
 
-def free_lanes(con, at: dt.datetime | None = None) -> dict:
-    """lane -> tasks it could claim now, for lanes whose thread holds no live lease (a thread mid-task is left alone)."""
+def busy_lanes(con, at: dt.datetime | None = None) -> set[str]:
+    """Lanes and lease owners that currently hold a live lease."""
     t = fmt_s(at or now())
-    busy = set()
+    busy: set[str] = set()
     for lane, owner in con.execute("SELECT lane, lease_owner FROM board WHERE state='claimed' AND lease_until >= ?", (t,)):
         busy.update((lane, owner))
+    return busy
+
+
+def free_lanes(con, at: dt.datetime | None = None) -> dict:
+    """lane -> tasks it could claim now, for lanes whose thread holds no live lease (a thread mid-task is left alone)."""
+    busy = busy_lanes(con, at)
     out: dict = {}
     for r in ready(con, None, at):
         if r["lane"] not in busy:

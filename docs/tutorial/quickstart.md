@@ -111,37 +111,42 @@ factory track add add-subtract --title "Add subtract() to calc.py" --owner build
 factory track list
 ```
 
-## 7. The Router sends the builder a message
+## 7. The Router posts the work to the board
+
+Standing work goes on the board; the bus stays for interrupts (pause, resume,
+stop, incidents, and the owner's answers):
 
 ```sh
-factory bus send builder "Please add subtract(a, b) to calc.py, with a test. Log progress on the row." --row add-subtract
-factory bus who
-factory track show add-subtract
+factory board post --lane builder --title "Add subtract() to calc.py" \
+  --brief "Add subtract(a, b) to calc.py, with a test. Log progress on row add-subtract."
+factory board ready --lane builder
 ```
 
-`who` shows the builder has one unread message. `show` shows the message logged
-on the row too.
+`ready` shows one claimable task for the builder's lane.
 
 In a real factory, the watcher (`factory watch`, run by cron every two minutes)
-now types a one-line notice into the builder's pane, if the pane is an idle
-agent prompt. A plain shell is not, so here it does nothing and prints nothing:
+types a one-line notice into the builder's pane when it is idle and holds no
+live lease. A plain shell is not an agent prompt, so here it does nothing:
 
 ```sh
 factory watch
 ```
 
-## 8. The builder reads it and works
+## 8. The builder claims it, works, and finishes
 
 Now play the builder:
 
 ```sh
-FACTORY_WHO=builder factory bus inbox builder
+FACTORY_WHO=builder factory board claim --lane builder
 printf 'def subtract(a, b):\n    return a - b\n' >> "$DEMO/toy/calc.py"
 FACTORY_WHO=builder factory track heard add-subtract "subtract() added; no test yet" --next +1h
+FACTORY_WHO=builder factory board done b1 "Added subtract() to calc.py; needs test"
+factory board list --all
 ```
 
-The inbox labels the message as agent text, not the owner's words. The
-builder skips the test; this tutorial stops before the test and the review.
+`claim` grants a 30-minute lease and prints the brief; `done` closes the task
+and unblocks anything posted with `--after b1`. The builder skips the test; this
+tutorial stops before the test and the review.
 
 ## 9. The builder needs a decision
 

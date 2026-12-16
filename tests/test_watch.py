@@ -404,3 +404,32 @@ def test_mail_to_another_name_for_the_same_window_holds_board_work(cfg):
     sent = []
     make(cfg, {"router": IDLE_CLAUDE, "planner": IDLE_CLAUDE}, Clock(t0.timestamp() + 10), sent).run()
     assert sent == []
+
+
+def test_shared_window_renews_exact_owner_and_suppresses_work_on_other_alias(cfg):
+    import datetime as dt
+
+    from factory import board
+    # Alias 'planning' listed BEFORE exact thread name 'planner' on the same window
+    write_threads(cfg, [["router", "router"], ["planning", "planner"], ["planner", "planner"]])
+    t0 = bus.now_s()
+    con = board.connect(cfg.db)
+    board.post(con, "router", "planner", "task one", at=t0)
+    assert board.claim(con, "planner", "planner", at=t0)["id"] == "b1"
+    board.post(con, "router", "planning", "task two on alias", at=t0)
+    # Child run owned by 'planner' stays alive and changing across 35 minutes
+    d = cfg.path("runs", "child")
+    d.mkdir(parents=True)
+    (d / "started").write_text("2026-01-01T00:00:00Z\n")
+    (d / "owner").write_text("planner\n")
+    sent = []
+    # Pass 1 at +20m: renews planner's lease (not planning) and does NOT nudge planning while window is leased
+    clk = Clock(t0.timestamp() + 20 * 60)
+    log1 = make(cfg, {"router": IDLE_CLAUDE, "planner": IDLE_CLAUDE, "run-child": "working step 1"}, clk, sent).run()
+    assert sent == [] and not any("BOARD-LAPSED" in x for x in log1)
+    # Pass 2 at +35m (past original 30m lease): still renewed and no lapse notice
+    clk.t = t0.timestamp() + 35 * 60
+    log2 = make(cfg, {"router": IDLE_CLAUDE, "planner": IDLE_CLAUDE, "run-child": "working step 2"}, clk, sent).run()
+    assert sent == [] and not any("BOARD-LAPSED" in x for x in log2)
+    assert con.execute("SELECT state FROM board WHERE id='b1'").fetchone()[0] == "claimed"
+    assert board.free_lanes(con, at=t0 + dt.timedelta(minutes=35)).get("planner") is None
