@@ -22,7 +22,7 @@ def setup(cfg):
 def make(cfg, panes_by_window, clock, sent, killed=None):
     return Watcher(cfg, capture_fn=lambda target: panes_by_window.get(target.split(":", 1)[1]),
                    windows_fn=lambda: list(panes_by_window), send_fn=lambda t, x: sent.append((t, x)),
-                   notify_fn=lambda *a: None, clock=clock,
+                   notify_fn=lambda *a: None, clock=clock, mode_fn=lambda target: False,
                    kill_fn=lambda t: (killed.append(t) if killed is not None else None) or True)
 
 
@@ -300,3 +300,154 @@ def test_a_read_run_window_closes_once_its_text_holds_still(setup):
     clock.t += 601
     make(cfg, panes_, clock, [], killed).run()
     assert killed == ["factory:run-done-1"]
+
+
+def test_board_work_tells_an_idle_lane_once_and_a_lapsed_lease_tells_the_poster(setup):
+
+    from factory import board
+    from factory.watch import board_line
+    cfg = setup
+    t0 = bus.now_s()
+    con = board.connect(cfg.db)
+    board.post(con, "router", "builder", "fix the parser", "brief", at=t0)
+    sent = []
+    make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 10), sent).run()
+    assert sent == [("factory:builder", board_line("builder", 1))]
+    make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 60), sent).run()
+    assert len(sent) == 1  # cooldown
+    board.claim(con, "builder", "builder", "30m", at=t0)
+    make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 31 * 60), sent).run()
+    told = bus.inbox(cfg.db, "router")
+    assert len(told) == 1 and "ran out" in told[0]["text"]
+    make(cfg, {"builder": BUSY, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 32 * 60), sent).run()
+    assert bus.inbox(cfg.db, "router") == []
+
+
+def test_a_run_still_working_renews_its_owner_leases(setup):
+    import datetime as dt
+
+    from factory import board
+    cfg = setup
+    t0 = bus.now_s()
+    con = board.connect(cfg.db)
+    board.post(con, "router", "builder", "long build", at=t0)
+    board.claim(con, "builder", "builder", "30m", at=t0)
+    run = cfg.path("runs") / "long"
+    run.mkdir(parents=True)
+    (run / "started").write_text("x")
+    (run / "owner").write_text("builder")
+    make(cfg, {"builder": BUSY, "router": IDLE_CLAUDE, "run-long": BUSY}, Clock(t0.timestamp() + 25 * 60), [] ).run()
+    row = con.execute("SELECT lease_until FROM board").fetchone()
+    assert row[0] == board.fmt_s(t0 + dt.timedelta(minutes=55))
+
+
+def test_board_work_waits_while_the_thread_has_unread_mail(setup):
+    from factory import board
+    cfg = setup
+    t0 = bus.now_s()
+    board.post(board.connect(cfg.db), "router", "builder", "job", at=t0)
+    bus.send(cfg.db, "builder", "PAUSE", sender="router", at=t0)
+    sent = []
+    make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 200), sent).run()
+    assert sent == [("factory:builder", nudge_line("builder"))]  # the mail line only
+
+
+def test_a_board_error_does_not_stop_the_pass(setup, monkeypatch):
+    import sqlite3
+
+    from factory import board
+    cfg = setup
+    monkeypatch.setattr(board, "free_lanes", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("locked")))
+    bus.send(cfg.db, "builder", "x", sender="router")
+    sent = []
+    log = make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, Clock(bus.now_s().timestamp() + 200), sent).run()
+    assert sent == [("factory:builder", nudge_line("builder"))] and any("BOARD-ERROR" in x for x in log)
+    assert cfg.path("watch.heartbeat").exists()
+
+
+def test_a_board_send_that_fails_leaves_the_rest_of_the_pass_running(setup):
+    import subprocess
+
+    from factory import board
+    cfg = setup
+    t0 = bus.now_s()
+    board.post(board.connect(cfg.db), "router", "builder", "job", at=t0)
+
+    def closed(target, text):
+        raise subprocess.CalledProcessError(1, "tmux")
+    w = Watcher(cfg, capture_fn=lambda target: IDLE_CLAUDE, windows_fn=lambda: ["builder", "router"], send_fn=closed,
+                notify_fn=lambda *a: None, clock=Clock(t0.timestamp() + 10), mode_fn=lambda target: False)
+    log = w.run()
+    assert any("BOARD-SEND-FAILED builder" in x for x in log) and cfg.path("watch.heartbeat").exists()
+
+
+def test_a_pane_that_stopped_being_idle_since_the_pass_looked_gets_no_board_line(setup):
+    from factory import board
+    cfg = setup
+    t0 = bus.now_s()
+    board.post(board.connect(cfg.db), "router", "builder", "job", at=t0)
+    captures = iter([IDLE_CLAUDE, BUSY])
+    sent = []
+    w = Watcher(cfg, capture_fn=lambda target: next(captures) if target.endswith("builder") else IDLE_CLAUDE,
+                windows_fn=lambda: ["builder", "router"], send_fn=lambda t, x: sent.append((t, x)),
+                notify_fn=lambda *a: None, clock=Clock(t0.timestamp() + 10), mode_fn=lambda target: False)
+    log = w.run()
+    assert sent == [] and any("BOARD-SKIP builder" in x for x in log)
+
+
+def test_mail_to_another_name_for_the_same_window_holds_board_work(cfg):
+    from factory import board
+    write_threads(cfg, [["router", "router"], ["planner", "planner"], ["planning", "planner"]])
+    t0 = bus.now_s()
+    bus.send(cfg.db, "planning", "PAUSE: hold new work", "router", at=t0)
+    board.post(board.connect(cfg.db), "router", "planner", "plan the parser", at=t0)
+    sent = []
+    make(cfg, {"router": IDLE_CLAUDE, "planner": IDLE_CLAUDE}, Clock(t0.timestamp() + 10), sent).run()
+    assert sent == []
+
+
+def test_shared_window_renews_exact_owner_and_suppresses_work_on_other_alias(cfg):
+    import datetime as dt
+
+    from factory import board
+    # Alias 'planning' listed BEFORE exact thread name 'planner' on the same window
+    write_threads(cfg, [["router", "router"], ["planning", "planner"], ["planner", "planner"]])
+    t0 = bus.now_s()
+    con = board.connect(cfg.db)
+    board.post(con, "router", "planner", "task one", at=t0)
+    assert board.claim(con, "planner", "planner", at=t0)["id"] == "b1"
+    board.post(con, "router", "planning", "task two on alias", at=t0)
+    # Child run owned by 'planner' stays alive and changing across 35 minutes
+    d = cfg.path("runs", "child")
+    d.mkdir(parents=True)
+    (d / "started").write_text("2026-01-01T00:00:00Z\n")
+    (d / "owner").write_text("planner\n")
+    sent = []
+    # Pass 1 at +20m: renews planner's lease (not planning) and does NOT nudge planning while window is leased
+    clk = Clock(t0.timestamp() + 20 * 60)
+    log1 = make(cfg, {"router": IDLE_CLAUDE, "planner": IDLE_CLAUDE, "run-child": "working step 1"}, clk, sent).run()
+    assert sent == [] and not any("BOARD-LAPSED" in x for x in log1)
+    # Pass 2 at +35m (past original 30m lease): still renewed and no lapse notice
+    clk.t = t0.timestamp() + 35 * 60
+    log2 = make(cfg, {"router": IDLE_CLAUDE, "planner": IDLE_CLAUDE, "run-child": "working step 2"}, clk, sent).run()
+    assert sent == [] and not any("BOARD-LAPSED" in x for x in log2)
+    assert con.execute("SELECT state FROM board WHERE id='b1'").fetchone()[0] == "claimed"
+    assert board.free_lanes(con, at=t0 + dt.timedelta(minutes=35)).get("planner") is None
+    # board_line must not override FACTORY_WHO: a hosting window (planning) claiming lane planner keeps its own owner
+    from factory.watch import board_line
+    assert "FACTORY_WHO=" not in board_line("planner", 1) and "board claim --lane planner" in board_line("planner", 1)
+    # Hosting window 'planning' runs the watcher's exact claim (owner=planning, lane=planner), launches child as planning,
+    # renews past 30m with zero lapses, and finishes cleanly as planning.
+    board.done(con, "planner", "b1", "cleanup", at=t0 + dt.timedelta(minutes=36))
+    t1 = t0 + dt.timedelta(minutes=40)
+    b3 = board.post(con, "router", "planner", "host-owned task", at=t1)
+    claimed = board.claim(con, "planning", "planner", at=t1)
+    assert claimed["id"] == b3 and claimed["lease_owner"] == "planning"
+    (d / "owner").write_text("planning\n")
+    clk.t = t1.timestamp() + 20 * 60
+    log3 = make(cfg, {"router": IDLE_CLAUDE, "planner": IDLE_CLAUDE, "run-child": "step 3"}, clk, sent).run()
+    clk.t = t1.timestamp() + 35 * 60
+    log4 = make(cfg, {"router": IDLE_CLAUDE, "planner": IDLE_CLAUDE, "run-child": "step 4"}, clk, sent).run()
+    assert not any("BOARD-LAPSED" in x for x in log3 + log4)
+    board.done(con, "planning", b3, "finished by hosting window", at=t1 + dt.timedelta(minutes=36))
+    assert con.execute("SELECT state, claims FROM board WHERE id=?", (b3,)).fetchone()[:2] == ("done", 1)

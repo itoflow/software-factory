@@ -42,6 +42,22 @@ now, `2` next, `3` later, `4` waiting.
 | `factory bus send @AREA TEXT [--row ID]` | One copy to every other thread listed for that area in threads.tsv. |
 | `factory bus areas [AREA]` | Areas and their threads. |
 
+## Board
+
+Work goes on the board; the bus stays for interrupts (pause, resume, stop, an incident, the owner's answers).
+A task belongs to a lane, which is a thread's name. A free thread claims the oldest ready task of its lane
+and holds a lease on it; a lease that runs out puts the task back for the lane and tells the poster once.
+The watcher tells an idle thread with no live lease that work waits for it, and renews the leases of a
+thread whose run is still working.
+
+| Command | Does |
+| --- | --- |
+| `factory board post --lane L --title T [--brief TEXT \| --brief-file P] [--after ID,ID] [--id ID]` | Add a task. With `--after`, it is ready only once those tasks are done. |
+| `factory board claim --lane L [--wait 10m] [--lease 30m]` | Take the oldest ready task and print its brief. One SQL statement, so two threads never get the same task. Exit 3 when nothing is ready. |
+| `factory board renew ID \| --mine [--lease 30m]` | Extend your lease on one task, or on all of yours. |
+| `factory board done ID TEXT` / `release ID TEXT` | Finish, or hand the task back to its lane. |
+| `factory board ready [--lane L] [--count]`, `who`, `lapsed`, `list [--all]`, `show ID` | What could be claimed now, live leases, leases that ran out, the open board, one task with its history. |
+
 ## Threads and panes
 
 | Command | Does |

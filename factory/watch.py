@@ -15,7 +15,12 @@ Each pass:
      RUN-DONE bus message for its owner (push, not poll). A run whose window
      closed, or whose pane has not changed for run_idle_s, gets a fallback
      last.md so nobody waits forever.
-  4. Disk: free space under disk.min_free_gb sends the Router one alert (again
+  4. Board: a thread whose lane has claimable tasks, that holds no live lease
+     and whose pane is idle gets one fixed line telling it to claim (the brief
+     reaches it only when it claims). At most one per thread per
+     nudge_cooldown_s. A lease that ran out tells the task's poster once. A run
+     still working renews its owner's leases on every pass.
+  5. Disk: free space under disk.min_free_gb sends the Router one alert (again
      every disk.alert_cooldown_s while it stays low), and one line when it
      recovers. A full disk can corrupt the tracker database, so an hourly scan
      is too slow to catch it.
@@ -33,11 +38,12 @@ import json
 import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
 
-from . import bus, panes, tracker
+from . import board, bus, panes, tracker
 from . import config as cfgmod
 from .threads import _tmux, load_threads, windows
 from .timeutil import parse_ts
@@ -59,6 +65,12 @@ def summarize_report(path, limit: int = 200) -> str:
 NUDGE_PREFIX = "[factory bus, not the owner]"
 
 
+def board_line(lane: str, n: int) -> str:
+    q = shlex.quote(lane)
+    return (f"{NUDGE_PREFIX} {n} task{'s' if n != 1 else ''} ready for {lane} on the board: "
+            f"run factory board claim --lane {q}")
+
+
 def nudge_line(name: str) -> str:
     q = shlex.quote(name)
     return f"{NUDGE_PREFIX} You have unread messages: run FACTORY_WHO={q} factory bus inbox {q}"
@@ -72,12 +84,13 @@ def notify(title: str, text: str) -> None:
 
 class Watcher:
     def __init__(self, cfg, capture_fn=None, windows_fn=None, send_fn=None, notify_fn=None, clock=None, dry_run=False,
-                 free_gb_fn=None, kill_fn=None):
+                 free_gb_fn=None, kill_fn=None, mode_fn=None):
         self.cfg = cfg
         self.kill = kill_fn or (lambda target: _tmux("kill-window", "-t", target, check=False).returncode == 0)
         self.capture = capture_fn or (lambda target: panes.capture(target, ansi=True))
         self.windows = windows_fn or (lambda: windows(cfg.session))
         self.send = send_fn or panes.type_line
+        self.copy_mode = mode_fn or panes.in_copy_mode
         self.notify = notify_fn or (notify if cfg["watch"].get("notify", True) else (lambda *a: None))
         self.clock = clock or time.time
         self.dry = dry_run
@@ -90,6 +103,7 @@ class Watcher:
         self.log: list[str] = []
         self._panes: dict[str, str | None] = {}
         self._pending_mail: list[tuple[str, str]] = []
+        self._working: set[str] = set()   # owners of runs still working this pass
 
     def pane(self, window: str) -> str | None:
         if window not in self._panes:
@@ -188,7 +202,7 @@ class Watcher:
 
     # ---- 3. runs
     def run_owner(self, d, threads) -> str:
-        """The thread a run reports to. The owner file may hold a bus name or a window name, in any case;
+        """The thread a run reports to. Prefer an exact thread name over a shared-window fallback, in any case;
         anything else goes to the Router, so a finished run never reports into an unread mailbox."""
         router = self.cfg["router"]["name"]
         try:
@@ -196,7 +210,10 @@ class Watcher:
         except OSError:
             return router
         for t in threads:
-            if raw in (t.name.lower(), t.window.lower()):
+            if raw == t.name.lower():
+                return t.name
+        for t in threads:
+            if raw == t.window.lower():
                 return t.name
         return raw if raw == router.lower() else router
 
@@ -212,6 +229,7 @@ class Watcher:
                 if win not in live:
                     reason = "The run's window closed before it wrote last.md."
                 else:
+                    self._working.add(self.run_owner(d, threads))   # its board leases are renewed after the commit
                     cap = self.pane(win) or ""
                     h = hashlib.md5(cap.encode()).hexdigest()
                     seen = self.state.get(f"idle:{name}")
@@ -270,7 +288,66 @@ class Watcher:
             self.state.pop(f"read:{name}", None)
             self.say(f"CLOSED run-{name}: finished, read, screen unchanged")
 
-    # ---- 4. disk
+    # ---- 4. board
+    def board(self, threads, live) -> None:
+        now = self.clock()
+        at = dt.datetime.fromtimestamp(now, dt.UTC).replace(microsecond=0)
+        router = self.cfg["router"]["name"]
+        con = board.connect(self.cfg.db)
+        try:
+            if not self.dry:
+                for owner in sorted(self._working):
+                    board.renew(con, owner, at=at)
+                for r in board.lapsed(con, at):
+                    self.say(f"BOARD-LAPSED {r['task_id']} {r['lane']} {r['lease_owner']}")
+                    try:
+                        bus.send(self.cfg.db, r["poster"] or router,
+                                 f"Board: {r['task_id']} ({r['lane']}: {(r['title'] or '')[:80]}) lease held by {r['lease_owner']} "
+                                 f"ran out at {r['lease_until']}, and the task went back to {r['lane']} then. "
+                                 f"Now: factory board show {r['task_id']}", sender=WHO, at=at)
+                    except bus.BusError:
+                        bus.send(self.cfg.db, router, f"Board: {r['task_id']} lease held by {r['lease_owner']} ran out; "
+                                 f"its poster {r['poster']!r} has no mailbox.", sender=WHO, at=at)
+                    board.told(con, r["n"], at)
+            free = board.free_lanes(con, at)
+            busy = {x.lower() for x in board.busy_lanes(con, at)}
+        finally:
+            con.close()
+        unread = {g["recipient"] for g in bus.unread_by_recipient(self.cfg.db)}
+        # by window, not name: two names sharing a window share both mail priority and live-lease suppression
+        unread_windows = {t.window for t in threads if t.name.lower() in unread}
+        busy_windows = {t.window for t in threads if t.name.lower() in busy}
+        nudged_windows: set[str] = set()
+        for t in threads:
+            n = free.get(t.name)
+            # mail goes first, and a window holding a live lease under any alias gets no second task
+            if (not n or t.window in unread_windows or t.window in busy_windows
+                    or t.window in nudged_windows or live is None or t.window not in live):
+                continue
+            if panes.state(self.pane(t.window)) != "idle":
+                continue
+            if now - self.state.get(f"board:{t.name}", 0) < self.cfg["bus"]["nudge_cooldown_s"]:
+                continue
+            if not self.dry:
+                target = f"{self.cfg.session}:{t.window}"
+                fresh = self.capture(target)   # the pane may have changed since the pass looked: a draft, a new turn
+                if panes.state(fresh) != "idle":
+                    self.say(f"BOARD-SKIP {t.name}: pane no longer idle")
+                    continue
+                try:
+                    panes.safe_send(target, board_line(t.name, n),
+                                    capture_fn=lambda _t, f=fresh: f, mode_fn=self.copy_mode, type_fn=self.send)
+                except panes.Refused as e:
+                    self.say(f"BOARD-REFUSED {t.name}: {e.message.splitlines()[0]}")
+                    continue
+                except (subprocess.CalledProcessError, OSError) as e:   # the window closed between capture and send
+                    self.say(f"BOARD-SEND-FAILED {t.name}: {type(e).__name__}")
+                    continue
+            self.state[f"board:{t.name}"] = now
+            nudged_windows.add(t.window)
+            self.say(f"BOARD {t.name} ready={n}")
+
+    # ---- 5. disk
     def disk(self) -> None:
         try:
             free = self.free_gb()
@@ -291,6 +368,16 @@ class Watcher:
             if not self.dry:
                 bus.send(self.cfg.db, router, f"Disk recovered: {free:.0f} GB free on {d['path']}.", sender=WHO)
 
+    def flush_mail(self) -> None:
+        if not self.dry and self._pending_mail:
+            at = dt.datetime.fromtimestamp(self.clock(), dt.UTC).replace(microsecond=0)
+            for recipient, text in self._pending_mail:
+                try:
+                    bus.send(self.cfg.db, recipient, text, sender=WHO, at=at)
+                except bus.BusError as e:
+                    self.say(f"no bus message to {recipient} ({e})")
+        self._pending_mail.clear()
+
     def run(self) -> list[str]:
         threads = load_threads(self.cfg.threads_file)
         live = self.windows()
@@ -301,15 +388,12 @@ class Watcher:
             self.blockers(con, threads, live)
             self.runs(con, live, threads)
         con.close()
-        if not self.dry and self._pending_mail:
-            at = dt.datetime.fromtimestamp(self.clock(), dt.UTC).replace(microsecond=0)
-            for recipient, text in self._pending_mail:
-                try:
-                    bus.send(self.cfg.db, recipient, text, sender=WHO, at=at)
-                except bus.BusError as e:
-                    self.say(f"no bus message to {recipient} ({e})")
-            self._pending_mail.clear()
+        self.flush_mail()
         self.mail(threads, live)
+        try:
+            self.board(threads, live)
+        except (sqlite3.Error, board.BoardError, bus.BusError) as e:   # the board must not stop the pass
+            self.say(f"BOARD-ERROR {type(e).__name__}: {str(e)[:160]}")
         self.disk()
         if not self.dry:
             tmp = self.state_path.with_suffix(".tmp")

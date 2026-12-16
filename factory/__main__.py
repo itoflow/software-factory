@@ -24,6 +24,7 @@
   factory reap [--apply]   list, or remove, git worktrees nobody needs
   factory ps [NAME]        list processes without their arguments (those can hold keys); --secrets: names of secrets on command lines
   factory leakcheck        scan a repo against a private deny-list
+  factory board ...        work threads pull when free: post, claim with a lease, renew, done
   factory init             create the factory home with an example config
 
 Config: $FACTORY_CONFIG, else $FACTORY_HOME/factory.toml (home defaults to ~/.factory).
@@ -138,6 +139,8 @@ def main(argv=None) -> int:
         from .cost import main as m
     elif cmd == "leakcheck":
         from .leakcheck import main as m
+    elif cmd == "board":
+        from .board import main as m
     elif cmd == "init":
         return _init(rest)
     else:
