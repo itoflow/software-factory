@@ -310,10 +310,12 @@ class Watcher:
         finally:
             con.close()
         unread = {g["recipient"] for g in bus.unread_by_recipient(self.cfg.db)}
+        # by window, not name: two names can share one window, and mail to either must go before work to the other
+        unread_windows = {t.window for t in threads if t.name.lower() in unread}
         for t in threads:
             n = free.get(t.name)
             # mail goes first: a thread with unread mail (a pause, say) reads it before it hears of work
-            if not n or t.name.lower() in unread or live is None or t.window not in live:
+            if not n or t.window in unread_windows or live is None or t.window not in live:
                 continue
             if panes.state(self.pane(t.window)) != "idle":
                 continue

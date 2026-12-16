@@ -393,3 +393,14 @@ def test_a_pane_that_stopped_being_idle_since_the_pass_looked_gets_no_board_line
                 notify_fn=lambda *a: None, clock=Clock(t0.timestamp() + 10), mode_fn=lambda target: False)
     log = w.run()
     assert sent == [] and any("BOARD-SKIP builder" in x for x in log)
+
+
+def test_mail_to_another_name_for_the_same_window_holds_board_work(cfg):
+    from factory import board
+    write_threads(cfg, [["router", "router"], ["planner", "planner"], ["planning", "planner"]])
+    t0 = bus.now_s()
+    bus.send(cfg.db, "planning", "PAUSE: hold new work", "router", at=t0)
+    board.post(board.connect(cfg.db), "router", "planner", "plan the parser", at=t0)
+    sent = []
+    make(cfg, {"router": IDLE_CLAUDE, "planner": IDLE_CLAUDE}, Clock(t0.timestamp() + 10), sent).run()
+    assert sent == []

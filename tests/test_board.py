@@ -138,22 +138,6 @@ def test_tasks_posted_in_one_second_are_claimed_in_posting_order(con):
     assert [board.claim(con, "builder", "builder", at=T0)["title"] for _ in range(3)] == ["first", "second", "third"]
 
 
-def test_a_release_from_a_lapsed_holder_cannot_undo_a_takeover(con, monkeypatch):
-    t = board.post(con, "planner", "builder", "job", at=T0)
-    board.claim(con, "builder", "builder", "30m", at=T0)
-    real_get = board._get
-
-    def get_then_taken_over(c, task_id):   # another thread takes the task over between the read and the write
-        row = real_get(c, task_id)
-        board.claim(c, "builder-2", "builder", "2h", at=T0 + dt.timedelta(minutes=31))
-        return row
-    monkeypatch.setattr(board, "_get", get_then_taken_over)
-    with pytest.raises(board.BoardError):
-        board.release(con, "builder", t, "late", at=T0 + dt.timedelta(minutes=31))
-    monkeypatch.setattr(board, "_get", real_get)
-    assert board._get(con, t)["lease_owner"] == "builder-2"
-
-
 def test_the_poster_cannot_end_a_task_someone_else_now_holds(con):
     t = board.post(con, "builder", "builder", "self-posted", at=T0)
     board.claim(con, "builder", "builder", "30m", at=T0)

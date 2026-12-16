@@ -45,9 +45,6 @@ CREATE TABLE IF NOT EXISTS board_lapses (
 CREATE TABLE IF NOT EXISTS board_events (
   n INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, at_utc TEXT NOT NULL, who TEXT, text TEXT NOT NULL);
 """
-STATES = ("ready", "claimed", "done", "dropped")
-
-
 class BoardError(Exception):
     def __init__(self, message: str, code: int = 1):
         super().__init__(message)
@@ -94,8 +91,8 @@ def post(con, who: str, lane: str, title: str, brief: str | None = None, after: 
         raise BoardError("a task needs a lane and a title", 2)
     if task_id is not None and (not task_id.strip() or "," in task_id):
         raise BoardError("a task id must be non-empty and hold no comma", 2)
-    con.execute("BEGIN IMMEDIATE")
-    try:
+
+    def insert(task_id=task_id):
         for a in after:
             _get(con, a)
         if task_id is None:
@@ -108,11 +105,8 @@ def post(con, who: str, lane: str, title: str, brief: str | None = None, after: 
         con.execute("INSERT INTO board(id, lane, title, brief, poster, after, created_utc, updated_utc) VALUES (?,?,?,?,?,?,?,?)",
                     (task_id, lane, title, brief, who, ",".join(after) or None, fmt_s(at), fmt_s(at)))
         _log(con, task_id, who, f"posted to {lane}: {title}", at)
-        con.execute("COMMIT")
-    except BaseException:
-        con.execute("ROLLBACK")
-        raise
-    return task_id
+        return task_id
+    return _write(con, insert)
 
 
 # Claimable: ready, or claimed with a lapsed lease; and every task it waits on is done.
@@ -175,19 +169,20 @@ def renew(con, who: str, task_id: str | None = None, lease: str = LEASE, at: dt.
 def _finish(con, who: str, task_id: str, state: str, text: str, at: dt.datetime | None) -> None:
     at = at or now()
     t = fmt_s(at)
-    _write(con, lambda: _record_lapses(con, t))   # a lease that ran out is reported even if the task now ends
+    _write(con, lambda: _transition(con, who, task_id, state, text, at, t))
+
+
+def _transition(con, who: str, task_id: str, state: str, text: str, at: dt.datetime, t: str) -> None:
+    _record_lapses(con, t)   # a lease that ran out is reported even if the task now ends
     row = _get(con, task_id)
     if row["state"] in ("done", "dropped"):
         raise BoardError(f"{task_id} is already {row['state']}")
     if row["state"] == "claimed" and row["lease_owner"] != who and (row["lease_until"] or "") >= t:
         raise BoardError(f"{task_id} is leased to {row['lease_owner']} until {row['lease_until']}")
-    # Only if nobody claimed it since we read it: a takeover in between must not lose its new lease.
-    n = con.execute("""UPDATE board SET state=?, result=?, lease_owner=CASE WHEN ?='ready' THEN NULL ELSE lease_owner END,
-        lease_until=CASE WHEN ?='ready' THEN NULL ELSE lease_until END, updated_utc=?
-        WHERE id=? AND state=? AND lease_owner IS ? AND lease_until IS ?""",
-                    (state, text, state, state, t, task_id, row["state"], row["lease_owner"], row["lease_until"])).rowcount
-    if n != 1:
-        raise BoardError(f"{task_id} changed hands while you finished it; run show {task_id}")
+    # The read above and this write share one write transaction, so no takeover can land between them.
+    con.execute("""UPDATE board SET state=?, result=?, lease_owner=CASE WHEN ?='ready' THEN NULL ELSE lease_owner END,
+        lease_until=CASE WHEN ?='ready' THEN NULL ELSE lease_until END, updated_utc=? WHERE id=?""",
+                (state, text, state, state, t, task_id))
     _log(con, task_id, who, f"{'released' if state == 'ready' else state}: {text}", at)
 
 
