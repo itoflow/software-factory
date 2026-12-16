@@ -21,7 +21,9 @@ builder can upload it ('factory shots').
   - With ships.flag_excuse on, testing text that skips the walk because a flag is off locally, or that forces the flag
     on in a working copy and calls that proof, blocks. A flag off on a local run is a gap in the local run to fix, not a
     reason to skip the walk. A change to ships.local_paths (the local run's own tooling) is exempt: that is the fix.
-All lists empty and flag_excuse off: the check is off. This checks the shape of the evidence; it cannot prove the walk happened.
+  - With ships.feature_proof on, testing text that admits a shipped path never ran for real ("rests on the unit
+    tests", "no run read it", "the agent ignored the new tool") blocks: code working is not feature working.
+All lists empty and both switches off: the check is off. This checks the shape of the evidence; it cannot prove the walk happened.
 """
 from __future__ import annotations
 
@@ -121,8 +123,32 @@ def flag_excuses(files: list[str], body: str, cfg: dict) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+# A shipped path the pull request itself says no real run took.
+UNEXERCISED = re.compile(
+    r"rests? on (?:the )?unit tests"
+    r"|(?:covered|proven|shown) only by (?:the )?(?:unit )?tests"
+    r"|no (?:real |local |agent )?run (?:used|read|called|took|exercised|hit|reached)"
+    r"|(?:was|were|is) never (?:used|called|exercised|taken|read) (?:by|in|on) (?:a|any|the) (?:real |local |agent )?(?:run|agent|user)"
+    r"|not exercised (?:by|in|on) (?:a|any) (?:real |local |agent )?run"
+    r"|(?:the )?agent (?:ignored|did not use|didn't use|never used|bypassed) (?:it|the (?:new )?(?:tool|helper|reader|skill|hook|line))",
+    re.IGNORECASE)
+
+
+def unexercised(body: str, cfg: dict) -> list[str]:
+    if not cfg.get("feature_proof"):
+        return []
+    out = []
+    for line in body.splitlines():
+        m = UNEXERCISED.search(line)
+        if m:
+            out.append(f"BLOCK: the testing text says a shipped path never ran for real (\"{m.group(0)}\"): code working is "
+                       "not feature working. Show a real run where the target user or agent takes that path and the problem "
+                       "improves, remove the path, or keep the pull request in draft and rethink the fix")
+    return list(dict.fromkeys(out))
+
+
 def check(files: list[str], body: str, cfg: dict) -> list[str]:
-    return calls(files, body, cfg) + _screens(files, body, cfg) + flag_excuses(files, body, cfg)
+    return calls(files, body, cfg) + _screens(files, body, cfg) + flag_excuses(files, body, cfg) + unexercised(body, cfg)
 
 
 def _views(cfg: dict) -> list[str]:

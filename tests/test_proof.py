@@ -70,3 +70,13 @@ def test_a_flag_off_locally_is_not_a_reason_to_skip_the_walk():
     assert proof.check(["app/x.py"], "Walked with the flag on locally; screenshots below.", cfg) == []
     assert proof.check(["scripts/local-run/flags.sh"], skip, cfg) == []
     assert proof.check(["app/x.py"], skip, {**cfg, "flag_excuse": False}) == []
+
+
+def test_a_path_no_real_run_took_holds_the_pull_request():
+    cfg = {"feature_proof": True}
+    seen = "The reader was used on the snapshot only. No run read the dashboard file through it, so that path rests on the unit tests."
+    assert len(proof.check(["app/reader.py"], seen, cfg)) == 1
+    assert proof.check(["app/x.py"], "In two runs the agent ignored the new tool and parsed the file by hand.", cfg)
+    ok = "Three agent runs read the file through the reader; fallbacks went from 4 to 0. Unit tests: 43 inputs."
+    assert proof.check(["app/reader.py"], ok, cfg) == []
+    assert proof.check(["app/reader.py"], seen, {}) == []

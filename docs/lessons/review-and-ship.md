@@ -244,3 +244,8 @@
 **What happened.** Changes proved on a local stack were treated as tested. A local stack lacks staging's real services, data and configuration, and the owner ruled that every change is tested on staging after merge, with local testing no substitute.
 **Rule.** Local proof before merge, staging proof after merge, both before production or a flag turns on.
 **Check.** Ship rows have a staged stage between merged and released: `check --rows` owes the owner a row until `ship staged` records the check, and `ship release-check` exits 1 while a merged ship is unstaged.
+
+### The code worked; the feature was never used
+**What happened.** A pull request added a reader so an agent would stop misreading a file. Unit tests passed on dozens of inputs, and the body said so. But no real run read that file through the reader: the only run used it once on another input and then fell back to the old way. It was nearly called merge-ready.
+**Rule.** Code working and feature working are different claims. Before ready or a merge ask, show a real run where the target user or agent takes every shipped path and the problem improves. A path that rests on unit tests, or a tool the agent ignores, keeps the pull request in draft until the fix is rethought.
+**Check.** `ship ready` with `ships.feature_proof` blocks testing text that admits a shipped path never ran for real; the review bar template's "Feature working, not code working".
