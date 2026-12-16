@@ -152,3 +152,20 @@ def test_a_release_from_a_lapsed_holder_cannot_undo_a_takeover(con, monkeypatch)
         board.release(con, "builder", t, "late", at=T0 + dt.timedelta(minutes=31))
     monkeypatch.setattr(board, "_get", real_get)
     assert board._get(con, t)["lease_owner"] == "builder-2"
+
+
+def test_the_poster_cannot_end_a_task_someone_else_now_holds(con):
+    t = board.post(con, "builder", "builder", "self-posted", at=T0)
+    board.claim(con, "builder", "builder", "30m", at=T0)
+    board.claim(con, "builder-2", "builder", "30m", at=T0 + dt.timedelta(minutes=31))
+    with pytest.raises(board.BoardError):
+        board.release(con, "builder", t, "back", at=T0 + dt.timedelta(minutes=32))
+    with pytest.raises(board.BoardError):
+        board.done(con, "builder", t, "done", at=T0 + dt.timedelta(minutes=32))
+
+
+def test_a_lease_that_ran_out_is_reported_even_when_the_task_ends_before_any_scan(con):
+    t = board.post(con, "planner", "builder", "job", at=T0)
+    board.claim(con, "builder", "builder", "30m", at=T0)
+    board.done(con, "builder", t, "late but done", at=T0 + dt.timedelta(minutes=31))
+    assert [r["lease_owner"] for r in board.lapsed(con, at=T0 + dt.timedelta(minutes=32))] == ["builder"]

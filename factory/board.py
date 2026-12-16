@@ -175,10 +175,11 @@ def renew(con, who: str, task_id: str | None = None, lease: str = LEASE, at: dt.
 def _finish(con, who: str, task_id: str, state: str, text: str, at: dt.datetime | None) -> None:
     at = at or now()
     t = fmt_s(at)
+    _write(con, lambda: _record_lapses(con, t))   # a lease that ran out is reported even if the task now ends
     row = _get(con, task_id)
     if row["state"] in ("done", "dropped"):
         raise BoardError(f"{task_id} is already {row['state']}")
-    if row["state"] == "claimed" and row["lease_owner"] != who and row["poster"] != who and (row["lease_until"] or "") >= t:
+    if row["state"] == "claimed" and row["lease_owner"] != who and (row["lease_until"] or "") >= t:
         raise BoardError(f"{task_id} is leased to {row['lease_owner']} until {row['lease_until']}")
     # Only if nobody claimed it since we read it: a takeover in between must not lose its new lease.
     n = con.execute("""UPDATE board SET state=?, result=?, lease_owner=CASE WHEN ?='ready' THEN NULL ELSE lease_owner END,

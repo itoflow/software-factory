@@ -300,7 +300,8 @@ class Watcher:
                     try:
                         bus.send(self.cfg.db, r["poster"] or router,
                                  f"Board: {r['task_id']} ({r['lane']}: {(r['title'] or '')[:80]}) lease held by {r['lease_owner']} "
-                                 f"ran out at {r['lease_until']}; it is back on the board for {r['lane']}.", sender=WHO, at=at)
+                                 f"ran out at {r['lease_until']}, and the task went back to {r['lane']} then. "
+                                 f"Now: factory board show {r['task_id']}", sender=WHO, at=at)
                     except bus.BusError:
                         bus.send(self.cfg.db, router, f"Board: {r['task_id']} lease held by {r['lease_owner']} ran out; "
                                  f"its poster {r['poster']!r} has no mailbox.", sender=WHO, at=at)
@@ -319,9 +320,14 @@ class Watcher:
             if now - self.state.get(f"board:{t.name}", 0) < self.cfg["bus"]["nudge_cooldown_s"]:
                 continue
             if not self.dry:
+                target = f"{self.cfg.session}:{t.window}"
+                fresh = self.capture(target)   # the pane may have changed since the pass looked: a draft, a new turn
+                if panes.state(fresh) != "idle":
+                    self.say(f"BOARD-SKIP {t.name}: pane no longer idle")
+                    continue
                 try:
-                    panes.safe_send(f"{self.cfg.session}:{t.window}", board_line(t.name, n),
-                                    capture_fn=self.capture, mode_fn=self.copy_mode, type_fn=self.send)
+                    panes.safe_send(target, board_line(t.name, n),
+                                    capture_fn=lambda _t, f=fresh: f, mode_fn=self.copy_mode, type_fn=self.send)
                 except panes.Refused as e:
                     self.say(f"BOARD-REFUSED {t.name}: {e.message.splitlines()[0]}")
                     continue

@@ -379,3 +379,17 @@ def test_a_board_send_that_fails_leaves_the_rest_of_the_pass_running(setup):
                 notify_fn=lambda *a: None, clock=Clock(t0.timestamp() + 10), mode_fn=lambda target: False)
     log = w.run()
     assert any("BOARD-SEND-FAILED builder" in x for x in log) and cfg.path("watch.heartbeat").exists()
+
+
+def test_a_pane_that_stopped_being_idle_since_the_pass_looked_gets_no_board_line(setup):
+    from factory import board
+    cfg = setup
+    t0 = bus.now_s()
+    board.post(board.connect(cfg.db), "router", "builder", "job", at=t0)
+    captures = iter([IDLE_CLAUDE, BUSY])
+    sent = []
+    w = Watcher(cfg, capture_fn=lambda target: next(captures) if target.endswith("builder") else IDLE_CLAUDE,
+                windows_fn=lambda: ["builder", "router"], send_fn=lambda t, x: sent.append((t, x)),
+                notify_fn=lambda *a: None, clock=Clock(t0.timestamp() + 10), mode_fn=lambda target: False)
+    log = w.run()
+    assert sent == [] and any("BOARD-SKIP builder" in x for x in log)
