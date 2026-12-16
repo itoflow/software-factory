@@ -208,7 +208,7 @@
 ### Most pull requests of one day went back to their builders
 **What happened.** In one day the owner sent most pull requests back. A fix rested on a fault seen only on a local run. Screenshots were embedded but nobody had looked at them: one showed a raw internal id, another an unexplained error banner. "Not walked" lines were taken on trust, and agent-behaviour changes were walked only with seeded data or direct calls. Two changes went untested because their feature flag was off on the local run; one of them forced the flag on in a working copy and called that proof.
 **Rule.** Specs and reviews of fixes and guards carry 14 to 30 days of production and staging counts. Reviewers open every screenshot. "Not walked" names a blocker the reviewer checks. Agent-behaviour changes get a plain-words walk on a real model. A flag off locally is a local-run gap to fix, never a reason to skip proof.
-**Check.** The review bar template (production premise, open every screenshot, "not walked" is a claim).
+**Check.** The review bar template (production premise, open every screenshot, "not walked" is a claim). `ship ready` with `ships.flag_excuse` blocks testing text that skips the walk because a flag is off locally, or forces the flag on in a working copy.
 
 ### Ended stacks left their sidecar containers running
 **What happened.** Each local run of the product started a sandbox container and a proxy beside it. Ending the stack removed the sandboxes but not the proxies, and hundreds piled up. The repo's clean-up script matched container names with a pattern that a rename had made stale months earlier, so it reported nothing to remove.

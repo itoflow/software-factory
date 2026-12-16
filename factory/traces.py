@@ -49,11 +49,11 @@ last line counts owner-caught vs digest-caught counters added in the week.
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
 import hashlib
 import json
 import subprocess
 import time
+from datetime import datetime
 
 from . import config as cfgmod
 
@@ -135,7 +135,7 @@ def cohorts(rows: list[dict], cfg_traces: dict) -> list[dict]:
             if now_v:
                 c["spread"][s] = (pct(now_v, .5), pct(now_v, .9), pct(old_v, .5), pct(old_v, .9))
         for label, (num, den) in cfg_traces["shares"].items():
-            def share(rs):
+            def share(rs, num=num, den=den):
                 d = sum(r.get(den, 0) for r in rs if num in r)
                 return 100 * sum(r[num] for r in rs if num in r) / d if d else None
             if share(g["this"]) is not None:
@@ -144,7 +144,7 @@ def cohorts(rows: list[dict], cfg_traces: dict) -> list[dict]:
         for label, sp in cfg_traces.get("splits", {}).items():
             rs = [r for r in g["this"] if sp["outcome"] in r]
             if rs:
-                def rate(xs):
+                def rate(xs, sp=sp):
                     return int(sum(r[sp["outcome"]] for r in xs)), len(xs)
                 c["splits"][label] = (rate(rs), rate([r for r in rs if r.get(sp["by"], 0) >= sp["at"]]),
                                       rate([r for r in rs if r.get(sp["by"], 0) < sp["at"]]), sp)

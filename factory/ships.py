@@ -342,6 +342,7 @@ def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict 
                      f"then 'factory ship done {s['id']}'", notices)
             else:
                 tracker.ensure_closed(con, end_id, WHO, "watch still running")
+        con.commit()   # never hold the write lock across the next ship's code-host calls: other writers would wait
     if rows:
         for d in con.execute("SELECT id FROM ships WHERE stage = 'done'").fetchall():
             tracker.ensure_closed(con, f"ship-owed-{d['id']}", WHO, "ship done")

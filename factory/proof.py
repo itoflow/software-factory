@@ -16,8 +16,12 @@ builder can upload it ('factory shots').
   - A change to ships.activity_paths (code whose steps users read in an activity view, such as a log of what an agent
     did: ships.activity_view names it) counts as a user_paths change, and its 'User-visible: no' must name that view
     and say why it does not show the change. An agent fix whose failure the activity view showed is user-visible: show
-    the view before and after.
-All lists empty: the check is off. This checks the shape of the evidence; it cannot prove the walk happened.
+    the view before and after. One runtime often drives several kinds of run, each read in its own view (a chat's
+    activity, a scheduled job's status and report): ships.activity_view may list them all, and naming any one counts.
+  - With ships.flag_excuse on, testing text that skips the walk because a flag is off locally, or that forces the flag
+    on in a working copy and calls that proof, blocks. A flag off on a local run is a gap in the local run to fix, not a
+    reason to skip the walk. A change to ships.local_paths (the local run's own tooling) is exempt: that is the fix.
+All lists empty and flag_excuse off: the check is off. This checks the shape of the evidence; it cannot prove the walk happened.
 """
 from __future__ import annotations
 
@@ -88,15 +92,50 @@ def calls(files: list[str], body: str, cfg: dict) -> list[str]:
             "Unit tests and a flag that is off do not count"]
 
 
+# "the flag stays off locally", "could not turn on the flag", "no local flag binding"
+FLAG_SKIP = re.compile(
+    r"no (?:local )?flag (?:binding|provider|service)|flag (?:binding|provider|service) (?:is )?(?:not bound|unbound|missing)"
+    r"|(?:can't|cannot|can not|could not|couldn't) (?:turn|switch|toggle) (?:on )?(?:the |this |a )?(?:\S+ )?flag"
+    r"|flag (?:stays|stayed|is|was) off (?:locally|there|in local)", re.IGNORECASE)
+# "made the flag check return true in my working copy", "forced the flag on locally"
+FLAG_PATCH = re.compile(
+    r"return(?:s|ed)? true in (?:my|the|our) (?:local )?working (?:copy|tree)"
+    r"|(?:hot-?patch(?:ed)?|forc(?:e|ed|ing)|stub(?:bed)?|hard-?cod(?:e|ed)) [^.\n]{0,60}flag[^.\n]{0,60}(?:working copy|locally|local copy)"
+    r"|(?:patch(?:ed)?|edit(?:ed)?) [^.\n]{0,40}flag (?:check|gate)[^.\n]{0,60}(?:never committed|working copy|restored)",
+    re.IGNORECASE)
+
+
+def flag_excuses(files: list[str], body: str, cfg: dict) -> list[str]:
+    if not cfg.get("flag_excuse"):
+        return []
+    if any(re.search(p, f) for p in cfg.get("local_paths", []) for f in files):
+        return []
+    out = []
+    for line in body.splitlines():
+        if FLAG_SKIP.search(line):
+            out.append("BLOCK: the testing text skips the walk because a flag is off locally: walk it with the flag on; "
+                       "a flag the local run cannot turn on is a local-run gap to fix")
+        elif FLAG_PATCH.search(line):
+            out.append("BLOCK: the testing text forces a flag on in a working copy and calls that proof: it is not; list it "
+                       "as a gap and get the local flag wiring fixed")
+    return list(dict.fromkeys(out))
+
+
 def check(files: list[str], body: str, cfg: dict) -> list[str]:
-    return calls(files, body, cfg) + _screens(files, body, cfg)
+    return calls(files, body, cfg) + _screens(files, body, cfg) + flag_excuses(files, body, cfg)
+
+
+def _views(cfg: dict) -> list[str]:
+    v = cfg.get("activity_view") or "activity view"
+    return [x.strip() for x in (v.split(",") if isinstance(v, str) else v) if x.strip()]
 
 
 def _screens(files: list[str], body: str, cfg: dict) -> list[str]:
     ui_pats = [re.compile(p) for p in cfg.get("ui_paths", [])]
     user_pats = [re.compile(p) for p in cfg.get("user_paths", []) + cfg.get("activity_paths", [])]
     act_pats = [re.compile(p) for p in cfg.get("activity_paths", [])]
-    view = cfg.get("activity_view") or "activity view"
+    views = _views(cfg)
+    view = " or ".join(views)
     ui = [f for f in files if any(p.search(f) for p in ui_pats)]
     if ui:
         return walk(body, len(ui), cfg)
@@ -111,7 +150,8 @@ def _screens(files: list[str], body: str, cfg: dict) -> list[str]:
         return walk(body, len(user), cfg)
     act = [f for f in files if any(p.search(f) for p in act_pats)]
     no = NO_LINE.search(body)
-    if act and view.lower() not in (no.group(1) if no else "").lower():
+    reason = (no.group(1) if no else "").lower()
+    if act and not any(v.lower() in reason for v in views):
         return [f"BLOCK: changes {len(act)} file(s) whose steps users read in the {view}: say 'User-visible: yes' with "
-                f"before and after {view} screenshots, or name the {view} in the 'User-visible: no' reason"]
+                f"before and after screenshots of that view, or name the view in the 'User-visible: no' reason"]
     return []

@@ -51,3 +51,22 @@ def test_an_agent_change_users_watch_in_an_activity_view_cannot_skip_it_with_a_b
     assert any("Run log" in x for x in proof.check(files, "User-visible: no - internal delivery fix", cfg))
     assert proof.check(files, "User-visible: no - Run log shows the same steps; only retry timing changed", cfg) == []
     assert any("User-visible" in x for x in proof.check(files, "Summary", cfg))
+
+
+def test_a_runtime_read_in_several_views_may_name_any_of_them():
+    cfg = {"activity_paths": [r"^runtime/"], "activity_view": ["agent activity", "run status"]}
+    files = ["runtime/loop.py"]
+    assert proof.check(files, "User-visible: no - the run status does not show retries", cfg) == []
+    assert proof.check(files, "User-visible: no - internal only", cfg)[0].startswith("BLOCK")
+    assert proof.check(files, "User-visible: no - agent activity shows no step for this", {**cfg, "activity_view": "agent activity, run status"}) == []
+
+
+def test_a_flag_off_locally_is_not_a_reason_to_skip_the_walk():
+    cfg = {"flag_excuse": True, "local_paths": [r"^scripts/local-run/"]}
+    skip = "Not walked: the flag stays off locally, so the dialog never shows."
+    patch = "Walked after I made the flag check return true in my working copy (never committed)."
+    assert proof.check(["app/x.py"], skip, cfg)[0].startswith("BLOCK: the testing text skips the walk")
+    assert proof.check(["app/x.py"], patch, cfg)[0].startswith("BLOCK: the testing text forces a flag on")
+    assert proof.check(["app/x.py"], "Walked with the flag on locally; screenshots below.", cfg) == []
+    assert proof.check(["scripts/local-run/flags.sh"], skip, cfg) == []
+    assert proof.check(["app/x.py"], skip, {**cfg, "flag_excuse": False}) == []

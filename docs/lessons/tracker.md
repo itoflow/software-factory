@@ -103,3 +103,8 @@ searched.
 **What happened.** The Router sent the design lane a quick operational check. The owner pointed out that the design lane is for critical architectural planning, and that the Router had lost track of which lane does what.
 **Rule.** The design lane gets design rulings, cross-system invariants and cross-family spec reviews only. Routine lookups, grant checks and operational triage go to the owning lane or a read-only run.
 **Check.** Prompt rule in [factory-router](../../skills/factory-router/SKILL.md), under *Who gets what*.
+
+### A sweep held the write lock across its network calls
+**What happened.** The ship sweep updated a row, then went on to ask the code host about the next ship while its write transaction was still open. Other programs that wrote to the tracker in that window waited, gave up with "database is locked", and two rows they were writing were lost until a later sweep made them again.
+**Rule.** Commit before any network call or child process. A database write is short and ends before the program waits on anything outside it.
+**Check.** `factory ship check` commits after each ship; a test writes from a second connection while the sweep is asking the code host.

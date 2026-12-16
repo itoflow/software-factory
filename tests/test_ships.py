@@ -242,8 +242,9 @@ def test_a_release_without_the_staging_check_is_named_and_local_tooling_is_exemp
 
 
 def _detail(n, draft=False, hours_ago=10, rollup="SUCCESS", threads=0, mergeable="MERGEABLE", labels=(), head="a" * 40):
-    from factory.timeutil import fmt, now
     import datetime as dt
+
+    from factory.timeutil import fmt, now
     when = fmt(now() - dt.timedelta(hours=hours_ago))
     return {"number": n, "title": f"pr {n}", "isDraft": draft, "mergeable": mergeable, "mergeStateStatus": "BLOCKED",
             "headRefOid": head, "isInMergeQueue": False, "autoMergeRequest": None,
@@ -265,3 +266,25 @@ def test_stalled_names_blocked_quiet_prs_and_quiet_drafts_and_tells_router_and_o
     ships.stalled(con, host, cfg, notify=True)
     got = sorted(r[0] for r in con.execute("SELECT recipient FROM messages WHERE text LIKE 'STALLED%'"))
     assert got == ["builder", cfg["router"]["name"]]
+
+
+def test_the_check_does_not_hold_the_write_lock_across_code_host_calls(cfg):
+    import sqlite3
+
+    con = ships.connect(cfg.db)
+    con.execute("INSERT INTO ships (id,title,prs) VALUES ('a','A','#1'), ('b','B','#2')")
+    con.commit()
+    other = sqlite3.connect(str(cfg.db), timeout=0.2)
+    wrote = []
+
+    class LockGit(FakeGit):
+        def pr(self, n):
+            if n == "2":   # ship a was written just before; another process writes while we ask the code host
+                other.execute("CREATE TABLE IF NOT EXISTS probe (x)")
+                other.execute("INSERT INTO probe VALUES (1)")
+                other.commit()
+                wrote.append(n)
+            return ("MERGED", f"sha{n}")
+
+    ships.check(con, LockGit())
+    assert wrote == ["2"]
