@@ -73,23 +73,22 @@ def upload(pr: str, images: list[str], cfg: dict) -> list[str]:
             time.sleep(1)
     try:
         git(wt, "fetch", "-q", "origin", br)
-        staged = git(wt, "diff", "--cached", "--name-only").splitlines()
+        staged = [x for x in git(wt, "diff", "--cached", "--name-only").splitlines() if x]
+        if staged:
+            raise SystemExit(f"refused: staged files already in {wt}; commit or unstage them first: {', '.join(staged[:5])}")
         ahead = git(wt, "log", "--format=", "--name-only", f"origin/{br}..HEAD").splitlines()
-        other = [x for x in staged + ahead if x and not NAME.match(os.path.basename(x))]
+        other = [x for x in ahead if x and not NAME.match(os.path.basename(x))]
         if other:
-            git(wt, "reset", "-q")
-            raise SystemExit(f"refused: files that are not images are staged or unpushed on {br}: {', '.join(other[:5])}")
+            raise SystemExit(f"refused: files that are not images are unpushed on {br}: {', '.join(other[:5])}")
         rebase(wt, br)
         dest = os.path.join(wt, d, pr)
         os.makedirs(dest, exist_ok=True)
+        targets = []
         for f in images:
             shutil.copy(f, dest)
-        git(wt, "add", os.path.join(d, pr))
-        staged = git(wt, "diff", "--cached", "--name-only").splitlines()
-        other = [x for x in staged if x and not NAME.match(os.path.basename(x))]
-        if other:
-            git(wt, "reset", "-q")
-            raise SystemExit(f"refused: files that are not images are staged on {br}: {', '.join(other[:5])}")
+            targets.append(os.path.join(d, pr, os.path.basename(f)))
+        git(wt, "add", "--", *targets)
+        staged = [x for x in git(wt, "diff", "--cached", "--name-only").splitlines() if x]
         if staged:
             git(wt, "commit", "-q", "-m", f"Screenshots for #{pr}")
         # Push whenever the host lacks HEAD, even with nothing new staged; a rejected push is rebased and retried.

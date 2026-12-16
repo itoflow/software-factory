@@ -40,11 +40,25 @@ def test_refuses_code_on_the_branch_and_a_push_hook(tmp_path):
     sh("git", "-C", str(wt), "add", "x.py")
     with pytest.raises(SystemExit, match="x.py"):
         shots.upload("7", [str(shot)], cfg)
+    # refusal must not reset the caller's staged index
+    assert subprocess.run(["git", "-C", str(wt), "status", "--porcelain"], capture_output=True, text=True).stdout.startswith("A  x.py")
+    sh("git", "-C", str(wt), "reset", "-q")
     (wt / "hooks").mkdir()
     (wt / "hooks" / "pre-push").write_text("#!/bin/sh\n")
     sh("git", "-C", str(wt), "config", "core.hooksPath", "hooks")
     with pytest.raises(SystemExit, match="pre-push"):
         shots.upload("7", [str(shot)], cfg)
+
+
+def test_stages_only_the_selected_images(tmp_path):
+    cfg, wt, shot = setup(tmp_path)
+    (wt / "pr-shots" / "7").mkdir(parents=True)
+    (wt / "pr-shots" / "7" / "uncropped.png").write_bytes(b"draft")
+    shots.upload("7", [str(shot)], cfg)
+    committed = subprocess.run(["git", "-C", str(wt), "show", "--name-only", "--format=", "HEAD"],
+                               capture_output=True, text=True).stdout.splitlines()
+    assert committed == ["pr-shots/7/walk.png"]
+    assert (wt / "pr-shots" / "7" / "uncropped.png").exists()
 
 
 def test_refuses_a_push_hook_at_the_default_path(tmp_path):

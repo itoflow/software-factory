@@ -365,7 +365,7 @@ def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict 
 
 
 MERGE_WORD = re.compile(r"\b(merge|queue)\b", re.IGNORECASE)   # "merged" and "queued" do not match
-PR_NUM = re.compile(r"#(\d{2,})\b")
+PR_NUM = re.compile(r"#(\d+)\b")
 
 
 def merge_prs(row) -> list[str]:
@@ -397,6 +397,7 @@ def gate(con, git, cfg) -> list[str]:
         if all(st in ("MERGED", "CLOSED") for st in states.values()) and "MERGED" in states.values():
             merged = ", ".join(f"#{p}" for p, st in states.items() if st == "MERGED")
             tracker.close(con, r["id"], WHO, "done", f"merged on GitHub: {merged}")
+            con.commit()
             out.append(f"DONE {r['id']}: {merged} merged")
             continue
         for p in [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]:
@@ -412,6 +413,7 @@ def gate(con, git, cfg) -> list[str]:
             why = [x[7:] for x in lines if x.startswith("BLOCK: ")] + [f"the ask does not carry {m!r}" for m in missing]
             tracker.set_fields(con, r["id"], WHO, {"tier": 0, "state": "waiting"},
                                note=f"off the owner's list: 'ship ready {p}' no longer passes: {'; '.join(why)[:600]}")
+            con.commit()
             if r["owner"]:
                 notices.append((r["owner"], f"MERGE GATE: {r['id']} came off the owner's list: #{p} {'; '.join(why)[:300]}. "
                                             f"Fix it, then put the ask back."))
@@ -568,6 +570,8 @@ def main(argv=None, cfg=None, git=None) -> int:
         print("\n".join(check(con, git, a.rows, cfg["router"]["name"], cfg["ships"])))
         return 0
     if a.cmd == "release-check":
+        git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
+        check(con, git, rows=False, router=cfg["router"]["name"], ships_cfg=cfg["ships"])
         bad = [s for s in con.execute("SELECT * FROM ships WHERE stage='merged' ORDER BY id").fetchall() if owes_staging(s, cfg["ships"])]
         for s in bad:
             print(f"NOT STAGED  {s['id']}: {s['title']}")
@@ -613,6 +617,15 @@ def main(argv=None, cfg=None, git=None) -> int:
             if not changes:
                 print("nothing to set: give --title, --prs, --after-release, --watch or --owner", file=sys.stderr)
                 return 2
+            if "prs" in changes:
+                row = con.execute("SELECT stage, prs FROM ships WHERE id=?", (a.id,)).fetchone()
+                old_prs = [x.strip().lstrip("#") for x in row["prs"].split(",") if x.strip()]
+                new_prs = [x.strip().lstrip("#") for x in changes["prs"].split(",") if x.strip()]
+                if new_prs != old_prs:
+                    if row["stage"] in ("released", "watching", "done"):
+                        print(f"set {a.id}: ship is already {row['stage']}; register follow-up PRs as a new ship", file=sys.stderr)
+                        return 2
+                    changes.update({"stage": "building", "merged_utc": None, "staged_utc": None, "staged_note": ""})
             con.execute(f"UPDATE ships SET {', '.join(f'{k}=?' for k in changes)}, updated_utc=? WHERE id=?",
                         [*changes.values(), t, a.id])
         elif a.cmd == "staged":

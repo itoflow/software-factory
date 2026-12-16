@@ -218,16 +218,24 @@ def test_staging_after_merge_is_owed_recorded_and_checked_before_release(cfg, ca
     con = ships.connect(cfg.db)
     git = FakeGit()
     git.prs["8"] = ("MERGED", "s8")
+    # release-check refreshes merge facts directly, even before a scheduled ship check runs
+    assert ships.main(["release-check"], cfg=cfg, git=git) == 1
     ships.check(con, git, rows=True, ships_cfg=cfg["ships"])
-    assert ships.main(["release-check"], cfg=cfg) == 1
     assert ships.main(["staged", "s", "--note", "ok"], cfg=cfg) == 2                      # says nothing
     assert ships.main(["staged", "s", "--note", "signed in on staging, the new page loaded"], cfg=cfg) == 0
-    assert ships.main(["release-check"], cfg=cfg) == 0
+    assert ships.main(["release-check"], cfg=cfg, git=git) == 0
+    # extending a staged ship with another PR invalidates the old staging check
+    git.prs["9"] = ("MERGED", "s9")
+    assert ships.main(["set", "s", "--prs", "8,9"], cfg=cfg) == 0
+    assert ships.main(["release-check"], cfg=cfg, git=git) == 1
+    assert ships.main(["staged", "s", "--note", "re-verified both PRs on staging"], cfg=cfg) == 0
+    assert ships.main(["release-check"], cfg=cfg, git=git) == 0
     out = ships.check(con, git, rows=True, ships_cfg=cfg["ships"])
     assert out[0].startswith("STAGED, NOT RELEASED") and tracker.get(con, "ship-staging-s")["state"] == "done"
-    git.on_release.add("s8")                                                               # staged, then released
+    git.on_release.update({"s8", "s9"})                                                    # staged, then released
     out = ships.check(con, git, rows=True, ships_cfg=cfg["ships"])
     assert out[0].startswith("RELEASED, NOT LAUNCHED  s") and tracker.get(con, "ship-owed-s")["state"] == "open"
+    assert ships.main(["set", "s", "--prs", "8,9,10"], cfg=cfg) == 2                       # already released: register new ship
 
 
 def test_a_release_without_the_staging_check_is_named_and_local_tooling_is_exempt(cfg):
@@ -307,3 +315,34 @@ def test_code_host_reads_happen_before_any_write(cfg):
     git.prs["9"] = ("MERGED", "a9")
     ships.check(con, git, ships_cfg=dict(cfg["ships"], local_paths=[r"^scripts/local-stack/"]))
     assert seen == [False]
+
+
+def test_gate_commits_each_pull_before_the_next_host_lookup_and_single_digit_asks_match(cfg):
+    import sqlite3
+
+    con = ships.connect(cfg.db)
+    tracker.add(con, "ask-4", "test", "Merge #4", tier=1, owner="builder")
+    tracker.add(con, "ask-44", "test", "Merge #44", tier=1, owner="builder")
+    con.commit()
+    cfg["ships"]["ui_paths"] = [r"^web/app/"]
+    other = sqlite3.connect(str(cfg.db), timeout=0.1)
+    wrote = []
+
+    class LockHost(FakeHost):
+        def pr(self, n):
+            return ("OPEN", f"sha{n}")
+
+        def ready(self, n, patches=False, known=None):
+            if n == "44":   # ask-4 was just pulled; another writer must not hit SQLITE_BUSY during ask-44's lookup
+                other.execute("CREATE TABLE IF NOT EXISTS gate_probe (x)")
+                other.execute("INSERT INTO gate_probe VALUES (1)")
+                other.commit()
+                wrote.append(n)
+            return {"checks": [], "draft": False, "merge": "CLEAN", "open_threads": 0, "head": f"sha{n}",
+                    "files": ["web/app/page.tsx"], "body": "## Local stack walk\n![s](local.png)"}
+
+    # Before gate pulls them, unasked recognizes single-digit #4 and #44 asks and sends no duplicate notice
+    out_unasked = ships.unasked(con, FakeHost([_pr(4), _pr(44)]), cfg, notify=True)
+    assert out_unasked[0].startswith("none:")
+    out_gate = ships.gate(con, LockHost([]), cfg)
+    assert wrote == ["44"] and len([x for x in out_gate if x.startswith("PULLED")]) == 2

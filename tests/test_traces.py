@@ -62,7 +62,7 @@ def test_a_bar_can_differ_by_source():
 def test_the_digest_adds_cohorts_once_a_day_and_names_an_unreadable_source(cfg):
     _cfg(cfg, [])
     bad = lambda cmd, **kw: types.SimpleNamespace(returncode=1, stdout="", stderr="connection refused")
-    assert "- not read: local: not read (connection refused)" in traces.section(cfg, 7, run_fn=bad)
+    assert "- not read: local: not read (exit 1)" in traces.section(cfg, 7, run_fn=bad)
     cohort = lambda c, days: ["## Trace cohorts", "", "**local chat**: 30 runs (25)"]
     assert digest.run(cfg, prs_fn=lambda c, s: [], traces_fn=cohort).startswith("digest: wrote")
     [m] = bus.inbox(cfg.db, "planner")
@@ -108,3 +108,18 @@ def test_partial_rows_give_no_false_coverage_shares_or_splits():
     [c] = traces.cohorts(rows, t)
     assert c["traced"][0] == 1 and c["shares"]["review"][0] == 50
     assert c["splits"]["ok"][:3] == ((1, 1), (1, 1), (0, 0))
+
+
+def test_failed_trace_source_never_echoes_raw_rows_into_digest(cfg):
+    import subprocess
+    cfg["traces"]["sources"] = [{"name": "prod", "command": "true"}]
+
+    def fail(*_a, **_kw):
+        return subprocess.CompletedProcess(
+            args=[], returncode=1, stdout='[{"kind":"job","run":"SECRET-ID-1"}]', stderr="private stderr detail"
+        )
+
+    lines = traces.section(cfg, days=7, run_fn=fail)
+    joined = "\n".join(lines)
+    assert "not read: prod: not read (exit 1)" in joined
+    assert "SECRET-ID-1" not in joined and "private stderr" not in joined

@@ -159,11 +159,17 @@ def gather(cfg, days: int, run_fn=subprocess.run) -> tuple[list[dict], list[str]
         try:
             r = run_fn(s["command"].format(days=days), shell=True, capture_output=True, text=True, timeout=600)
             if r.returncode:
-                raise RuntimeError((r.stderr or r.stdout).strip()[-160:])
+                raise RuntimeError(f"exit {r.returncode}")
             got = json.JSONDecoder().raw_decode(r.stdout[r.stdout.index("["):])[0]
             rows += [dict(x, source=s["name"]) for x in got]
-        except (RuntimeError, ValueError, subprocess.TimeoutExpired, OSError) as e:
-            notes.append(f"{s['name']}: not read ({'timed out' if isinstance(e, subprocess.TimeoutExpired) else str(e)[:120]})")
+        except subprocess.TimeoutExpired:
+            notes.append(f"{s['name']}: not read (timed out)")
+        except RuntimeError as e:
+            notes.append(f"{s['name']}: not read ({e})")
+        except ValueError:
+            notes.append(f"{s['name']}: not read (invalid JSON)")
+        except OSError:
+            notes.append(f"{s['name']}: not read (command error)")
     return rows, notes
 
 
