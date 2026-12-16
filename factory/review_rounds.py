@@ -80,6 +80,12 @@ def _read(path: str) -> str:
         return ""
 
 
+def is_review(name: str, prompt: str, names_re: str | None = None) -> bool:
+    """One review classifier shared by launch and legacy history: run name matches review_names, or prompt carries the review bar."""
+    pat = re.compile(names_re) if names_re is not None else REVIEW_NAMES
+    return bool(pat.search(name) or _APPENDED.search(prompt))
+
+
 def history(run_dirs: list[str], since: dt.datetime) -> dict:
     """Review rounds per pull request since a time: {key: [(started, run_dir), ...]} oldest first. A round is a review
     run that wrote its report (last.md); a run that stopped without one, or whose last.md is the watcher's
@@ -101,7 +107,7 @@ def history(run_dirs: list[str], since: dt.datetime) -> dict:
                 continue
             if not k:   # a folder from before review_key: infer
                 prompt = _read(os.path.join(d, "prompt.md"))
-                if REVIEW_NAMES.search(name) or _APPENDED.search(prompt):
+                if is_review(name, prompt):
                     k = pr_key(prompt) or ""
             if k:
                 out.setdefault(k, []).append((started, d))
