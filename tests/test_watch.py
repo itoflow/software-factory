@@ -436,3 +436,18 @@ def test_shared_window_renews_exact_owner_and_suppresses_work_on_other_alias(cfg
     # board_line must not override FACTORY_WHO: a hosting window (planning) claiming lane planner keeps its own owner
     from factory.watch import board_line
     assert "FACTORY_WHO=" not in board_line("planner", 1) and "board claim --lane planner" in board_line("planner", 1)
+    # Hosting window 'planning' runs the watcher's exact claim (owner=planning, lane=planner), launches child as planning,
+    # renews past 30m with zero lapses, and finishes cleanly as planning.
+    board.done(con, "planner", "b1", "cleanup", at=t0 + dt.timedelta(minutes=36))
+    t1 = t0 + dt.timedelta(minutes=40)
+    b3 = board.post(con, "router", "planner", "host-owned task", at=t1)
+    claimed = board.claim(con, "planning", "planner", at=t1)
+    assert claimed["id"] == b3 and claimed["lease_owner"] == "planning"
+    (d / "owner").write_text("planning\n")
+    clk.t = t1.timestamp() + 20 * 60
+    log3 = make(cfg, {"router": IDLE_CLAUDE, "planner": IDLE_CLAUDE, "run-child": "step 3"}, clk, sent).run()
+    clk.t = t1.timestamp() + 35 * 60
+    log4 = make(cfg, {"router": IDLE_CLAUDE, "planner": IDLE_CLAUDE, "run-child": "step 4"}, clk, sent).run()
+    assert not any("BOARD-LAPSED" in x for x in log3 + log4)
+    board.done(con, "planning", b3, "finished by hosting window", at=t1 + dt.timedelta(minutes=36))
+    assert con.execute("SELECT state, claims FROM board WHERE id=?", (b3,)).fetchone()[:2] == ("done", 1)
