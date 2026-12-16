@@ -26,9 +26,9 @@
 **Check.** Prompt rule.
 
 ### The review loop never ended
-**What happened.** A review loop ran for many rounds with no stop.
-**Rule.** Cap review rounds; list the known limits and move on.
-**Check.** Prompt rule.
+**What happened.** A review loop ran for many rounds with no stop. In one week, one pull request had 19 review rounds and another had 11, each round finding something new to polish.
+**Rule.** One full review, then one scoped re-review of the reproduced fixes. Reproduce every finding before acting on it; an unreproduced one is a stated limit. A third round needs a stated reason.
+**Check.** `factory run` counts review runs per pull request (`factory/review_rounds.py`): round 2 needs the builder's triage, round 3 a reason, and `factory review-rounds audit` lists every pull request past round 2.
 
 ### The same finding, reader by reader
 **What happened.** Each review round fixed the same shared fact in one more place, and the rounds never converged.

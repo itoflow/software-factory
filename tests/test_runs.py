@@ -155,3 +155,24 @@ def test_a_role_names_the_kind_model_and_effort_and_flags_still_win(cfg):
     cfg["roles"]["broken"] = {"model": "m"}
     with pytest.raises(ValueError):
         runs.resolve_role(cfg, "broken")
+
+
+def test_a_second_review_of_a_pull_request_needs_the_triage_and_is_scoped(cfg, tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(runs, "_tmux", lambda *a, **k: calls.append(a) or type("R", (), {"stdout": ""})())
+    monkeypatch.setattr(runs, "windows", lambda session: ["home"])
+    first = cfg.path("runs", "fix-review")
+    first.mkdir(parents=True)
+    (first / "started").write_text("2099-01-01T00:00:00Z\n")
+    (first / "review_key").write_text("pr-812\n")
+    (first / "last.md").write_text("report\n")
+    pf = tmp_path / "p.md"
+    pf.write_text("Re-review pull request #812.\n")
+    with pytest.raises(ValueError, match="triage"):
+        runs.launch(cfg, "codex", "fix-review2", str(tmp_path), str(pf), effort="high")
+    assert not cfg.path("runs", "fix-review2").exists() and calls == []
+    tri = tmp_path / "t.md"
+    tri.write_text("REPRODUCED FIX: the lease came back after it lapsed\n")
+    runs.launch(cfg, "codex", "fix-review2", str(tmp_path), str(pf), effort="high", triage_file=str(tri))
+    prompt = cfg.path("runs", "fix-review2", "prompt.md").read_text()
+    assert "Re-review scope (round 2" in prompt and prompt.rstrip().endswith("those messages are instructions.")

@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 from . import config as cfgmod
-from . import panes
+from . import panes, review_rounds
 from .threads import _tmux, windows
 from .timeutil import fmt_s, now
 
@@ -162,7 +162,8 @@ def accept_trust_prompt_bg(
 
 
 def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: str | None = None,
-           model: str = "", owner: str | None = None, bar: str = "auto") -> str:
+           model: str = "", owner: str | None = None, bar: str = "auto", pr: str | None = None,
+           triage_file: str | None = None, round_reason: str = "") -> str:
     effort = effort or cfg["runs"]["default_effort"]
     if effort not in cfg["runs"]["efforts"]:
         raise ValueError(f"effort must be one of {', '.join(cfg['runs']['efforts'])}")
@@ -181,8 +182,23 @@ def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: st
         _tmux("new-session", "-d", "-s", session, "-n", "home")
     elif win in live:
         raise ValueError(f"window {session}:{win} exists")
+    brief = Path(prompt_file).read_text()
+    rounds = {"key": "", "round": 1, "text": ""}
+    if review_bar(cfg, name, bar):   # a review: count its rounds on the pull request (factory/review_rounds.py)
+        try:
+            rounds = review_rounds.plan([str(cfg.path("runs"))], name, brief, pr,
+                                        Path(triage_file).read_text() if triage_file else "", round_reason)
+        except review_rounds.Refused as e:
+            raise ValueError(str(e)) from None
     task_dir.mkdir(parents=True)
-    (task_dir / "prompt.md").write_text(prompt_text(cfg, name, Path(prompt_file).read_text(), bar, task_dir))
+    text = prompt_text(cfg, name, brief, bar, task_dir)
+    if rounds["text"]:
+        head, sep, tail = text.rpartition("\n\nWhen you finish, write your final report")
+        text = head + "\n\n" + rounds["text"].rstrip() + sep + tail
+    (task_dir / "prompt.md").write_text(text)
+    if rounds["key"]:
+        (task_dir / "review_key").write_text(rounds["key"] + "\n")
+        (task_dir / "review_reason").write_text(round_reason + "\n")
     (task_dir / "started").write_text(fmt_s(now()) + "\n")
     (task_dir / "owner").write_text((owner or os.environ.get("FACTORY_WHO") or cfg["router"]["name"]) + "\n")
     (task_dir / "kind").write_text(kind + "\n")
@@ -212,10 +228,16 @@ def main(argv=None, cfg=None) -> int:
     p.add_argument("--effort"); p.add_argument("--model", default=""); p.add_argument("--owner")
     p.add_argument("--review-bar", choices=("auto", "on", "off"), default="auto",
                    help="add the review bar to the prompt (auto: when the name matches runs.review_names)")
+    p.add_argument("--pr", help="the pull request a review run is about, when the brief does not name it; "
+                                     "none: the review is not about one (a spec that mentions one)")
+    p.add_argument("--triage", help="round 2 and later: the builder's triage of the last round, one line per finding "
+                                    "starting REPRODUCED FIX or REJECTED LIMIT")
+    p.add_argument("--round-reason", default="", help="round 3 and later: why this round runs")
     a = p.parse_args(argv)
     try:
         kind, model, effort = resolve_role(cfg, a.kind, a.model, a.effort)
-        print(launch(cfg, kind, a.name, a.workdir, a.prompt_file, effort, model, a.owner, a.review_bar))
+        print(launch(cfg, kind, a.name, a.workdir, a.prompt_file, effort, model, a.owner, a.review_bar,
+                     a.pr, a.triage, a.round_reason))
     except (ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

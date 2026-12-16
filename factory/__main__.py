@@ -139,6 +139,8 @@ def main(argv=None) -> int:
         from .cost import main as m
     elif cmd == "leakcheck":
         from .leakcheck import main as m
+    elif cmd == "review-rounds":
+        from .review_rounds import main as m
     elif cmd == "board":
         from .board import main as m
     elif cmd == "init":

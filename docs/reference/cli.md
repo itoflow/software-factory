@@ -71,7 +71,8 @@ thread whose run is still working.
 
 | Command | Does |
 | --- | --- |
-| `factory run KIND NAME WORKDIR PROMPT_FILE [--effort E] [--model M] [--owner NAME] [--review-bar auto\|on\|off]` | Start a run in window `run-NAME`. Done when `<home>/runs/NAME/last.md` exists. Review runs get the review bar. |
+| `factory run KIND NAME WORKDIR PROMPT_FILE [--effort E] [--model M] [--owner NAME] [--review-bar auto\|on\|off] [--pr N] [--triage FILE] [--round-reason TEXT]` | Start a run in window `run-NAME`. Done when `<home>/runs/NAME/last.md` exists. Review runs get the review bar and are counted per pull request: round 2 needs `--triage` (one line per finding, `REPRODUCED FIX` or `REJECTED LIMIT`) and checks only that; round 3 or later needs `--round-reason`. |
+| `factory review-rounds audit [--days 7] [--min 3]` | Pull requests reviewed that many times, with the reason given for each round past the second. |
 | `factory runs --headless [--hours N]` | Codex sessions started headless (`codex exec`) in the last N hours (default 2): start time and working folder, one per line; nothing when none. Runs belong in visible windows. Reads the first line of each session file under `runs.codex_sessions`. |
 
 ## Cron jobs and sweeps
