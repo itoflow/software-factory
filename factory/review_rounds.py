@@ -30,12 +30,15 @@ import re
 import sys
 
 REVIEW_NAMES = re.compile(r"review|interrogate")
-TRIAGE_LINE = re.compile(r"^\s*[-*]?\s*(REPRODUCED FIX|REJECTED LIMIT)\b", re.I | re.M)
+# A triage line: the decision, then what was reproduced or why it was declined.
+TRIAGE_LABEL = re.compile(r"^\s*[-*]?\s*(REPRODUCED FIX|REJECTED LIMIT)\b(.*)$", re.I | re.M)
 SMELL_LINE = re.compile(r"\bSMELL\s*:\s*\S.*?:\s*(architectural|ownership|local)\b\s*[-:–—,]\s*\S.{8,}", re.I)
 # A file a finding names: a path with a folder and an extension, optionally :line, on a line that carries a finding.
 FINDING = re.compile(r"\b(BLOCKER|SHOULD|FIX|MUST)\b")
 AREA = re.compile(r"(?<![\w/.-])((?:[\w.-]+/)+[\w.-]+\.[A-Za-z]{1,5})(?::\d+)?")
-_PR = re.compile(r"/pull/(\d+)|\bPR\s*#?(\d{2,6})\b|\bpull request\s*#?(\d{2,6})\b|\bgh pr \w+ (\d{2,6})\b", re.I)
+# One digit only with '#' ("PR #4"): "PR 4 of the stack" counts the stack, not the code host's numbers.
+_PR = re.compile(r"/pull/(\d+)|\bPR\s*(?:#(\d{1,6})|(\d{2,6}))\b|\bpull request\s*(?:#(\d{1,6})|(\d{2,6}))\b"
+                 r"|\bgh pr \w+ (\d{1,6})\b", re.I)
 # A pull request named as the base of a stack is not the one under review ("stacked on #424").
 _BARE = re.compile(r"(?<![\w/&])#(\d{3,6})\b")
 # A bare '#N' after one of these words is a message, a row or an issue, not a pull request ("Router #45017").
@@ -94,7 +97,9 @@ def history(run_dirs: list[str], since: dt.datetime) -> dict:
             if not started or started[:19] < cut or not report or report.startswith("# NO REPORT"):
                 continue
             k = _read(os.path.join(d, "review_key")).strip()
-            if not k:
+            if k == "none":   # the launcher was told this review is about no pull request
+                continue
+            if not k:   # a folder from before review_key: infer
                 prompt = _read(os.path.join(d, "prompt.md"))
                 if REVIEW_NAMES.search(name) or _APPENDED.search(prompt):
                     k = pr_key(prompt) or ""
@@ -168,6 +173,20 @@ job reaches): raise it again only with a new repro on such a path, as a FIX with
 {smell_block}"""
 
 
+def triaged(text: str) -> bool:
+    """At least one decision line, and every decision line says what was reproduced or why it was declined."""
+    lines = TRIAGE_LABEL.findall(text or "")
+    return bool(lines) and all(len(re.sub(r"^[\s:–—-]+", "", why).strip()) >= 10 for _, why in lines)
+
+
+def record(run_dir: str, key: str, n: int, triage: str, smell: str, scope: str) -> None:
+    """What the launcher decided, kept in the run folder: key 'none' marks a review about no pull request."""
+    for fname, val in (("review_key", key), ("review_round", str(n)), ("review_triage.md", triage),
+                       ("review_smell", smell), ("review_scope.md", scope)):
+        with open(os.path.join(run_dir, fname), "w", encoding="utf-8") as fh:
+            fh.write(val + ("\n" if val and not val.endswith("\n") else ""))
+
+
 def plan(run_dirs: list[str], name: str, prompt: str, pr: str | None = None, triage: str = "", smell: str = "",
          now: dt.datetime | None = None, days: int = 14) -> dict:
     key = pr_key(prompt, pr)
@@ -178,10 +197,10 @@ def plan(run_dirs: list[str], name: str, prompt: str, pr: str | None = None, tri
     n = len(earlier) + 1
     if n == 1:
         return {"key": key, "round": 1, "text": "", "repeated": []}
-    if not TRIAGE_LINE.search(triage or ""):
+    if not triaged(triage):
         raise Refused(f"round {n} on {key}: triage the last round first (--triage FILE, one line per finding: REPRODUCED "
                       "FIX with its repro on a real path, or REJECTED LIMIT for a nit, prose or a case nobody reaches, "
-                      "declined and stated in the pull request, not coded)")
+                      "declined and stated in the pull request, not coded; each line says what or why)")
     cl = repeated(earlier)
     if (cl or n >= 3) and not SMELL_LINE.search(smell or ""):
         where = f"files flagged in several rounds: {_names(cl)}" if cl else f"this is round {n}"
@@ -200,7 +219,7 @@ def audit(run_dirs: list[str], days: int = 7, now: dt.datetime | None = None) ->
         dirs = [d for _, d in runs]
         if len(dirs) < 2:
             continue
-        untriaged = sum(1 for d in dirs[1:] if not TRIAGE_LINE.search(_read(os.path.join(d, "review_triage.md"))))
+        untriaged = sum(1 for d in dirs[1:] if not triaged(_read(os.path.join(d, "review_triage.md"))))
         cl = repeated(dirs)
         if not untriaged and not cl:
             continue
@@ -238,11 +257,8 @@ def main(argv=None) -> int:
     except Refused as e:
         print(f"review-rounds: {e}", file=sys.stderr)
         return 2
-    if a.out and out["key"]:
-        for fname, val in (("review_key", out["key"]), ("review_round", str(out["round"])), ("review_triage.md", triage),
-                           ("review_smell", a.smell), ("review_scope.md", out["text"])):
-            with open(os.path.join(a.out, fname), "w", encoding="utf-8") as fh:
-                fh.write(val + ("\n" if val and not val.endswith("\n") else ""))
+    if a.out and (out["key"] or a.pr == "none"):
+        record(a.out, out["key"] or "none", out["round"], triage, a.smell, out["text"])
     print(json.dumps(out))
     return 0
 

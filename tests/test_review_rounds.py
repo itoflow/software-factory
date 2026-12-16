@@ -88,7 +88,7 @@ def test_runs_on_other_pull_requests_failed_attempts_and_old_runs_do_not_count(t
     (run(tmp_path, "x-review-b") / "last.md").write_text("# NO REPORT: fallback written by the watcher\n")
     assert rr.plan([str(tmp_path)], "x-review", "Review #812", now=NOW)["round"] == 1
     run(tmp_path, "x-check", prompt="Check PR #812.\n\n## The bar for this review\n...")
-    assert rr.plan([str(tmp_path)], "x-review", "Review #812", triage="REJECTED LIMIT: x", now=NOW)["round"] == 2
+    assert rr.plan([str(tmp_path)], "x-review", "Review #812", triage=TRIAGE, now=NOW)["round"] == 2
 
 
 def test_the_brief_names_the_pull_request_not_messages_bases_or_the_appended_text():
@@ -109,9 +109,25 @@ def test_cli_refuses_with_exit_2_and_records_the_round(tmp_path, capsys):
     out_dir = tmp_path / "x-review2"
     assert rr.main(["plan", "--runs", str(tmp_path), "--name", "x-review2", "--prompt", str(prompt)]) == 2
     tri = tmp_path / "t.md"
-    tri.write_text("REJECTED LIMIT: theoretical")
+    tri.write_text("REJECTED LIMIT: theoretical, no user reaches it")
     out_dir.mkdir()
     assert rr.main(["plan", "--runs", str(tmp_path), "--name", "x-review2", "--prompt", str(prompt), "--triage", str(tri),
                     "--out", str(out_dir)]) == 0
     assert json.loads(capsys.readouterr().out)["round"] == 2
     assert (out_dir / "review_triage.md").read_text().startswith("REJECTED LIMIT") and (out_dir / "review_key").exists()
+
+
+def test_a_one_digit_pull_request_is_a_key():
+    assert rr.pr_key("Review pull request #4.") == "pr-4" and rr.pr_key("Check PR #7 again") == "pr-7"
+    assert rr.pr_key("PR 4 of the stack is next.") is None
+
+
+def test_a_bare_label_is_not_a_triage():
+    assert not rr.triaged("REPRODUCED FIX") and not rr.triaged("- REJECTED LIMIT:\n- REPRODUCED FIX: lease revived")
+    assert rr.triaged(TRIAGE)
+
+
+def test_a_review_marked_about_no_pull_request_never_counts_as_one(tmp_path):
+    d = run(tmp_path, "spec-review", prompt="Interrogate the spec; it cites PR #812.")
+    rr.record(str(d), "none", 1, "", "", "")
+    assert rr.plan([str(tmp_path)], "x-review", "Review #812", now=NOW)["round"] == 1
