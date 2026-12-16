@@ -59,8 +59,8 @@ def upload(pr: str, images: list[str], cfg: dict) -> list[str]:
             raise SystemExit(f"not an image file this can use: {f}")
     if not wt or not os.path.isdir(wt):
         raise SystemExit(f"no screenshots worktree at {wt!r}: set shots.worktree, then git worktree add it on {br}")
-    hooks = subprocess.run(["git", "-C", wt, "config", "--get", "core.hooksPath"], capture_output=True, text=True).stdout.strip()
-    if hooks and os.path.exists(os.path.join(wt, hooks, "pre-push")):
+    hook = subprocess.run(["git", "-C", wt, "rev-parse", "--git-path", "hooks/pre-push"], capture_output=True, text=True).stdout.strip()
+    if hook and os.path.exists(os.path.join(wt, hook)):
         raise SystemExit(f"refused: {wt} has a pre-push hook; the screenshots branch must hold images only")
     # One lock for every worktree of the repo: with one lock per worktree, two threads pushed at once, one commit
     # stayed local, and a rerun with nothing new to stage printed tags for a commit the host never had.

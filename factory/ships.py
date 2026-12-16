@@ -40,6 +40,7 @@ import time
 
 from . import agenttext, inherited, proof, tracker
 from . import config as cfgmod
+from .proof import local_only
 from .timeutil import fmt, now, parse_ts, parse_when
 
 WHO = "ship-check"
@@ -100,9 +101,8 @@ class Git:
         checks = json.dumps([c["bucket"] for c in cks])
         _, view = self._run("gh", "pr", "view", number, "--json", "body")
         v = json.loads(view or "{}")
-        # 'gh pr view --json files' stops at 100 files; the REST list, paged, has them all.
-        rc, files = self._run("gh", "api", "--paginate", f"repos/{o}/{n}/pulls/{number}/files", "-q", ".[].filename")
-        if rc:
+        file_list = self.pr_files(number)
+        if file_list is None:
             return None
         pages = []
         if patches:  # the same list with each file's diff, for the agent-text check
@@ -110,7 +110,6 @@ class Git:
             if rc:
                 return None
             pages = paged_json(raw)
-        file_list = [f for f in files.splitlines() if f]
         failing = [c for c in cks if c["bucket"] == "fail"]
         found = inherited.verdicts(failing, self.required(repo, pr["baseRefName"]), set(file_list), known or {},
                                    lambda link: self.job_log(repo, link), lambda name: self.base_run(repo, pr["baseRefName"], name)) if failing else []
@@ -197,8 +196,12 @@ class Git:
         return d["state"], (d.get("mergeCommit") or {}).get("oid")
 
     def pr_files(self, number: str) -> list[str] | None:
-        rc, out = self._run("gh", "pr", "view", number, "--json", "files", "--jq", ".files[].path")
-        return None if rc else out.split()
+        """Every file of the pull request: the REST list, paged ('gh pr view --json files' stops at 100)."""
+        repo = self.slug()
+        if not repo:
+            return None
+        rc, out = self._run("gh", "api", "--paginate", f"repos/{repo}/pulls/{number}/files", "-q", ".[].filename")
+        return None if rc else [f for f in out.splitlines() if f]
 
     def released(self, sha: str) -> bool:
         return self._run("git", "merge-base", "--is-ancestor", sha, self.ref)[0] == 0
@@ -295,20 +298,23 @@ def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict 
     for s in con.execute("SELECT * FROM ships WHERE stage != 'done' ORDER BY id").fetchall():
         prs = [p.strip().lstrip("#") for p in s["prs"].split(",") if p.strip()]
         stage = s["stage"]
-        if stage in ("building", "merged") and prs:
+        if stage in ("building", "merged", "staged") and prs:
+            # Read every code-host fact before the first write, so no write lock is held across a network call.
             states = [git.pr(p) for p in prs]
-            if all(st == "MERGED" for st, _ in states):
+            merged = all(st == "MERGED" for st, _ in states)
+            files_fn = getattr(git, "pr_files", None)
+            files = ([f for p in prs for f in (files_fn(p) or [None])]
+                     if merged and stage != "staged" and files_fn and ships_cfg.get("local_paths") else [None])
+            released = merged and all(git.released(sha) for _, sha in states if sha)
+            if merged:
                 if stage == "building":
                     con.execute("UPDATE ships SET stage='merged', merged_utc=?, updated_utc=? WHERE id=?", (t, t, s["id"]))
                     stage = "merged"
-                files_fn = getattr(git, "pr_files", None)
-                if stage == "merged" and files_fn and ships_cfg.get("local_paths"):
-                    files = [f for p in prs for f in (files_fn(p) or [None])]
-                    if None not in files and local_only(files, ships_cfg["local_paths"]):
-                        con.execute("UPDATE ships SET stage='staged', staged_utc=?, staged_note=?, updated_utc=? WHERE id=?",
-                                    (t, "exempt: every file is local tooling", t, s["id"]))
-                        stage = "staged"
-                if all(git.released(sha) for _, sha in states if sha):
+                if stage == "merged" and None not in files and local_only(files, ships_cfg["local_paths"]):
+                    con.execute("UPDATE ships SET stage='staged', staged_utc=?, staged_note=?, updated_utc=? WHERE id=?",
+                                (t, "exempt: every file is local tooling", t, s["id"]))
+                    stage = "staged"
+                if released:
                     con.execute("UPDATE ships SET stage='released', released_utc=?, updated_utc=? WHERE id=?", (t, t, s["id"]))
                     stage = "released"
         s = con.execute("SELECT * FROM ships WHERE id=?", (s["id"],)).fetchone()
@@ -420,10 +426,6 @@ def gate(con, git, cfg) -> list[str]:
     return out or ["merge gate: no merge asks on the owner's list"]
 
 
-def local_only(files: list[str], pats: list[str]) -> bool:
-    """Every file is local development tooling that never ships to a production service (ships.local_paths). Such a
-    change is low risk and easy to prove on a local run, so it skips the spec and its approval."""
-    return bool(files) and bool(pats) and all(any(re.search(p, f) for p in pats) for f in files)
 
 
 def unasked(con, git, cfg, notify: bool = False) -> list[str]:

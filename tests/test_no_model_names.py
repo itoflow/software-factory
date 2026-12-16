@@ -13,7 +13,7 @@ def test_skills_and_docs_name_no_model():
     for sub in ("skills", "docs", "examples", "README.md"):
         base = ROOT / sub
         for p in ([base] if base.is_file() else base.rglob("*")):
-            if p.is_file() and p.suffix in {".md", ".toml", ".txt", ".yaml", ".yml", ""}:
+            if p.is_file() and p.suffix in {".md", ".toml", ".tsv", ".txt", ".yaml", ".yml", ""}:
                 for n, line in enumerate(p.read_text(errors="ignore").splitlines(), 1):
                     if MODEL.search(line):
                         hits.append(f"{p.relative_to(ROOT)}:{n}: {line.strip()[:80]}")

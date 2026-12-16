@@ -98,3 +98,13 @@ def test_a_threshold_can_differ_per_source_and_kind():
     cfg = {"counters": {"turns": {"bad_at": 10, "by_source": {"s:job": 50}}}, "spread": [], "shares": {}}
     got = {c["kind"]: c["lines"][0]["hit"] for c in traces.cohorts(rows, cfg)}
     assert got == {"chat": 1, "job": 0}
+
+
+def test_partial_rows_give_no_false_coverage_shares_or_splits():
+    t = {"counters": {}, "spread": [], "shares": {"review": ["review", "tokens"]},
+         "splits": {"ok": {"outcome": "ok", "by": "reads", "at": 15}}}
+    rows = [dict(_run(0, traced=1, review=10, tokens=20, reads=20, ok=1), source="local"),
+            dict(_run(1, traced=0, review=50, ok=0), source="local")]
+    [c] = traces.cohorts(rows, t)
+    assert c["traced"][0] == 1 and c["shares"]["review"][0] == 50
+    assert c["splits"]["ok"][:3] == ((1, 1), (1, 1), (0, 0))

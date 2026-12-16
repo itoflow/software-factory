@@ -47,6 +47,15 @@ def test_refuses_code_on_the_branch_and_a_push_hook(tmp_path):
         shots.upload("7", [str(shot)], cfg)
 
 
+def test_refuses_a_push_hook_at_the_default_path(tmp_path):
+    cfg, wt, shot = setup(tmp_path)
+    hook = wt / ".git" / "hooks" / "pre-push"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    with pytest.raises(SystemExit, match="pre-push"):
+        shots.upload("7", [str(shot)], cfg)
+
+
 def on_host(remote, sha):
     return subprocess.run(["git", "--git-dir", str(remote), "merge-base", "--is-ancestor", sha, "pr-screenshots"]).returncode == 0
 

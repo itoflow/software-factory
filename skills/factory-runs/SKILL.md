@@ -59,21 +59,20 @@ Change a preference by editing one line, not every brief. Never ban a model in a
 script: when a model falls out of favour, change the role line, so it can come
 back with one edit.
 
-A review run is not finished when its first findings land. Leave its window
-open; once the builder has made the fixes, send the reviewer the new head in the
-same window (or resume its session) for a re-review, and close it only after
-that passes. Both rounds follow the [review bar](templates/review-bar.md): FIX
-only what is reproduced on a practical path and matters; tails and nits become
-a stated LIMIT, never code. The re-review checks only the first round's real
-blockers and does not start a new hunt for nits.
+A review is not finished when its first findings land. Once the builder has
+made the fixes, start the next round as a new run with its own name (for
+example `<name>-r2`), give it the earlier report, and finish only when a round
+passes. Every round is a full review by the [review bar](templates/review-bar.md):
+FIX only what is reproduced on a practical path and matters; tails and nits
+become a stated LIMIT, never code. A new run per round keeps each round's
+report and lets the round be counted.
 
 ## Rules
 
 - Don't poll a run. Wait for the watcher's `RUN-DONE` bus wake and read
   `last.md` once.
-- Follow-up rounds on the same work go to the same session (resume it), so the
-  agent keeps its reasons. An independent review gets a fresh run, so it isn't
-  anchored on the builder.
+- A builder's follow-up on the same work resumes its session, so it keeps its
+  reasons. Each review round is a fresh run, so it isn't anchored on the builder.
 - The reviewer comes from a different model family than the builder.
 - Give a review the whole why: the owner's words, the history, the spec and the
   bar to judge by. A narrow brief gets a narrow review.

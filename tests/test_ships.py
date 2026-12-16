@@ -225,6 +225,9 @@ def test_staging_after_merge_is_owed_recorded_and_checked_before_release(cfg, ca
     assert ships.main(["release-check"], cfg=cfg) == 0
     out = ships.check(con, git, rows=True, ships_cfg=cfg["ships"])
     assert out[0].startswith("STAGED, NOT RELEASED") and tracker.get(con, "ship-staging-s")["state"] == "done"
+    git.on_release.add("s8")                                                               # staged, then released
+    out = ships.check(con, git, rows=True, ships_cfg=cfg["ships"])
+    assert out[0].startswith("RELEASED, NOT LAUNCHED  s") and tracker.get(con, "ship-owed-s")["state"] == "open"
 
 
 def test_a_release_without_the_staging_check_is_named_and_local_tooling_is_exempt(cfg):
@@ -288,3 +291,19 @@ def test_the_check_does_not_hold_the_write_lock_across_code_host_calls(cfg):
 
     ships.check(con, LockGit())
     assert wrote == ["2"]
+
+
+def test_code_host_reads_happen_before_any_write(cfg):
+    con = ships.connect(cfg.db)
+    con.execute("INSERT INTO ships (id,title,prs) VALUES ('t','T','9')")
+    con.commit()
+    seen = []
+
+    class SlowHost(FakeGit):
+        def pr_files(self, n):
+            seen.append(con.in_transaction)
+            return ["scripts/local-stack/up.sh"]
+    git = SlowHost()
+    git.prs["9"] = ("MERGED", "a9")
+    ships.check(con, git, ships_cfg=dict(cfg["ships"], local_paths=[r"^scripts/local-stack/"]))
+    assert seen == [False]

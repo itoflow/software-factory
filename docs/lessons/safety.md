@@ -82,10 +82,5 @@
 
 ### A home-made clean-up removed other runs' containers
 **What happened.** Several local runs of the product shared one container engine. One run ended with its own clean-up: it ran a file search for each container's state file and treated any result as "mine". The search failed on a missing file, the failure counted as a match, and the clean-up force-removed dozens of running containers that belonged to other runs. The shared clean-up script was unsafe too: it called every container made since the run started its own, which held only while one run went at a time.
-**Rule.** A clean-up removes a container only on positive proof that the run owns it: a state file of that run, tested to exist, named for the container. Any error means "not mine" and stops before the first removal. A large count refuses until raised on purpose. Nobody writes a one-off removal loop.
+**Rule.** A clean-up removes a container only on positive proof that the run owns it: a state file of that run, tested to exist, named for the container. Any error means "not mine" and stops before the first removal. A large count refuses until raised on purpose. Nobody writes a one-off removal loop. Record what you create, by id, when you create it; "created since I started" stops meaning "mine" once runs overlap.
 **Check.** Prompt rule in the stack hand-off. Our private copy has the helper and tests for a sibling run, a shared name, a missing state folder, the cap and a failing engine.
-
-### A clean-up's ownership check passed on an error
-**What happened.** Several local runs of the product ran at once. One run's clean-up decided which containers were its own by looking for a state file; the lookup failed because the file was missing, the script read the failure as a match, and it force-removed dozens of running containers that belonged to other runs.
-**Rule.** A check that guards a delete fails closed: an error, a missing file or an empty answer means "not mine". Record what you create, by id, when you create it, and remove only those ids. "Created since I started" stops meaning "mine" once runs overlap.
-**Check.** Prompt rule.

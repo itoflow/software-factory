@@ -69,6 +69,7 @@ def test_a_flag_off_locally_is_not_a_reason_to_skip_the_walk():
     assert proof.check(["app/x.py"], patch, cfg)[0].startswith("BLOCK: the testing text forces a flag on")
     assert proof.check(["app/x.py"], "Walked with the flag on locally; screenshots below.", cfg) == []
     assert proof.check(["scripts/local-run/flags.sh"], skip, cfg) == []
+    assert proof.check(["app/x.py", "scripts/local-run/flags.sh"], skip, cfg)      # a product file still needs the walk
     assert proof.check(["app/x.py"], skip, {**cfg, "flag_excuse": False}) == []
 
 

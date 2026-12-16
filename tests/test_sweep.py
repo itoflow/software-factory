@@ -23,3 +23,32 @@ def test_sweep_warns_when_router_goes_quiet_on_a_thread(cfg):
     bus.send(cfg.db, "planner", "Merged the login change.", sender="router")
     lines, _ = sweep.run(cfg, ships=False, cost=False)
     assert not any("sent planner nothing" in x for x in lines)
+
+
+def test_the_sweep_uses_the_ships_settings_and_names_owed_staging(cfg, monkeypatch):
+    from factory import ships
+
+    class Host:
+        def __init__(self, *a):
+            pass
+
+        def fetch(self):
+            return True
+
+        def pr(self, n):
+            return ("MERGED", "a" + n)
+
+        def pr_files(self, n):
+            return {"1": ["local/x.py"], "2": ["app/x.py"]}[n]
+
+        def released(self, sha):
+            return False
+    monkeypatch.setattr(ships, "Git", Host)
+    for f in ("gate", "unasked", "stalled"):
+        monkeypatch.setattr(ships, f, lambda *a, **k: [])
+    cfg["ships"]["local_paths"] = [r"^local/"]
+    con = ships.connect(cfg.db)
+    con.execute("INSERT INTO ships (id,title,prs) VALUES ('tool','Tool','1'), ('app','App','2')")
+    con.commit()
+    text = "\n".join(sweep.run(cfg, ships=True, cost=False)[0])
+    assert "MERGED, NOT STAGED  app" in text and "tool:" not in text

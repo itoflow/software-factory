@@ -107,10 +107,14 @@ FLAG_PATCH = re.compile(
     re.IGNORECASE)
 
 
+def local_only(files: list[str], pats: list[str]) -> bool:
+    """Every file is local development tooling that never ships to a production service (ships.local_paths). Such a
+    change is low risk and easy to prove on a local run, so it skips the spec and its approval."""
+    return bool(files) and bool(pats) and all(any(re.search(p, f) for p in pats) for f in files)
+
+
 def flag_excuses(files: list[str], body: str, cfg: dict) -> list[str]:
-    if not cfg.get("flag_excuse"):
-        return []
-    if any(re.search(p, f) for p in cfg.get("local_paths", []) for f in files):
+    if not cfg.get("flag_excuse") or local_only(files, cfg.get("local_paths", [])):
         return []
     out = []
     for line in body.splitlines():

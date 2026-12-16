@@ -108,9 +108,9 @@ def cohorts(rows: list[dict], cfg_traces: dict) -> list[dict]:
     for (src, kind, rt), g in sorted(groups.items(), key=lambda kv: -len(kv[1]["this"])):
         if not g["this"]:
             continue
-        traced = any("traced" in r for r in g["this"] + g["prior"])
+        traced = any("traced" in r for r in g["this"] + g["prior"])   # a source that reports coverage at all
         c = {"source": src, "kind": kind + (f" on {rt}" if rt else ""),
-             "traced": (sum("traced" in r for r in g["this"]), sum("traced" in r for r in g["prior"])) if traced else None, "n": len(g["this"]), "prior_n": len(g["prior"]), "lines": [], "spread": {}, "shares": {}}
+             "traced": (sum(bool(r.get("traced")) for r in g["this"]), sum(bool(r.get("traced")) for r in g["prior"])) if traced else None, "n": len(g["this"]), "prior_n": len(g["prior"]), "lines": [], "spread": {}, "shares": {}}
         timed = [r for r in g["this"] if "started" in r]
         splits = [(label, [r for r in timed if r["started"] < at], [r for r in timed if r["started"] >= at])
                   for label, at in _cuts(cfg_traces, src)]
@@ -136,18 +136,19 @@ def cohorts(rows: list[dict], cfg_traces: dict) -> list[dict]:
                 c["spread"][s] = (pct(now_v, .5), pct(now_v, .9), pct(old_v, .5), pct(old_v, .9))
         for label, (num, den) in cfg_traces["shares"].items():
             def share(rs, num=num, den=den):
-                d = sum(r.get(den, 0) for r in rs if num in r)
-                return 100 * sum(r[num] for r in rs if num in r) / d if d else None
+                both = [r for r in rs if num in r and den in r]   # a ratio only from rows that carry both counts
+                d = sum(r[den] for r in both)
+                return 100 * sum(r[num] for r in both) / d if d else None
             if share(g["this"]) is not None:
                 c["shares"][label] = (share(g["this"]), share(g["prior"]))
         c["splits"] = {}
         for label, sp in cfg_traces.get("splits", {}).items():
-            rs = [r for r in g["this"] if sp["outcome"] in r]
+            rs = [r for r in g["this"] if sp["outcome"] in r and sp["by"] in r]   # a missing count is not a low one
             if rs:
                 def rate(xs, sp=sp):
                     return int(sum(r[sp["outcome"]] for r in xs)), len(xs)
-                c["splits"][label] = (rate(rs), rate([r for r in rs if r.get(sp["by"], 0) >= sp["at"]]),
-                                      rate([r for r in rs if r.get(sp["by"], 0) < sp["at"]]), sp)
+                c["splits"][label] = (rate(rs), rate([r for r in rs if r[sp["by"]] >= sp["at"]]),
+                                      rate([r for r in rs if r[sp["by"]] < sp["at"]]), sp)
         out.append(c)
     return out
 
