@@ -346,3 +346,51 @@ def test_gate_commits_each_pull_before_the_next_host_lookup_and_single_digit_ask
     assert out_unasked[0].startswith("none:")
     out_gate = ships.gate(con, LockHost([]), cfg)
     assert wrote == ["44"] and len([x for x in out_gate if x.startswith("PULLED")]) == 2
+
+
+def test_release_check_fails_when_pr_read_fails_and_check_discards_concurrent_edit_and_gate_matches_ready(cfg, capsys):
+    assert ships.main(["add", "app", "--title", "App", "--prs", "1"], cfg=cfg) == 0
+    git = FakeGit()
+    git.prs["1"] = (None, None)
+    assert ships.main(["release-check"], cfg=cfg, git=git) == 1
+    assert "#1" in capsys.readouterr().out
+
+    # Stage PR 1, then simulate a concurrent 'ship set app --prs 1,2' during check()'s PR 1 lookup
+    git.prs["1"] = ("MERGED", "s1")
+    assert ships.main(["release-check"], cfg=cfg, git=git) == 1
+    assert ships.main(["staged", "app", "--note", "checked PR 1 on staging"], cfg=cfg) == 0
+    git.on_release.add("s1")
+
+    class ConcurrentGit(FakeGit):
+        def pr(self, n):
+            if n == "1":
+                assert ships.main(["set", "app", "--prs", "1,2"], cfg=cfg) == 0
+            return super().pr(n)
+
+    cgit = ConcurrentGit()
+    cgit.prs["1"] = ("MERGED", "s1")
+    cgit.on_release.add("s1")
+    con = ships.connect(cfg.db)
+    ships.check(con, cgit, rows=True, ships_cfg=cfg["ships"])
+    row = con.execute("SELECT stage, prs FROM ships WHERE id='app'").fetchone()
+    assert (row["stage"], row["prs"]) == ("building", "1,2")
+    assert tracker.find(con, "ship-owed-app") is None
+
+    # Gate and ready share _ready(), so agent-text rules block in gate too
+    cfg["ships"]["agent_text_paths"] = [r"^skills/.*\.md$"]
+    tracker.add(con, "ask-2", "test", "Merge #2", tier=1, owner="builder")
+    con.commit()
+
+    class AgentTextHost(FakeHost):
+        def pr(self, n):
+            return ("OPEN", f"sha{n}")
+
+        def ready(self, n, patches=False, known=None):
+            return {
+                "checks": [], "draft": False, "merge": "CLEAN", "open_threads": 0, "head": f"sha{n}",
+                "files": ["skills/x.md"], "body": "Summary only",
+                "patches": [("skills/x.md", "@@ -1 +1 @@\n+Always follow rule X.\n")] if patches else [],
+            }
+
+    out_gate = ships.gate(con, AgentTextHost([]), cfg)
+    assert out_gate == ["PULLED ask-2 #2"]

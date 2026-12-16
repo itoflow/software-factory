@@ -61,6 +61,16 @@ def test_stages_only_the_selected_images(tmp_path):
     assert (wt / "pr-shots" / "7" / "uncropped.png").exists()
 
 
+def test_refuses_duplicate_image_basenames(tmp_path):
+    cfg, _wt, shot = setup(tmp_path)
+    sub = tmp_path / "after"
+    sub.mkdir()
+    dup = sub / "walk.png"
+    dup.write_bytes(b"other")
+    with pytest.raises(SystemExit, match="duplicate image filename"):
+        shots.upload("7", [str(shot), str(dup)], cfg)
+
+
 def test_refuses_a_push_hook_at_the_default_path(tmp_path):
     cfg, wt, shot = setup(tmp_path)
     hook = wt / ".git" / "hooks" / "pre-push"

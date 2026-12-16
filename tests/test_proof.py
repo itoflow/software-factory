@@ -20,6 +20,7 @@ def test_a_badge_or_a_local_path_is_not_a_screenshot():
 def test_other_code_a_user_sees_must_say_so():
     files = ["api/src/routes.ts"]
     assert any("User-visible" in x for x in proof.check(files, "Summary", CFG))
+    assert any("reason" in x for x in proof.check(files, "User-visible: no", CFG))
     assert proof.check(files, "User-visible: no - internal metric only", CFG) == []
     assert any("no 'Local stack walk'" in x for x in proof.check(files, "User-visible: yes", CFG))
     assert proof.check(files, "User-visible: yes\n" + body(SHOT), CFG) == []

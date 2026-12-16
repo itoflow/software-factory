@@ -266,6 +266,15 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     return lines, not any(x.startswith("BLOCK") for x in lines)
 
 
+def _ready(git, number: str, ships_cfg: dict) -> tuple[list[str], bool] | None:
+    """One shared ready check for both 'ship ready' and 'ship gate', so both make the same decision."""
+    text_cfg = ships_cfg if ships_cfg.get("agent_text_paths") else None
+    d = git.ready(number, patches=bool(text_cfg), known=ships_cfg.get("known_base_failures", {}))
+    if d is None:
+        return None
+    return ready_report(number, d, ships_cfg.get("pairs", []), ships_cfg.get("ci_bases", []), text_cfg, ships_cfg)
+
+
 def connect(db):
     con = tracker.connect(db)
     con.execute(SCHEMA)
@@ -301,22 +310,34 @@ def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict 
         if stage in ("building", "merged", "staged") and prs:
             # Read every code-host fact before the first write, so no write lock is held across a network call.
             states = [git.pr(p) for p in prs]
+            unread = [p for p, (st, _) in zip(prs, states, strict=True) if st is None]
+            if unread:
+                lines.append(f"?? {s['id']}: could not read {', '.join('#' + p for p in unread)} from the code host")
+                con.commit()
+                continue
             merged = all(st == "MERGED" for st, _ in states)
             files_fn = getattr(git, "pr_files", None)
             files = ([f for p in prs for f in (files_fn(p) or [None])]
                      if merged and stage != "staged" and files_fn and ships_cfg.get("local_paths") else [None])
             released = merged and all(git.released(sha) for _, sha in states if sha)
             if merged:
-                if stage == "building":
-                    con.execute("UPDATE ships SET stage='merged', merged_utc=?, updated_utc=? WHERE id=?", (t, t, s["id"]))
-                    stage = "merged"
-                if stage == "merged" and None not in files and local_only(files, ships_cfg["local_paths"]):
-                    con.execute("UPDATE ships SET stage='staged', staged_utc=?, staged_note=?, updated_utc=? WHERE id=?",
-                                (t, "exempt: every file is local tooling", t, s["id"]))
-                    stage = "staged"
+                cur_stage = stage
+                sets, vals = [], []
+                if cur_stage == "building":
+                    sets += ["stage=?", "merged_utc=?"]; vals += ["merged", t]; cur_stage = "merged"
+                if cur_stage == "merged" and None not in files and local_only(files, ships_cfg["local_paths"]):
+                    sets += ["stage=?", "staged_utc=?", "staged_note=?"]; vals += ["staged", t, "exempt: every file is local tooling"]; cur_stage = "staged"
                 if released:
-                    con.execute("UPDATE ships SET stage='released', released_utc=?, updated_utc=? WHERE id=?", (t, t, s["id"]))
-                    stage = "released"
+                    sets += ["stage=?", "released_utc=?"]; vals += ["released", t]; cur_stage = "released"
+                if sets:
+                    cur = con.execute(
+                        f"UPDATE ships SET {', '.join(sets)}, updated_utc=? WHERE id=? AND prs=? AND stage=?",
+                        [*vals, t, s["id"], s["prs"], stage],
+                    )
+                    if cur.rowcount == 0:
+                        con.commit()
+                        continue   # edited concurrently (e.g. ship set --prs); discard stale lookup
+                    stage = cur_stage
         s = con.execute("SELECT * FROM ships WHERE id=?", (s["id"],)).fetchone()
         ended = stage == "watching" and bool(s["watch_until"]) and s["watch_until"] <= t[:10]
         unstaged = owes_staging(s, ships_cfg)
@@ -401,11 +422,11 @@ def gate(con, git, cfg) -> list[str]:
             out.append(f"DONE {r['id']}: {merged} merged")
             continue
         for p in [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]:
-            d = git.ready(p, known=s.get("known_base_failures", {}))
-            if d is None:
+            res = _ready(git, p, s)
+            if res is None:
                 out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
                 continue
-            lines, ok = ready_report(p, d, s.get("pairs", []), s.get("ci_bases", []), proof_cfg=s)
+            lines, ok = res
             missing = missing_lines(lines, f"{r['title']}\n{r['ask'] or ''}")
             if ok and not missing:
                 out.append(f"ok   {r['id']} #{p}")
@@ -571,10 +592,16 @@ def main(argv=None, cfg=None, git=None) -> int:
         return 0
     if a.cmd == "release-check":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
-        check(con, git, rows=False, router=cfg["router"]["name"], ships_cfg=cfg["ships"])
+        checked = check(con, git, rows=False, router=cfg["router"]["name"], ships_cfg=cfg["ships"])
+        unread = [ln for ln in checked if ln.startswith("?? ")]
         bad = [s for s in con.execute("SELECT * FROM ships WHERE stage='merged' ORDER BY id").fetchall() if owes_staging(s, cfg["ships"])]
+        for ln in unread:
+            print(ln)
         for s in bad:
             print(f"NOT STAGED  {s['id']}: {s['title']}")
+        if unread:
+            print("release-check: could not read all ship pull requests from the code host")
+            return 1
         print("release-check: " + ("name these in the release ask or stage them first" if bad else "every merged ship is staged"))
         return 1 if bad else 0
     if a.cmd == "gate":
@@ -591,13 +618,11 @@ def main(argv=None, cfg=None, git=None) -> int:
         return 0
     if a.cmd == "ready":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
-        text_cfg = cfg["ships"] if cfg["ships"].get("agent_text_paths") else None
-        d = git.ready(a.number.lstrip("#"), patches=bool(text_cfg), known=cfg["ships"].get("known_base_failures", {}))
-        if d is None:
+        res = _ready(git, a.number.lstrip("#"), cfg["ships"])
+        if res is None:
             print(f"could not read pull request {a.number} with gh", file=sys.stderr)
             return 2
-        lines, ok = ready_report(a.number.lstrip("#"), d, cfg["ships"].get("pairs", []), cfg["ships"].get("ci_bases", []), text_cfg,
-                                 cfg["ships"])
+        lines, ok = res
         print("\n".join(lines))
         return 0 if ok else 1
     if a.cmd == "list":

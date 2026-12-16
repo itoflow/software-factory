@@ -154,8 +154,10 @@ def _screens(files: list[str], body: str, cfg: dict) -> list[str]:
         return walk(body, len(user), cfg)
     act = [f for f in files if any(p.search(f) for p in act_pats)]
     no = NO_LINE.search(body)
-    reason = (no.group(1) if no else "").lower()
-    if act and not any(v.lower() in reason for v in views):
+    reason = (no.group(1) if no else "").strip()
+    if not re.match(r"^[-:–—,.]\s*\S.{4,}", reason):
+        return ["BLOCK: 'User-visible: no' needs a reason ('User-visible: no - <why no user sees it>')"]
+    if act and not any(v.lower() in reason.lower() for v in views):
         return [f"BLOCK: changes {len(act)} file(s) whose steps users read in the {view}: say 'User-visible: yes' with "
                 f"before and after screenshots of that view, or name the view in the 'User-visible: no' reason"]
     return []

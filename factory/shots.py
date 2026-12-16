@@ -54,9 +54,14 @@ def upload(pr: str, images: list[str], cfg: dict) -> list[str]:
     wt, br, d = os.path.expanduser(cfg["worktree"]), cfg["branch"], cfg.get("dir") or "pr-shots"
     if not pr.isdigit():
         raise SystemExit("usage: factory shots PR IMAGE...")
+    seen_names: set[str] = set()
     for f in images:
-        if not NAME.match(os.path.basename(f)) or not os.path.isfile(f):
+        base = os.path.basename(f)
+        if not NAME.match(base) or not os.path.isfile(f):
             raise SystemExit(f"not an image file this can use: {f}")
+        if base.lower() in seen_names:
+            raise SystemExit(f"duplicate image filename {base!r}: give each screenshot a distinct filename")
+        seen_names.add(base.lower())
     if not wt or not os.path.isdir(wt):
         raise SystemExit(f"no screenshots worktree at {wt!r}: set shots.worktree, then git worktree add it on {br}")
     hook = subprocess.run(["git", "-C", wt, "rev-parse", "--git-path", "hooks/pre-push"], capture_output=True, text=True).stdout.strip()
