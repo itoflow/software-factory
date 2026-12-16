@@ -68,7 +68,7 @@ NUDGE_PREFIX = "[factory bus, not the owner]"
 def board_line(lane: str, n: int) -> str:
     q = shlex.quote(lane)
     return (f"{NUDGE_PREFIX} {n} task{'s' if n != 1 else ''} ready for {lane} on the board: "
-            f"run FACTORY_WHO={q} factory board claim --lane {q}")
+            f"run factory board claim --lane {q}")
 
 
 def nudge_line(name: str) -> str:

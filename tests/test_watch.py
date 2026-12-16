@@ -433,3 +433,6 @@ def test_shared_window_renews_exact_owner_and_suppresses_work_on_other_alias(cfg
     assert sent == [] and not any("BOARD-LAPSED" in x for x in log2)
     assert con.execute("SELECT state FROM board WHERE id='b1'").fetchone()[0] == "claimed"
     assert board.free_lanes(con, at=t0 + dt.timedelta(minutes=35)).get("planner") is None
+    # board_line must not override FACTORY_WHO: a hosting window (planning) claiming lane planner keeps its own owner
+    from factory.watch import board_line
+    assert "FACTORY_WHO=" not in board_line("planner", 1) and "board claim --lane planner" in board_line("planner", 1)

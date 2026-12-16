@@ -118,11 +118,13 @@ stop, incidents, and the owner's answers):
 
 ```sh
 factory board post --lane builder --title "Add subtract() to calc.py" \
-  --brief "Add subtract(a, b) to calc.py, with a test. Log progress on row add-subtract."
+  --brief "Add subtract(a, b) to calc.py. Log progress on row add-subtract."
+factory board post --lane builder --title "Add a test for subtract()" \
+  --brief "Add a unit test for subtract(a, b)." --after b1
 factory board ready --lane builder
 ```
 
-`ready` shows one claimable task for the builder's lane.
+`ready` shows one claimable task (`b1`); `b2` waits until `b1` is done.
 
 In a real factory, the watcher (`factory watch`, run by cron every two minutes)
 types a one-line notice into the builder's pane when it is idle and holds no
@@ -139,14 +141,15 @@ Now play the builder:
 ```sh
 FACTORY_WHO=builder factory board claim --lane builder
 printf 'def subtract(a, b):\n    return a - b\n' >> "$DEMO/toy/calc.py"
-FACTORY_WHO=builder factory track heard add-subtract "subtract() added; no test yet" --next +1h
-FACTORY_WHO=builder factory board done b1 "Added subtract() to calc.py; needs test"
+FACTORY_WHO=builder factory track heard add-subtract "subtract() added; test is next on b2" --next +1h
+FACTORY_WHO=builder factory board done b1 "Added subtract() to calc.py"
+factory board ready --lane builder
 factory board list --all
 ```
 
-`claim` grants a 30-minute lease and prints the brief; `done` closes the task
-and unblocks anything posted with `--after b1`. The builder skips the test; this
-tutorial stops before the test and the review.
+`claim` grants a 30-minute lease and prints the brief; `done` closes `b1`
+and unblocks `b2` (`ready` now shows `b2`). This tutorial stops before the test
+and the review.
 
 ## 9. The builder needs a decision
 
