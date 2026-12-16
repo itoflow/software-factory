@@ -41,7 +41,9 @@ DEFAULTS: dict = {
     "watches": [],
     # factory digest: hand new bus traffic (and new pull requests) to the Planner thread.
     "digest": {"planner": "planner", "min_messages": 3, "skip_senders": ["watch", "ship-check", "promise", "digest", "lanes", "liveness"], "prs": False},
-    "watch": {"dialog_after_s": 180, "run_idle_s": 1200, "notify": True},
+    # factory traces: agent runs over a waste threshold, added to the digest. See factory/traces.py.
+    "traces": {"days": 7, "sources": [], "counters": {}, "spread": ["minutes", "tokens", "turns"], "shares": {}, "splits": {}, "cuts": []},
+    "watch": {"dialog_after_s": 180, "run_idle_s": 1200, "notify": True, "close_read_runs": True, "close_quiet_s": 600},
     "disk": {"path": "/", "min_free_gb": 20, "alert_cooldown_s": 21600, "recover_margin_gb": 5},
     # factory reap: worktrees with no open PR and no commits younger than this are candidates.
     "reap": {"repos": [], "min_age_days": 7},
@@ -102,12 +104,19 @@ DEFAULTS: dict = {
     #   pull requests only): 'ship ready' lets it fail when its findings are all listed. Delete an entry once it passes.
     # factory sweep: a spec-approval ask (ask_pattern; empty turns the gate off) stays on the owner's list only with a
     # review by another model family. families: name -> regex of the words (and run kinds) that name it.
+    # Model roles (your preferences, none built in): role -> {kind, model, effort, use}. 'factory run ROLE ...' uses them.
+    "roles": {},
     "spec_review": {"ask_pattern": r"\bspec[ -]?approv",
                     "families": {"claude": "claude|opus|sonnet|haiku", "codex": "codex|gpt[-.0-9a-z]*",
                                  "gemini": "gemini"},
                     "retired": []},
     "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": [], "ci_bases": ["main"],
-              "agent_text_paths": [], "tool_description_files": [], "agent_text_allow": [], "known_base_failures": {}},
+              "agent_text_paths": [], "tool_description_files": [], "agent_text_allow": [], "known_base_failures": {},
+              "ui_paths": [], "user_paths": [], "interface_paths": [], "activity_paths": [], "activity_view": "", "flag_excuse": False, "call_heading": "Real call proof", "local_paths": [], "staging": True, "staging_since": "", "image_hosts": "", "walk_heading": "Local stack walk",
+              "author": "@me", "handed_off": {},
+              "stalled_ready_hours": 6, "stalled_draft_hours": 24, "parked_label": "parked"},
+    # factory shots: screenshots go to one branch that holds images only; tags point at the commit.
+    "shots": {"worktree": "", "branch": "pr-screenshots", "dir": "pr-shots", "slug": ""},
     # factory pre-ready: the gates a draft pull request skips. Paths are relative to the worktree.
     #   job + step_prefix: run every step of that CI job whose name starts with the prefix (read from the workflow file).
     #   Both empty: no CI steps, only pre-push hooks and 'extra'.

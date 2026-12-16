@@ -145,3 +145,13 @@ def test_launch_with_trust_prompt_returns_immediately_and_auto_enters_in_backgro
             break
         time.sleep(0.1)
     assert sent_enter, f"background trust auto-enter did not fire; log:\n{tmux_log.read_text(encoding='utf-8')}"
+
+
+def test_a_role_names_the_kind_model_and_effort_and_flags_still_win(cfg):
+    cfg["roles"] = {"quant-reviewer": {"kind": "codex", "model": "m-quant", "effort": "xhigh", "use": "maths specs"}}
+    assert runs.resolve_role(cfg, "quant-reviewer") == ("codex", "m-quant", "xhigh")
+    assert runs.resolve_role(cfg, "quant-reviewer", "m-other", "high") == ("codex", "m-other", "high")
+    assert runs.resolve_role(cfg, "codex", "", None) == ("codex", "", None)
+    cfg["roles"]["broken"] = {"model": "m"}
+    with pytest.raises(ValueError):
+        runs.resolve_role(cfg, "broken")

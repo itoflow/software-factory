@@ -22,6 +22,27 @@ Write one line per role in a rules file every agent loads (Claude Code reads
 | Specs, judgment, the owner's update, rules about how agents work | top, high effort | mistakes here spread |
 | Contested design rulings | top, rarely | the most expensive seat; feed it only rulings |
 
+## Four jobs, more than one family
+
+One model doing everything brings one set of blind spots to every step. Split
+the work into four jobs and fill them from at least two model families. The
+reviewer is never from the builder's family.
+
+| Job | What it does | Fill it with |
+| --- | --- | --- |
+| Discovery | reads live production behaviour to find the product changes worth making, not just bugs | a model that reads widely and connects distant facts |
+| Architecture and subtraction | rules on invariants across systems, checks claims against the running system, reuses or deletes before adding | a family other than the builders' |
+| Build and measure | fast builds, and evaluations that refuse to oversell a noisy result | the cheapest model that builds well, at high effort |
+| Adversarial review | hunts edge defects, maths and boundary errors, tests as a new user would | a family other than the builder's; a specialist for quantitative work |
+
+Every job grounds its proposal in live data from production or the running
+system before it adds code.
+
+Name models only in the role table (`[roles]` in `factory.toml`). Skills,
+charters, briefs and prompts name the job, never the model, so a better model
+is a one-line change. `tests/test_no_model_names.py` keeps model names out of
+this repository's own skills and docs.
+
 ## Caps
 
 - Write caps down: the highest effort allowed, the highest model allowed without

@@ -6,6 +6,8 @@ Report each finding with:
 - **Reach:** which users or jobs hit it, and how often.
 - **Verdict:** FIX (reproduced, or on a path real users reach and likely) or LIMIT (not seen and unlikely, test tooling, or a case nobody has hit). A LIMIT goes into the pull request as a stated limit, not as code.
 
+**Craft.** Also report, as a FIX, a real loss of craft in the change itself: code that copies a concept the repository already owns, a diff that grows where a smaller one would do, a clumsy screen or flow, filler prose. Name the smaller or reused version. Craft findings ask for less, never for new layers. Passing CI is not proof of quality.
+
 For a FIX, propose the simplest change; removing code counts. Don't propose new mechanisms, settings or layers for a LIMIT. Check whether the problem is already fixed on the base branch before reporting it.
 
 A path real users reach is not test tooling: fix those, and don't shrink the scope to dodge a real finding.
@@ -21,5 +23,13 @@ it as a FIX: call the owner, or change the owner for every caller. When two or
 more areas express the same concept (Rule of Two) with no single owner, design
 and extract the shared component now — or require a neutral seam plus a filed
 consolidation row when sweeping every caller exceeds scope.
+
+**Feature working, not code working.** Passing unit tests and a helper that runs prove the code, not the feature. The pull request shows the feature working end to end for its target user or agent on a real path. A helper, tool, prompt line, hook or control added to fix a recurring problem shows a real run that takes every shipped path, with the problem measurably better. A path that rests on unit tests, or an agent that ignores the new tool, is a hold: the pull request stays draft and the fix is rethought (a different lever, or less code), never shipped as speculative bloat.
+
+**Production premise.** A spec or review of a bug fix, retry, guard or limit carries production and staging counts for the last 14 to 30 days (how often, for whom, and the query that counted it) and the cause found there. A fault seen only on a local run is a local-run bug until those counts show it in staging or production; a fix built on local evidence alone is a FIX finding.
+
+**Open every screenshot.** Look at each image in the pull request, not only that one is embedded. A raw internal or vendor id on screen, cut-off text, an error banner the change does not explain, or a loss of craft is a FIX. Name the image and what you saw.
+
+**"Not walked" is a claim.** Each "not walked" or "could not test" line names the exact blocker and what showed it; check it yourself. A blocker that is not real, or a local-run gap someone could fix, is a FIX. A change to agent behaviour also needs a walk in the product on a real model, asked in plain words with no hint of the expected answer; a seeded or direct-call walk is not that walk. A feature flag that is off on the local run is never the reason: turn it on locally, and treat a flag check edited in a working copy as a local-run gap, not proof.
 
 **Guard against overengineering.** Reviewers, whichever family they come from, tend to raise theoretical edge cases and ask for guards, retries, settings and layers to cover them. Mark those LIMIT, not FIX, and say so plainly. A finding is a FIX only when its Seen, Repro and Reach lines hold up; the author adopts nothing just because it was raised.

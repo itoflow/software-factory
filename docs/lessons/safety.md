@@ -74,3 +74,13 @@
 **What happened.** A read-only probe asked a cloud service for an object by name, in the wrong namespace. On that service, asking for an object by name starts it, and starting it writes its schema. The read left a new, empty object in production.
 **Rule.** Where a read by name can create what it names, every read goes through one helper. The caller names the kind of object, never a raw namespace. The name must be on that kind's list, built from the system of record and never by hand. Only one SELECT, and a daily budget. A hook refuses any such call the helper did not build.
 **Check.** Prompt rule here. Our private copy has the helper, its tests and the hook.
+
+### A permission dialog held the Router all night
+**What happened.** A scan listed dead terminal sessions with the raw command to close each one. The Router ran it, the command needed a permission the Router did not have, and the dialog waited five hours for an owner who was asleep. Nothing else moved in that time.
+**Rule.** Every routine operation goes through a wrapper script the owner adds to the allowed commands once. The script carries its own safety check: it re-reads the state and refuses anything that is not plainly safe (a session that is live, attached, young or protected). Scans print the wrapper's command, never the raw one. The owner grants the wrapper; an agent never widens an allowed script on the owner's behalf.
+**Check.** Prompt rule in the Router skill. Our private copy has the wrapper and a test of its refusals.
+
+### A home-made clean-up removed other runs' containers
+**What happened.** Several local runs of the product shared one container engine. One run ended with its own clean-up: it ran a file search for each container's state file and treated any result as "mine". The search failed on a missing file, the failure counted as a match, and the clean-up force-removed dozens of running containers that belonged to other runs. The shared clean-up script was unsafe too: it called every container made since the run started its own, which held only while one run went at a time.
+**Rule.** A clean-up removes a container only on positive proof that the run owns it: a state file of that run, tested to exist, named for the container. Any error means "not mine" and stops before the first removal. A large count refuses until raised on purpose. Nobody writes a one-off removal loop. Record what you create, by id, when you create it; "created since I started" stops meaning "mine" once runs overlap.
+**Check.** Prompt rule in the stack hand-off. Our private copy has the helper and tests for a sibling run, a shared name, a missing state folder, the cap and a failing engine.

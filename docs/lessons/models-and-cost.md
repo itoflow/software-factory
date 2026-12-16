@@ -49,3 +49,8 @@
 **What happened.** A day's token use, split by kind, showed large shares going to three things that moved no work. Cache rewrites when a thread woke after an hour idle. The first call after each compaction. Turns that only read a nudge and found nothing to do.
 **Rule.** Measure where the tokens go before cutting anything. Cut what does no work (idle rewrites, empty nudge turns) before cutting work.
 **Check.** Prompt rule.
+
+### Model names written into prompts went stale
+**What happened.** Rules and briefs named the model for a job. Each time a better model shipped, every file that named the old one had to change, and missed copies kept routing work to it.
+**Rule.** Name the job in prompts, charters and docs; name the model only in the role table. Fill the four jobs (discovery, architecture, build, adversarial review) from more than one family.
+**Check.** `tests/test_no_model_names.py` fails on a model name in the repository's skills and docs.

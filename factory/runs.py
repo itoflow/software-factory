@@ -1,6 +1,10 @@
 """Cross-model runs: a Codex (or other CLI) agent in its own visible tmux window.
 
-  factory run KIND NAME WORKDIR PROMPT_FILE [--effort high] [--model M] [--owner NAME]
+  factory run KIND|ROLE NAME WORKDIR PROMPT_FILE [--effort high] [--model M] [--owner NAME]
+
+A ROLE is a line in [roles] of the config (builder, cross-reviewer, a specialist
+reviewer for maths or security...): it names the run kind, model and effort you
+prefer for that job. --model and --effort still win over the role's.
 
 The run gets a folder under <home>/runs/NAME with prompt.md, started and owner.
 It is done when the agent writes last.md there; the prompt asks it to. The window
@@ -191,6 +195,16 @@ def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: st
     return f"started {session}:{win} in {workdir} ({kind}, {effort}); done when {task_dir}/last.md exists"
 
 
+def resolve_role(cfg, kind: str, model: str = "", effort: str | None = None) -> tuple[str, str, str | None]:
+    """A role name from [roles] becomes its kind, model and effort; a run kind passes through unchanged."""
+    role = cfg.get("roles", {}).get(kind)
+    if role is None:
+        return kind, model, effort
+    if "kind" not in role:
+        raise ValueError(f"[roles.{kind}] needs a kind (one of: {', '.join(cfg['runs']['kinds'])})")
+    return role["kind"], model or role.get("model", ""), effort or role.get("effort")
+
+
 def main(argv=None, cfg=None) -> int:
     cfg = cfg or cfgmod.load()
     p = argparse.ArgumentParser(prog="factory run", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -200,7 +214,8 @@ def main(argv=None, cfg=None) -> int:
                    help="add the review bar to the prompt (auto: when the name matches runs.review_names)")
     a = p.parse_args(argv)
     try:
-        print(launch(cfg, a.kind, a.name, a.workdir, a.prompt_file, a.effort, a.model, a.owner, a.review_bar))
+        kind, model, effort = resolve_role(cfg, a.kind, a.model, a.effort)
+        print(launch(cfg, kind, a.name, a.workdir, a.prompt_file, effort, model, a.owner, a.review_bar))
     except (ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

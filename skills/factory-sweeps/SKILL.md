@@ -65,6 +65,43 @@ finding to the other rows and threads it touches, send a fault class to its
 three messages. Set `router.keep_informed = { planner = 4 }` so the sweep
 warns when the Router stops sending the Planner decisions and merges.
 
+## Trace cohorts (`factory traces`)
+
+The factory's own agents are not the only ones that waste work: the product's
+agents do too, and nobody reads every run. Reading one trace finds a lead; a
+change made from one trace tends to fit that run and nothing else. So name the
+waste you can count per run (compiles after a review already passed, polls of
+one running command, failed tools retried, discovery calls before the first
+action, forced fallbacks, turns, tokens) in `traces.counters`, and give
+`traces.sources` read-only queries that print those counts per run, marked
+with the week each run started in. Once a day the digest shows each pattern as
+X of N runs this week against the week before, with up to three example
+pointers, plus p50/p90 of minutes, tokens and turns.
+
+The Planner maps each pattern that rose, or that reaches a set share of runs,
+to open work and starts one fresh run per pattern that reads its examples
+together and names the common cause. Before anyone changes the agent, a prompt
+or an eval from one trace, ask for that finding's X of N.
+
+Count waste, not work. Reading before acting can be what gets a plan through
+review the first time; a counter for raw reads would teach the agent to skip
+them. Count a lookup repeated with the same input and nothing changed in
+between, and use `traces.splits` to show exploration beside first-pass
+acceptance. If the run store redacts inputs, print how many it kept next to
+the repeat count, so a blind counter never reads as no waste.
+
+Say what the cohort cannot see. Runs move between stores (a runtime change can
+take a whole class of runs out of the table you read), so list every run from a
+store that sees them all, mark the ones whose trace you read with `traced`, and
+read a rate only beside that coverage. Count every runtime's runs through the
+same counting code: two copies of a counter drift, and one of them ends up
+blind to a runtime.
+
+When the owner spots a waste first, add it as a counter with
+`caught_by = "owner"`. The section's last line counts how many counters the
+owner caught first and how many the digest did: the digest is working when the
+second number grows and the first shrinks.
+
 ## The worktree reaper (`factory reap`)
 
 Agents open a worktree per task and rarely remove one; each holds a checkout

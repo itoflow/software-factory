@@ -94,3 +94,13 @@
 **What happened.** Two alerts were keyed too coarsely, while a third repeated too often. A blocked-pane alert was kept per window, and its key outlived a window that closed; a liveness line was sent once per watch per day; and a usage-limit alert re-fired every two hours while the same parked pane stayed at its limit.
 **Rule.** Key an alert by what it is about and by its kind. Alert once per episode, and end the episode only when its cause clears or the window closes, so a parked limit stays quiet and a new occurrence alerts anew.
 **Check.** `factory watch` raises one row and one bus alert per dialog/limit episode, forgets the episode when the pane clears or closes, and never re-alerts while parked. `factory liveness` keys its daily line by watch and reason (quiet, gone, missing). Tests cover a second dialog, a parked-then-recovered limit, and a new kind of watch problem.
+
+### A product-analytics count was wrong in both directions
+**What happened.** A weekly usage count came from a product-analytics tool. A cross-check against the server's own request log disagreed: the analytics project also took events from a test site, and it missed users whose browsers send no analytics.
+**Rule.** A number the owner steers by comes from the system of record, with the team's own accounts left out. Analytics serves for paths and behaviour, filtered to the live site.
+**Check.** Prompt rule in the measuring lane's brief; the scoreboard line names its source.
+
+### The care sweep called a day quiet after an email went out
+**What happened.** The product sent a priority client an email whose headline gave a share of capital and a share of risk. The lane that sweeps client care reported the day as quiet: it read errors, escalations and broken runs, not what was sent. The owner saw the email first and expected the lane to have checked its numbers.
+**Rule.** A care sweep reads what was delivered to priority users (emails, notifications, reports) since the last sweep. It re-computes each headline number from the source data and says verified, wrong (with the right number) or could not check (why). A wrong number already sent goes to the Router at once. Without this, the sweep is not quiet.
+**Check.** Prompt rule in the care lane's charter.

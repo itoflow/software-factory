@@ -169,3 +169,78 @@
 **What happened.** A fix passed tests built from hand-stamped mid-layer fixtures while the real caller/assembler path still produced broken inputs in production.
 **Rule.** Prove fixes end-to-end through the real caller/assembler path, not only hand-stamped mid-layer fixtures.
 **Check.** Prompt rule in the entry-file template (`START_HERE.md`).
+
+### A specialist reviewer caught what the usual pair missed
+**What happened.** A quantitative spec passed the usual cross-family review. The owner asked for one more review by a model strong at maths, and it found a real error. A local-stack run then showed the fix on its real path.
+**Rule.** Prove a change twice before ready: a review from another model family (plus a specialist reviewer for work in its field), and a run on a local stack. Which model fills each role is the factory owner's preference, set in config, never in briefs or code.
+**Check.** `[roles]` in the config and `factory run <role>`; the proof bar in the entry-file template.
+
+### A ban on a model outlived its reason
+**What happened.** One vendor's runs were refused in the launch script after a bad stretch. When that vendor's model became the best reviewer for one kind of work, the ban blocked it, and lifting it meant editing scripts and rules in several places.
+**Rule.** Model choice lives in one editable place, the role config. Scripts never refuse a vendor outright.
+**Check.** `[roles]` in the config; `factory run <role>`.
+
+### More output, not better output
+**What happened.** Agents produced many pull requests that passed CI. Several grew the code where a smaller change would do, repeated a concept the repository already had, or padded docs with filler. Each passed review because the checks were green.
+**Rule.** Judge work on craft, reuse, subtraction and how the product feels. Green checks and volume are not quality.
+**Check.** The craft line in the review bar and the engineering bar in the entry-file template.
+
+### Screenshot proof quietly stopped
+**What happened.** Pull requests used to carry screenshots of the local run, and the owner liked them. A week later most carried none, and the check still passed. It counted any image in the section, so a review badge appended to the end of the body passed as a screenshot, and so did a link to a file on the agent's own disk. Each thread had also made its own screenshots branch by hand, so there was no easy way to do it right.
+**Rule.** Count only images the reader can open: embedded from the code host. Give agents one command that uploads screenshots and prints the tags to paste. A change outside the UI folders that a user still sees says so, and carries the same proof.
+**Check.** `ship ready` counts only code-host images in the walk section and names local paths (`ships.ui_paths`, `ships.user_paths`); `factory shots` uploads screenshots and prints the tags.
+
+### A pull request ready to merge waited unseen
+**What happened.** A thread marked a pull request ready and moved on. Its checks passed a few minutes later, and nothing told the Router. The owner found it by asking. The merge-ask check re-checked only asks already on the owner's list, so a ready pull request with no ask was invisible to it.
+**Rule.** Whoever marks a pull request ready watches its checks and sends the merge ask the moment it passes. The Router brings merge-ready work to the owner without being asked. A sweep finds clean, out-of-draft pull requests of ours that no merge ask covers.
+**Check.** The watch rule in [factory-ships](../../skills/factory-ships/SKILL.md); `factory ship unasked --notify` in the Router's scan.
+
+### A blocked pull request dropped off every list
+**What happened.** A pull request marked ready had a failing check and two open review threads. Nobody pushed to it for more than a day. The merge-ready sweep looked only at clean pull requests, so nothing named it until the owner remembered it.
+**Rule.** No open pull request goes quiet unseen. One that is blocked with no commit for hours, or a draft quiet for a day, is named to its owner and the Router daily until someone pushes, answers, hands it off or parks it on purpose.
+**Check.** `factory ship stalled --notify` in the Router's scan (`ships.stalled_ready_hours`, `ships.stalled_draft_hours`, `ships.parked_label`).
+
+### Most pull requests of one day went back to their builders
+**What happened.** In one day the owner sent most pull requests back. A fix rested on a fault seen only on a local run. Screenshots were embedded but nobody had looked at them: one showed a raw internal id, another an unexplained error banner. "Not walked" lines were taken on trust, and agent-behaviour changes were walked only with seeded data or direct calls. Two changes went untested because their feature flag was off on the local run; one of them forced the flag on in a working copy and called that proof.
+**Rule.** Specs and reviews of fixes and guards carry 14 to 30 days of production and staging counts. Reviewers open every screenshot. "Not walked" names a blocker the reviewer checks. Agent-behaviour changes get a plain-words walk on a real model. A flag off locally is a local-run gap to fix, never a reason to skip proof.
+**Check.** The review bar template (production premise, open every screenshot, "not walked" is a claim). `ship ready` with `ships.flag_excuse` blocks testing text that skips the walk because a flag is off locally, or forces the flag on in a working copy.
+
+### Ended stacks left their sidecar containers running
+**What happened.** Each local run of the product started a sandbox container and a proxy beside it. Ending the stack removed the sandboxes but not the proxies, and hundreds piled up. The repo's clean-up script matched container names with a pattern that a rename had made stale months earlier, so it reported nothing to remove.
+**Rule.** Whoever ends a stack removes, by id, every container it made, sidecars included, and says the count in the end note. A clean-up script that matches by name has a test with today's real names.
+**Check.** The end note in the stack hand-off; the name test in the product repo's clean-up script.
+
+### A screenshot tag pointed at a commit the host never had
+**What happened.** Two threads uploaded screenshots at the same moment from different worktrees. Each worktree had its own lock, so one push lost, and its commit stayed local. A rerun found nothing new to stage, skipped the push, and printed tags for that local commit. The pull request showed broken images.
+**Rule.** One lock covers every worktree of the repo. Local commits are rebased onto the host's branch and pushed whenever the host lacks them, even with nothing new to stage. No tag prints until the host holds the commit.
+**Check.** `factory shots` and its test with a commit left local and a second thread pushing first.
+
+### A tool server change reached a merge ask with unit tests only
+**What happened.** Two pull requests that changed a server other programs call reached the owner's merge ask with no real call to a local run in their bodies. The screenshot check covered only web pages, and one body said "User-visible: no" because its new capability sat behind a flag that was off.
+**Rule.** A change to such a server shows real calls to a local run: the loopback endpoint and the calls, with the flag on. A caller is a user, so "User-visible: no" does not excuse it; only a reasoned "Interface-visible: no" does.
+**Check.** `ship ready` blocks a change to `ships.interface_paths` without a "Real call proof" section or that line.
+
+### An agent fix said "User-visible: no" while users watch the agent's steps
+**What happened.** A fix to how a scheduled agent hands work to a helper reached the owner with no screenshots and "User-visible: no". The product shows each run's steps to its users in an activity view, so the failure and the fix were both on screen.
+**Rule.** When users can read an agent's steps, a fix to those steps is user-visible: show the activity view before and after. "User-visible: no" must name that view and say why it does not show the change.
+**Check.** `ship ready` blocks a change to `ships.activity_paths` whose "User-visible: no" does not name `ships.activity_view`.
+
+### Specs for changes that never reach production
+**What happened.** Fixes to the local development stack each waited on a written spec and the owner's approval, the same path as a production feature, while the gaps they fixed kept interrupting the owner's own testing.
+**Rule.** Local development tooling that never ships skips the spec: build it, prove it on a local run, get a cross-family review, and ask to merge. The list of such paths stays narrow; one file outside it means the spec path.
+**Check.** `ships.local_paths`; `ship unasked --notify` names a local-only pull request as needing no spec.
+
+### Speed came from running steps side by side
+**What happened.** The owner pressed for a fix to move faster. The Router kept the cross-family review, the architecture check and a short local walk, and the owner said that was right: speed should come from parallel work, never from dropped steps.
+**Rule.** Under time pressure, start the independent proof steps at once. Never skip a review, a re-review after fixes, or the real local run.
+**Check.** Prompt rule in the Router skill and the START_HERE template.
+
+### A local run counted as the last check
+**What happened.** Changes proved on a local stack were treated as tested. A local stack lacks staging's real services, data and configuration, and the owner ruled that every change is tested on staging after merge, with local testing no substitute.
+**Rule.** Local proof before merge, staging proof after merge, both before production or a flag turns on.
+**Check.** Ship rows have a staged stage between merged and released: `check --rows` owes the owner a row until `ship staged` records the check, and `ship release-check` exits 1 while a merged ship is unstaged.
+
+### The code worked; the feature was never used
+**What happened.** A pull request added a reader so an agent would stop misreading a file. Unit tests passed on dozens of inputs, and the body said so. But no real run read that file through the reader: the only run used it once on another input and then fell back to the old way. It was nearly called merge-ready.
+**Rule.** Code working and feature working are different claims. Before ready or a merge ask, show a real run where the target user or agent takes every shipped path and the problem improves. A path that rests on unit tests, or a tool the agent ignores, keeps the pull request in draft until the fix is rethought.
+**Check.** The review bar template's "Feature working, not code working".

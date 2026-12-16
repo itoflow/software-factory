@@ -18,6 +18,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `watch_state.json`, `watch.heartbeat` | The watcher's memory and its last pass time. |
 | `.last_full_scan` | When the last full sweep finished. The attention view reads it. |
 | `.digest_state.json`, `digests/` | The digest's last message id and pass time, and the digest files. |
+| `traces/` | `pointers.json` maps each example pointer to its run (keep it private); `last_day` keeps the digest to one cohort section a day. |
 | `said/index.sqlite` | The search index `factory said` builds over the owner's typed turns. Safe to delete; the next run rebuilds it. |
 
 ## Environment
@@ -56,8 +57,16 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `digest.min_messages` | `3` | Fewer new messages (and no new pull requests): wait for the next pass. |
 | `digest.skip_senders` | watch, ship-check, promise, digest | Machine senders left out of the digest. |
 | `digest.prs` | `false` | Also list pull requests opened since the last pass (`gh pr list` in `ships.repo`). |
+| `traces.sources` | none | Read-only commands, `{name, command}`, that print one JSON array of the runs started in the last 2 x `{days}` days: `run`, `kind`, optional `runtime`, `week` (`this` or `prior`), and `traced: 1` on the runs whose trace the source could read and one number per counter or spread column. Optional: `aliases` (the run's other ids, such as a restarted segment's), `stale_copy: 1` (a row from an older copy, dropped when a newer row of the run exists), `group` (the machine or session that ran it) and `started` (epoch seconds). |
+| `traces.counters` | none | `NAME = {bad_at, by_source, caught_by, since}`: the section counts runs at or above `bad_at` (or the value in `by_source` for `source:kind`, then for `source`). A line with 3 or more hits from rows that carry `group` and `started` adds `top group-day X/N`. `caught_by` is `owner` or `digest`. |
+| `traces.spread` | minutes, tokens, turns | Columns shown as p50/p90, this week and the week before. |
+| `traces.shares` | none | `LABEL = [part, whole]`: a share summed over the cohort, such as a reviewer's share of tokens. |
+| `traces.splits` | none | `LABEL = {outcome, by, at}`: the outcome's rate (a 0 or 1 column) for runs with `by` at or above `at`, and below it. Use it to put work that looks wasteful, such as reading before acting, beside the result it should buy. |
+| `traces.cuts` | `[]` | `{source, at, label}` (`source` may be `*`, `at` an ISO time): a change inside the week. Each counter line adds its rate before and after it. Remove one once it is older than the comparison week. |
+| `traces.days` | `7` | The cohort window; the week before is the comparison. |
 | `watch.dialog_after_s` | `180` | A pane on a dialog this long goes on the owner's view. |
 | `watch.run_idle_s` | `1200` | A run window unchanged this long, without `last.md`, gets a fallback. |
+| `watch.close_read_runs`, `watch.close_quiet_s` | `true`, `600` | The watcher closes a finished run's window once its owner marked the run-done row done and the window's text has not changed for `close_quiet_s`. Text decides, not the terminal's activity time, which an idle agent interface keeps fresh. |
 | `watch.notify` | `true` | macOS notifications for blocked panes and finished runs. |
 | `disk.path`, `disk.min_free_gb` | `/`, `20` | The sweep warns below this, and the watcher alerts the Router. |
 | `disk.alert_cooldown_s`, `disk.recover_margin_gb` | `21600`, `5` | The watcher repeats a low-disk alert this often, and says "recovered" once free space is this far above the floor. |
@@ -76,6 +85,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `runs.codex_sessions` | `~/.codex/sessions` | Where Codex keeps its sessions. `factory runs --headless` reads the first line of each file here. |
 | `runs.kinds.<kind>.cmd` | codex | Placeholders: `{model_flag} {model} {effort} {workdir} {task_dir} {prompt_file}`. |
 | `runs.kinds.<kind>.trust_prompt` | `""` | Optional extended regex matched against a newly launched run pane; when set, `factory run` watches asynchronously in the background and presses Enter once if a first-seen folder trust prompt appears, returning immediately. |
+| `roles.<role>.kind`, `.model`, `.effort`, `.use` | none | Your model preference for a job: `factory run <role> ...` starts that kind with that model and effort. `use` says what the role is for. No role is built in. |
 | `ships.repo`, `ships.release_ref`, `ships.watch_days` | `.`, `origin/main`, `7` | For `ship check`. |
 | `ships.ci_bases` | `["main"]` | For `ship ready`: the base branches CI tests pull requests into. A pull request on any other base (a stacked one) is blocked, because its tests never ran. `[]` turns the check off. |
 | `ships.pairs` | `[]` | For `ship ready`: each `{touch, need, line}` blocks a PR that changes `touch` paths and no `need` path, unless its body has a line starting with `line`. |
@@ -85,6 +95,16 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `spec_review.retired` | `[]` | Families that may neither write nor review a spec. |
 | `ships.tool_description_files` | `[]` | Regexes for code files whose added `description` strings count as agent text too. |
 | `ships.known_base_failures` | `{}` | For `ship ready`: `{check = [finding ids]}` for a check the base branch never runs (an image scan run on pull requests only). The check may fail when every finding in its result tables is listed. Delete an entry once the check passes. |
+| `ships.ui_paths`, `ships.user_paths` | `[]`, `[]` | For `ship ready`: a PR that changes `ui_paths` needs a `walk_heading` section (default "Local stack walk") with at least one screenshot embedded from the code host. One that changes `user_paths` (other code whose output a user sees) needs a body line `User-visible: yes` (then the same section) or `User-visible: no - <why>`. Badges and local paths do not count as screenshots. Both empty turn the check off. |
+| `ships.interface_paths`, `ships.call_heading` | `[]`, `"Real call proof"` | For `ship ready`: a PR that changes `interface_paths` (a server other programs call) needs a `call_heading` section (or the walk section) with the loopback endpoint it called and the calls in a code block or a table of three or more rows, or a line `Interface-visible: no - <why>`. `User-visible: no` does not cover it. |
+| `ships.activity_paths`, `ships.activity_view` | `[]`, empty | For `ship ready`: paths whose steps users read in an activity view (an agent's log of what it did), and that view's name, or several names (a list, or comma-separated) when one runtime drives runs read in different views. A change there counts as a user-visible path, and its 'User-visible: no' must name one of the views. |
+| `ships.flag_excuse` | `false` | For `ship ready`: block testing text that skips the walk because a flag is off locally, or that forces the flag on in a working copy and calls that proof. A change to `ships.local_paths` is exempt. |
+| `ships.local_paths` | `[]` | Regular expressions for local development tooling that never ships to production. A pull request whose every file matches needs no spec or spec approval; `ship unasked --notify` says so in its notice. One file outside the list puts it back on the spec path. |
+| `ships.staging`, `ships.staging_since` | `true`, `""` | A merged ship owes a staging check (`ship staged ID --note ...`) before release; `check --rows` opens a row for its owner, a release without it prints RELEASED WITHOUT STAGING CHECK, and `ship release-check` exits 1. `staging_since` (UTC, e.g. `2026-01-01T00:00Z`) exempts ships merged earlier, for an existing tracker. |
+| `ships.image_hosts` | GitHub | Regex for image URLs that count as screenshots. Empty means GitHub blob, raw and attachment URLs. |
+| `ships.author`, `ships.handed_off` | `"@me"`, `{}` | For `ship unasked` and `ship stalled`: whose pull requests to sweep, and `{number = "why"}` for ones handed to someone else (a hand-off with no reason still counts). |
+| `ships.stalled_ready_hours`, `ships.stalled_draft_hours`, `ships.parked_label` | `6`, `24`, `"parked"` | For `ship stalled`: hours without a commit before an out-of-draft pull request that is blocked (failing check, open thread or conflict), or a draft, counts as stalled; a pull request with the label is left out. |
+| `shots.worktree`, `shots.branch`, `shots.dir`, `shots.slug` | `""`, `pr-screenshots`, `pr-shots`, from origin | For `factory shots`: the worktree of the images-only branch, the branch, the folder inside it, and the `owner/repo` the tags point at. |
 | `ships.agent_text_allow` | `[]` | All-caps words the all-caps-name warning ignores, besides its built-in list of common acronyms. |
 | `preready.workflow`, `preready.job`, `preready.step_prefix` | `.github/workflows/ci.yml`, empty, empty | `pre-ready` runs every step of this job whose name starts with the prefix, read from the workflow file. Empty `job` means no CI steps. A step that uses a CI expression is skipped. |
 | `preready.precommit` | `.pre-commit-config.yaml` | Its pre-push hooks that take no file names run too. A missing file means no hooks. |

@@ -56,7 +56,7 @@ printf 'reviewer\treviewer\tshell\t\t\t%s\t\t%s\n' "$DEMO/toy" "$DEMO/briefs/rev
 ```
 
 With Claude Code, put `claude` in the agent column and a model and effort in
-the next two (for example `claude`, `sonnet`, `high`). With Codex, `codex` and a
+the next two (for example `claude`, the model id your role table names, `high`). With Codex, `codex` and a
 model name.
 
 ## 4. Write the briefs

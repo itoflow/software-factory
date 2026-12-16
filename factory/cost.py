@@ -11,7 +11,7 @@ the window, and flags the patterns that waste money:
   WAKE-COST       turns that re-read a large context for little output (idle threads being woken)
 
 Dollar figures appear only when [cost.prices] holds a price per million tokens
-for the model family, e.g. prices.opus = {input = 0, output = 0, cache_read = 0, cache_write = 0}.
+for the model family, e.g. prices.FAMILY = {input = 0, output = 0, cache_read = 0, cache_write = 0}.
 Runs on other vendors' CLIs are not counted here.
 """
 from __future__ import annotations

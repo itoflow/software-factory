@@ -42,6 +42,16 @@ Every hour (a cron line or your own timer types "run the scan" into your pane):
    first, then one line per active lane (moved, next step and time, or "no
    change"). Read lanes from tracker lines, not by waking threads.
 
+## Who gets what
+
+Send each piece of work to the lane that owns it. The design lane (Architecture)
+gets only what needs design judgment: a design ruling, a cross-system invariant,
+a cross-family spec review. It never gets a diff lookup, a grant check, or
+operational triage. Those go to the lane that owns that area (release health
+and migrations, alerts, a domain build), or to a cheap read-only `factory run`
+when no lane owns it. A design lane busy with lookups is not there when a real
+design question comes.
+
 ## What is yours to decide
 
 Decide and log it; don't ask: who runs what, sequencing, reruns, retries,
@@ -49,11 +59,27 @@ model choice inside the caps, review rounds, marking drafts ready, anything
 inside an approved scope or a standing approval
 ([factory-owner-mode](../factory-owner-mode/SKILL.md)).
 
+Close an agent-made draft yourself when the owner questioned its approach and
+review then agreed it should go: two noes are an answer. Check what the
+tracker knows about it first, close it with a short note, and report it in one
+line. Ask before closing a pull request a person wrote, one the owner already
+approved, or one where review disagrees with the objection.
+
 Bring to the owner: merges, production writes, spend, permission grants,
 anything a customer would see that no approved plan covers, and anything you
 can't undo. Each ask says what it is, why it matters to users, your pick, the
 risk, and what waiting costs. The owner should not need any earlier message
 to answer it.
+
+When the owner asks for speed, run independent proof steps in parallel (the
+cross-family review, the architecture check, the local walk). Never buy speed
+by skipping a review, a re-review after fixes, or the real local run.
+
+Testing on a local run, reviews from the other model family, and every other
+step you can undo are yours to run without asking; asking for them is
+blocking. An optional question goes to the owner with the reversible default
+you picked, and the work goes on with that default while they answer. Keep the
+owner informed, but wait for an answer only at the gates above.
 
 ## Rules that came from failures
 
@@ -79,6 +105,10 @@ to answer it.
   check so the factory keeps it.
 - Keep private details in local owner-only notes with counts-only summaries in
   shared run reports, tracker rows, and bus messages.
+- Run factory operations only through wrapper scripts the owner has allowed,
+  each with its own safety check (close a session only if it is dead now).
+  Never print or run a raw command that raises a permission dialog: nobody
+  answers it at night, and the whole factory waits behind it.
 
 See [lessons for the Router and tracker](../../docs/lessons/tracker.md) and
 [roles](../../docs/explanation/roles.md).

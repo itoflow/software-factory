@@ -15,6 +15,8 @@ factory ship ready 42
 factory ship add login --title "New login page" --prs 41,42 --owner builder \
   --after-release "turn on the login flag for everyone" --watch "sign-ins per day above last week's"
 factory ship check --rows
+factory ship staged login --note "signed in on staging; the new page loaded"
+factory ship release-check
 factory ship launched login --watch-until +7d
 factory ship done login
 ```
@@ -23,7 +25,7 @@ factory ship done login
 - `factory ship check --rows`: run from cron every 30 minutes
 
 
-Stages: building, merged, released (the merge commit is on the release ref),
+Stages: building, merged, staged (checked on staging after merge), released (the merge commit is on the release ref),
 watching (the launch step was seen working), done.
 
 - You take your own pull request to merge-ready: mark it ready, fix CI and
@@ -62,6 +64,24 @@ watching (the launch step was seen working), done.
   into the merge ask; never call that pull request green. `factory ship gate`
   takes an ask off the owner's list when `ready` stops passing or the line is
   missing.
+- After you mark a pull request ready, watch its CI in the same turn: one
+  background command that waits on the checks and then runs `factory ship
+  ready N`, not a sleep loop. The moment it passes and the spec is approved,
+  send the merge ask to the Router. The Router puts every merge-ready pull
+  request on the owner's list without waiting to be asked. A periodic sweep
+  of your own open pull requests that are out of draft and clean on the code
+  host, with no merge ask and not already queued, catches any that slipped:
+  `factory ship unasked --notify`.
+- Local development tooling that never ships to production (`ships.local_paths`:
+  launchers, their tests) skips the spec: build it, prove it on a real local
+  run, get a review from the other model family, mark it ready, and send the
+  merge ask. Low risk and easy to prove does not need the path a production
+  feature takes. One file outside the list puts the change back on that path;
+  split the file out rather than widen the list.
+- Screenshots of the hand walk go in with `factory shots PR IMAGE...`, which
+  prints tags to paste into the body. `ship ready` counts only images from the
+  code host (`ships.ui_paths`, `ships.user_paths`). A change to a server other programs call
+  (`ships.interface_paths`) shows real calls to a local run, not unit tests alone.
 - During a move from one runtime to another, list the pair in `ships.pairs`:
   `ship ready` then blocks a change to the old side alone unless the PR body
   says why the new side needs nothing.
@@ -73,7 +93,20 @@ watching (the launch step was seen working), done.
 - When every pull request is merged and on the release ref, `check --rows` opens
   a due row for the owner (the Router when none is set) and sends them one
   line: "released but not launched: do now: ...". Do it and tell the Router.
+- Check every shipping change on staging after it merges, on the path a user
+  takes, before it goes to production or its flag turns on. A local run before
+  merge is required and is never a substitute: staging has the real services,
+  data and configuration. Record it with `factory ship staged ID --note "what
+  ran and what it showed"`; until then `check --rows` owes you a row. Before
+  any release ask, run `factory ship release-check`: it exits 1 while a merged
+  ship is unstaged. Tooling in `ships.local_paths` ships nothing and passes to
+  staged by itself.
 - Mark `launched` only after you saw the step work in production.
+- When a change fixes an issue someone filed (a bug report, an agent's own
+  escalation), name the issue in `--after-release` ("close issue #N once seen
+  fixed in production"). Comment on the issue when the change merges, and close
+  it once you see the fix in production. An open issue for a fixed problem
+  hides the ones still open.
 - When the watch ends, a row asks someone to read the number, then `done`.
 
 Config: `[ships] repo` (where to run git and gh) and `release_ref`

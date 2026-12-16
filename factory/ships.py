@@ -1,7 +1,13 @@
 """Ship rows: follow a feature from merge to the moment users have it, and after.
 
-Stages: building -> merged -> released (merge commit on the release ref) ->
-watching (launched: the step that turns it on was seen working) -> done.
+Stages: building -> merged -> staged (checked on staging after merge) -> released (merge commit on the release ref)
+-> watching (launched: the step that turns it on was seen working) -> done.
+A local run before merge never replaces the staging check: its owner runs the change on staging, on the path a user
+takes, and records it with 'ship staged ID --note ...'. A ship whose every file is in ships.local_paths ships nothing
+and passes to staged by itself. 'check --rows' owes the owner a row while a merged ship is unstaged, and prints
+RELEASED WITHOUT STAGING CHECK when one reaches the release ref unstaged. 'ship release-check' exits 1 while any
+merged ship is unstaged: run it before asking for a release. ships.staging = false turns the stage off;
+ships.staging_since exempts ships merged before that time.
 A merged pull request is not a shipped feature. When a feature is released but
 not launched, 'check --rows' opens a due row for the ship's owner naming the
 owed step, and sends the owner one bus line. Whoever registers a ship owns it
@@ -14,9 +20,12 @@ ships.agent_text_paths set, it also checks the agent text the PR adds (see agent
   factory ship add ID --title T --prs 12,13 --owner NAME --after-release "turn on the flag" --watch "daily users > 0"
   factory ship set ID [--prs 12,14] [--after-release ..] [--watch ..] [--title ..] [--owner ..]
   factory ship ready N
+  factory ship staged ID --note "what ran on staging and what it showed"
+  factory ship release-check
   factory ship launched ID [--watch-until +7d|YYYY-MM-DD]
   factory ship done ID | list | check [--rows]
   factory ship gate      (merge asks on the owner's list: pull the ones whose 'ready' no longer passes, close merged ones)
+  factory ship unasked [--notify]   (clean, out-of-draft pull requests of ours that no merge ask covers)
 """
 from __future__ import annotations
 
@@ -29,9 +38,10 @@ import subprocess
 import sys
 import time
 
-from . import agenttext, inherited, tracker
+from . import agenttext, inherited, proof, tracker
 from . import config as cfgmod
-from .timeutil import fmt, now, parse_when
+from .proof import local_only
+from .timeutil import fmt, now, parse_ts, parse_when
 
 WHO = "ship-check"
 SCHEMA = """CREATE TABLE IF NOT EXISTS ships (
@@ -91,9 +101,8 @@ class Git:
         checks = json.dumps([c["bucket"] for c in cks])
         _, view = self._run("gh", "pr", "view", number, "--json", "body")
         v = json.loads(view or "{}")
-        # 'gh pr view --json files' stops at 100 files; the REST list, paged, has them all.
-        rc, files = self._run("gh", "api", "--paginate", f"repos/{o}/{n}/pulls/{number}/files", "-q", ".[].filename")
-        if rc:
+        file_list = self.pr_files(number)
+        if file_list is None:
             return None
         pages = []
         if patches:  # the same list with each file's diff, for the agent-text check
@@ -101,7 +110,6 @@ class Git:
             if rc:
                 return None
             pages = paged_json(raw)
-        file_list = [f for f in files.splitlines() if f]
         failing = [c for c in cks if c["bucket"] == "fail"]
         found = inherited.verdicts(failing, self.required(repo, pr["baseRefName"]), set(file_list), known or {},
                                    lambda link: self.job_log(repo, link), lambda name: self.base_run(repo, pr["baseRefName"], name)) if failing else []
@@ -110,6 +118,34 @@ class Git:
                 "open_threads": sum(not t["isResolved"] for t in pr["reviewThreads"]["nodes"]),
                 "checks": json.loads(checks or "[]"), "inherited": found,
                 "files": file_list, "body": v.get("body") or ""}
+
+    def open_prs(self, author: str) -> list[dict] | None:
+        rc, out = self._run("gh", "pr", "list", "--state", "open", "--author", author, "--limit", "200", "--json",
+                            "number,title,isDraft,mergeStateStatus,autoMergeRequest,headRefOid,files")
+        return None if rc else json.loads(out or "[]")
+
+    def open_prs_detail(self, author: str) -> list[dict] | None:
+        """Open pull requests by author with what a stall needs: checks rollup, open threads, conflicts, last commit."""
+        repo = self.slug()
+        if not repo:
+            return None
+        q = ("query($q:String!){search(query:$q,type:ISSUE,first:100){nodes{... on PullRequest{number title isDraft "
+             "mergeable mergeStateStatus headRefOid isInMergeQueue autoMergeRequest{enabledAt} labels(first:20){nodes{name}} "
+             "reviewThreads(first:100){nodes{isResolved}} commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}}}}}}")
+        rc, out = self._run("gh", "api", "graphql", "-f", f"query={q}", "-f", f"q=repo:{repo} is:pr is:open author:{author}")
+        return None if rc else [x for x in json.loads(out)["data"]["search"]["nodes"] if x]
+
+    def in_queue(self, numbers: list[str]) -> set[str]:
+        repo = self.slug()
+        if not repo or not numbers:
+            return set()
+        o, n = repo.split("/", 1)
+        parts = " ".join(f"p{x}:pullRequest(number:{x}){{isInMergeQueue}}" for x in numbers)
+        rc, out = self._run("gh", "api", "graphql", "-f", f'query=query{{repository(owner:"{o}",name:"{n}"){{{parts}}}}}')
+        if rc:
+            return set()  # unknown: name them; a false alarm costs one look, a miss is what this catches
+        got = (json.loads(out).get("data") or {}).get("repository") or {}
+        return {k[1:] for k, v in got.items() if (v or {}).get("isInMergeQueue")}
 
     def required(self, repo: str, branch: str) -> set[str] | None:
         rc, out = self._run("gh", "api", f"repos/{repo}/rules/branches/{branch}", "-q",
@@ -152,12 +188,20 @@ class Git:
         remote, _, branch = self.ref.partition("/")
         return self._run("git", "fetch", "-q", remote, branch)[0] == 0 if branch else True
 
-    def pr(self, number: str) -> tuple[str | None, str | None]:
-        rc, out = self._run("gh", "pr", "view", number, "--json", "state,mergeCommit")
+    def pr(self, number: str) -> tuple[str | None, str | None, str | None]:
+        rc, out = self._run("gh", "pr", "view", number, "--json", "state,mergeCommit,mergedAt")
         if rc:
-            return None, None
+            return None, None, None
         d = json.loads(out)
-        return d["state"], (d.get("mergeCommit") or {}).get("oid")
+        return d["state"], (d.get("mergeCommit") or {}).get("oid"), d.get("mergedAt")
+
+    def pr_files(self, number: str) -> list[str] | None:
+        """Every file of the pull request: the REST list, paged ('gh pr view --json files' stops at 100)."""
+        repo = self.slug()
+        if not repo:
+            return None
+        rc, out = self._run("gh", "api", "--paginate", f"repos/{repo}/pulls/{number}/files", "-q", ".[].filename")
+        return None if rc else [f for f in out.splitlines() if f]
 
     def released(self, sha: str) -> bool:
         return self._run("git", "merge-base", "--is-ancestor", sha, self.ref)[0] == 0
@@ -180,7 +224,8 @@ def pair_blocks(d: dict, pairs: list[dict]) -> list[str]:
 
 
 def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
-                 ci_bases: list[str] | None = None, agent_text: dict | None = None) -> tuple[list[str], bool]:
+                 ci_bases: list[str] | None = None, agent_text: dict | None = None,
+                 proof_cfg: dict | None = None) -> tuple[list[str], bool]:
     counts = {b: d["checks"].count(b) for b in sorted(set(d["checks"]))}
     base = f" base={d['base']}" if d.get("base") else ""
     lines = [f"#{number}{base} head={d['head']} draft={str(d['draft']).lower()} merge={d['merge']} "
@@ -211,6 +256,8 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     if "UNKNOWN" in (d["merge"], d.get("mergeable")):
         lines.append("BLOCK: merge state unknown: GitHub has not computed mergeability; run again later")
     lines += pair_blocks(d, pairs or [])
+    if proof_cfg:
+        lines += proof.check(d.get("files", []), d.get("body", ""), proof_cfg)
     if agent_text and agent_text.get("agent_text_paths"):
         try:
             lines += agenttext.check(d.get("patches", []), d.get("body", ""), agent_text)
@@ -219,21 +266,58 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     return lines, not any(x.startswith("BLOCK") for x in lines)
 
 
+def _ready(git, number: str, ships_cfg: dict) -> tuple[list[str], bool] | None:
+    """One shared ready check for both 'ship ready' and 'ship gate', so both make the same decision."""
+    text_cfg = ships_cfg if ships_cfg.get("agent_text_paths") else None
+    d = git.ready(number, patches=bool(text_cfg), known=ships_cfg.get("known_base_failures", {}))
+    if d is None:
+        return None
+    return ready_report(number, d, ships_cfg.get("pairs", []), ships_cfg.get("ci_bases", []), text_cfg, ships_cfg)
+
+
 def connect(db):
     con = tracker.connect(db)
     con.execute(SCHEMA)
-    if "owner" not in [r[1] for r in con.execute("PRAGMA table_info(ships)")]:
+    have = [r[1] for r in con.execute("PRAGMA table_info(ships)")]
+    if "owner" not in have:
         con.execute("ALTER TABLE ships ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+    if "staged_utc" not in have:
+        con.execute("ALTER TABLE ships ADD COLUMN staged_utc TEXT")
+        con.execute("ALTER TABLE ships ADD COLUMN staged_note TEXT NOT NULL DEFAULT ''")
     return con
 
 
+def owes_staging(s, ships_cfg: dict) -> bool:
+    if not ships_cfg.get("staging", True) or not s["merged_utc"] or s["staged_utc"]:
+        return False
+    since = (ships_cfg.get("staging_since") or "").strip()
+    if not since:
+        return True
+    try:
+        return parse_ts(s["merged_utc"]) >= parse_ts(since)
+    except ValueError:
+        return s["merged_utc"] >= since
+
+
+def unstaged_ships(con, ships_cfg: dict) -> list:
+    """Every active ship that still owes its staging check (including released and watching ships)."""
+    return [s for s in con.execute("SELECT * FROM ships WHERE stage != 'done' ORDER BY id").fetchall()
+            if owes_staging(s, ships_cfg)]
+
+
 def _owe(con, rid: str, owner: str, router: str, title: str, notices: list) -> None:
-    """Open the row for the ship's owner; on first open, queue one line to an owner who is not the Router."""
-    if tracker.ensure_open(con, rid, WHO, title, kind="ask", owner=owner, next_check_utc="now") != "kept" and owner != router:
+    """Open the row for the ship's owner; on first open or owner handoff, queue one line to a non-Router owner."""
+    prev = tracker.find(con, rid)
+    status = tracker.ensure_open(con, rid, WHO, title, kind="ask", owner=owner, next_check_utc="now")
+    reassigned = status == "kept" and prev is not None and (prev["owner"] or "") != owner
+    if reassigned:
+        tracker.set_fields(con, rid, WHO, {"owner": owner})
+    if (status != "kept" or reassigned) and owner != router:
         notices.append((owner, rid, f"SHIP CHECK: {title}. Yours to do; report to {router} when done."))
 
 
-def check(con, git, rows: bool = False, router: str = "router") -> list[str]:
+def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict | None = None) -> list[str]:
+    ships_cfg = ships_cfg or {}
     lines = []
     if not git.fetch():
         lines.append("git fetch failed; the release stage may be stale")
@@ -242,39 +326,89 @@ def check(con, git, rows: bool = False, router: str = "router") -> list[str]:
     for s in con.execute("SELECT * FROM ships WHERE stage != 'done' ORDER BY id").fetchall():
         prs = [p.strip().lstrip("#") for p in s["prs"].split(",") if p.strip()]
         stage = s["stage"]
-        if stage in ("building", "merged") and prs:
-            states = [git.pr(p) for p in prs]
-            if all(st == "MERGED" for st, _ in states):
-                if stage == "building":
-                    con.execute("UPDATE ships SET stage='merged', merged_utc=?, updated_utc=? WHERE id=?", (t, t, s["id"]))
-                    stage = "merged"
-                if all(git.released(sha) for _, sha in states if sha):
-                    con.execute("UPDATE ships SET stage='released', released_utc=?, updated_utc=? WHERE id=?", (t, t, s["id"]))
-                    stage = "released"
+        refresh_active = (
+            stage in ("released", "watching")
+            and bool(ships_cfg.get("staging", True))
+            and not s["staged_utc"]
+            and (not s["merged_utc"] or owes_staging(s, ships_cfg))
+        )
+        if (stage in ("building", "merged", "staged") or refresh_active) and prs:
+            # Read every code-host fact before the first write, so no write lock is held across a network call.
+            states = [(x[0], x[1], x[2] if len(x) > 2 else None) for x in (git.pr(p) for p in prs)]
+            unread = [p for p, (st, _, _) in zip(prs, states, strict=True) if st is None]
+            if unread:
+                lines.append(f"?? {s['id']}: could not read {', '.join('#' + p for p in unread)} from the code host")
+                con.commit()
+                continue
+            merged = all(st == "MERGED" for st, _, _ in states)
+            files_fn = getattr(git, "pr_files", None)
+            files = ([f for p in prs for f in (files_fn(p) or [None])]
+                     if merged and not s["staged_utc"] and files_fn and ships_cfg.get("local_paths") else [None])
+            released = merged and stage not in ("released", "watching") and all(git.released(sha) for _, sha, _ in states if sha)
+            if merged:
+                host_merged = max((m for _, _, m in states if m), default="")
+                merged_ts = host_merged or t
+                cur_stage = stage
+                sets, vals = [], []
+                if cur_stage == "building":
+                    sets += ["stage=?", "merged_utc=?"]; vals += ["merged", merged_ts]; cur_stage = "merged"
+                elif not s["merged_utc"] or (host_merged and host_merged != s["merged_utc"]):
+                    sets += ["merged_utc=?"]; vals += [host_merged or merged_ts]
+                if not s["staged_utc"] and None not in files and local_only(files, ships_cfg["local_paths"]):
+                    if cur_stage == "merged":
+                        sets += ["stage=?"]; vals += ["staged"]; cur_stage = "staged"
+                    sets += ["staged_utc=?", "staged_note=?"]; vals += [t, "exempt: every file is local tooling"]
+                if released:
+                    sets += ["stage=?", "released_utc=?"]; vals += ["released", t]; cur_stage = "released"
+                if sets:
+                    cur = con.execute(
+                        f"UPDATE ships SET {', '.join(sets)}, updated_utc=? WHERE id=? AND prs=? AND stage=?",
+                        [*vals, t, s["id"], s["prs"], stage],
+                    )
+                    if cur.rowcount == 0:
+                        con.commit()
+                        continue   # edited concurrently (e.g. ship set --prs); discard stale lookup
+                    stage = cur_stage
         s = con.execute("SELECT * FROM ships WHERE id=?", (s["id"],)).fetchone()
         ended = stage == "watching" and bool(s["watch_until"]) and s["watch_until"] <= t[:10]
+        unstaged = owes_staging(s, ships_cfg)
         if stage == "merged":
-            lines.append(f"MERGED, NOT RELEASED  {s['id']}: {s['title']}")
+            lines.append(f"MERGED, NOT STAGED  {s['id']}: {s['title']} -> OWED: check it on staging, then 'factory ship staged {s['id']} --note ...'"
+                         if unstaged else f"MERGED, NOT RELEASED  {s['id']}: {s['title']}")
+        elif stage == "staged":
+            lines.append(f"STAGED, NOT RELEASED  {s['id']}: {s['title']} (staging: {s['staged_note']})")
         elif stage == "released":
-            lines.append(f"RELEASED, NOT LAUNCHED  {s['id']}: {s['title']} -> OWED NOW: {s['after_release'] or 'name the launch step'}")
+            lines.append(
+                f"RELEASED WITHOUT STAGING CHECK  {s['id']}: {s['title']} -> OWED: check it on staging, then 'factory ship staged {s['id']} --note ...'"
+                if unstaged
+                else f"RELEASED, NOT LAUNCHED  {s['id']}: {s['title']} -> OWED NOW: {s['after_release'] or 'name the launch step'}"
+            )
         elif stage == "watching":
-            lines.append(f"{'WATCH ENDS' if ended else 'WATCHING'}  {s['id']}: {s['watch']} (until {s['watch_until']})")
+            lines.append(("RELEASED WITHOUT STAGING CHECK  " if unstaged else "")
+                         + f"{'WATCH ENDS' if ended else 'WATCHING'}  {s['id']}: {s['watch']} (until {s['watch_until']})")
         if rows:
             owed_id, end_id = f"ship-owed-{s['id']}", f"ship-watch-end-{s['id']}"
             owner = s["owner"] or router
-            if stage == "released":
+            if unstaged:
+                _owe(con, f"ship-staging-{s['id']}", owner, router, f"Ship {s['id']} is merged: check it on staging on the path "
+                     f"a user takes (a local run does not count), then 'factory ship staged {s['id']} --note ...'", notices)
+            else:
+                tracker.ensure_closed(con, f"ship-staging-{s['id']}", WHO, "staged or moved on")
+            if stage == "released" and not unstaged:
                 _owe(con, owed_id, owner, router, f"Ship {s['id']} is released but not launched. Do now: "
                      f"{s['after_release'] or 'name the launch step'}; then 'factory ship launched {s['id']}'", notices)
             else:
-                tracker.ensure_closed(con, owed_id, WHO, "ship moved on")
-            if ended:
+                tracker.ensure_closed(con, owed_id, WHO, "ship moved on or staging check owed first")
+            if ended and not unstaged:
                 _owe(con, end_id, owner, router, f"Ship {s['id']} watch ended: read the result ({s['watch']}), "
                      f"then 'factory ship done {s['id']}'", notices)
             else:
-                tracker.ensure_closed(con, end_id, WHO, "watch still running")
+                tracker.ensure_closed(con, end_id, WHO, "watch still running or staging check owed first")
+        con.commit()   # never hold the write lock across the next ship's code-host calls: other writers would wait
     if rows:
         for d in con.execute("SELECT id FROM ships WHERE stage = 'done'").fetchall():
             tracker.ensure_closed(con, f"ship-owed-{d['id']}", WHO, "ship done")
+            tracker.ensure_closed(con, f"ship-staging-{d['id']}", WHO, "ship done")
             tracker.ensure_closed(con, f"ship-watch-end-{d['id']}", WHO, "ship done")
     con.commit()
     if notices:
@@ -287,7 +421,7 @@ def check(con, git, rows: bool = False, router: str = "router") -> list[str]:
 
 
 MERGE_WORD = re.compile(r"\b(merge|queue)\b", re.IGNORECASE)   # "merged" and "queued" do not match
-PR_NUM = re.compile(r"#(\d{2,})\b")
+PR_NUM = re.compile(r"#(\d+)\b")
 
 
 def merge_prs(row) -> list[str]:
@@ -319,14 +453,15 @@ def gate(con, git, cfg) -> list[str]:
         if all(st in ("MERGED", "CLOSED") for st in states.values()) and "MERGED" in states.values():
             merged = ", ".join(f"#{p}" for p, st in states.items() if st == "MERGED")
             tracker.close(con, r["id"], WHO, "done", f"merged on GitHub: {merged}")
+            con.commit()
             out.append(f"DONE {r['id']}: {merged} merged")
             continue
         for p in [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]:
-            d = git.ready(p, known=s.get("known_base_failures", {}))
-            if d is None:
+            res = _ready(git, p, s)
+            if res is None:
                 out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
                 continue
-            lines, ok = ready_report(p, d, s.get("pairs", []), s.get("ci_bases", []))
+            lines, ok = res
             missing = missing_lines(lines, f"{r['title']}\n{r['ask'] or ''}")
             if ok and not missing:
                 out.append(f"ok   {r['id']} #{p}")
@@ -334,6 +469,7 @@ def gate(con, git, cfg) -> list[str]:
             why = [x[7:] for x in lines if x.startswith("BLOCK: ")] + [f"the ask does not carry {m!r}" for m in missing]
             tracker.set_fields(con, r["id"], WHO, {"tier": 0, "state": "waiting"},
                                note=f"off the owner's list: 'ship ready {p}' no longer passes: {'; '.join(why)[:600]}")
+            con.commit()
             if r["owner"]:
                 notices.append((r["owner"], f"MERGE GATE: {r['id']} came off the owner's list: #{p} {'; '.join(why)[:300]}. "
                                             f"Fix it, then put the ask back."))
@@ -348,6 +484,116 @@ def gate(con, git, cfg) -> list[str]:
     return out or ["merge gate: no merge asks on the owner's list"]
 
 
+
+
+def unasked(con, git, cfg, notify: bool = False) -> list[str]:
+    """Our open pull requests that are out of draft and clean on the code host (mergeable, required checks passed),
+    not set to merge or queued already, and named by no merge ask on the owner's list. A thread marked one ready and
+    moved on, its checks passed minutes later, and nothing told the Router: the owner found it by asking. With
+    notify, the Router hears once per pull request head, so a new push asks again. ships.handed_off lists pull
+    requests someone else now owns ({number = "why"})."""
+    s = cfg["ships"]
+    prs = git.open_prs(s.get("author") or "@me")
+    if prs is None:
+        return ["?? could not list open pull requests with gh"]
+    asked = {p for r in con.execute("SELECT * FROM items WHERE tier > 0 AND state IN ('open','waiting')") for p in merge_prs(r)}
+    skip = {str(k) for k, why in (s.get("handed_off") or {}).items() if str(why).strip()}
+    found = [p for p in prs if not p.get("isDraft") and p.get("mergeStateStatus") == "CLEAN" and not p.get("autoMergeRequest")
+             and str(p["number"]) not in asked | skip]
+    queued = git.in_queue([str(p["number"]) for p in found])
+    found = [p for p in found if str(p["number"]) not in queued]
+    if not found:
+        return ["none: every clean, out-of-draft pull request of ours has a merge ask or is queued"]
+    con.execute("CREATE TABLE IF NOT EXISTS unasked_seen (pr TEXT PRIMARY KEY, head TEXT NOT NULL)")
+    out, notices = [], []
+    for p in found:
+        n, head = str(p["number"]), (p.get("headRefOid") or "")[:11]
+        out.append(f"!! READY, NOT ASKED: #{n} {p.get('title', '')[:90]} (head {head})")
+        seen = con.execute("SELECT head FROM unasked_seen WHERE pr=?", (n,)).fetchone()
+        if notify and (not seen or seen[0] != head):
+            files = [f.get("path", "") for f in p.get("files") or []]
+            spec = ("it is local-dev-only (every file in ships.local_paths), so it needs no spec: if it passes, "
+                    if local_only(files, s.get("local_paths") or []) else "if it passes and its spec is approved, ")
+            notices.append(f"READY, NOT ASKED: #{n} is out of draft and clean (head {head}) but no merge ask for it is on the "
+                           f"owner's list. Run 'factory ship ready {n}'; " + spec + "put the ask on the list now.")
+            con.execute("INSERT OR REPLACE INTO unasked_seen (pr, head) VALUES (?, ?)", (n, head))
+    con.commit()
+    if notices:
+        from . import bus
+        db = con.execute("PRAGMA database_list").fetchone()[2]
+        for text in notices:
+            bus.send(db, cfg["router"]["name"], text, WHO)
+    return out
+
+
+def _stall(p: dict, at, ready_h: float, draft_h: float) -> tuple[str, int] | None:
+    commit = ((p.get("commits") or {}).get("nodes") or [{}])[-1].get("commit") or {}
+    if not commit.get("committedDate"):
+        return None
+    quiet = int((at - parse_ts(commit["committedDate"])).total_seconds() // 3600)
+    if p.get("isDraft"):
+        return ("draft", quiet) if quiet >= draft_h else None
+    why = []
+    if (commit.get("statusCheckRollup") or {}).get("state") in ("FAILURE", "ERROR"):
+        why.append("failing checks")
+    threads = sum(1 for t in (p.get("reviewThreads") or {}).get("nodes") or [] if not t.get("isResolved"))
+    if threads:
+        why.append(f"{threads} unresolved thread(s)")
+    if p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY":
+        why.append("conflicts")
+    return (", ".join(why), quiet) if why and quiet >= ready_h else None
+
+
+def stalled(con, git, cfg, notify: bool = False) -> list[str]:
+    """Our open pull requests that went quiet: out of draft and blocked (a failing check, an open review thread or a
+    conflict) with no commit for ships.stalled_ready_hours, or a draft with none for ships.stalled_draft_hours. The
+    merge-ready sweep saw only clean ones, so a blocked pull request dropped off every list until the owner asked
+    about it. Hand-offs and pull requests carrying ships.parked_label are left out. With notify the Router gets one
+    digest and each owner (the owner of the newest open row naming "#N") one line, once per pull request head a day."""
+    s = cfg["ships"]
+    prs = git.open_prs_detail(s.get("author") or "@me")
+    if prs is None:
+        return ["?? could not list open pull requests with gh"]
+    skip = {str(k) for k, why in (s.get("handed_off") or {}).items() if str(why).strip()}
+    parked = (s.get("parked_label") or "").lower()
+    at = now()
+    found = []
+    for p in prs:
+        labels = {(x.get("name") or "").lower() for x in (p.get("labels") or {}).get("nodes") or []}
+        if str(p["number"]) in skip or (parked and parked in labels) or p.get("isInMergeQueue") or p.get("autoMergeRequest"):
+            continue
+        hit = _stall(p, at, s.get("stalled_ready_hours", 6), s.get("stalled_draft_hours", 24))
+        if hit:
+            found.append((p, *hit))
+    if not found:
+        return ["none: no open pull request of ours is blocked and quiet, and no draft is quiet"]
+    con.execute("CREATE TABLE IF NOT EXISTS stalled_seen (key TEXT PRIMARY KEY)")
+    rows = con.execute("SELECT owner, title || ' ' || coalesce(ask,'') || ' ' || coalesce(notes,'') FROM items "
+                       "WHERE state IN ('open','waiting') AND owner IS NOT NULL ORDER BY updated_utc DESC").fetchall()
+    out, fresh, day = [], {}, f"{at:%Y-%m-%d}"
+    for p, why, quiet in found:
+        n = str(p["number"])
+        who = next((o for o, text in rows if re.search(rf"#{n}\b", text or "")), None)
+        line = f"#{n} ({why}, quiet {quiet}h)"
+        out.append(f"!! STALLED {line}: {p.get('title', '')[:80]} owner={who or 'unknown'}")
+        key = f"{n}:{(p.get('headRefOid') or '')[:11]}:{day}"
+        if notify and not con.execute("SELECT 1 FROM stalled_seen WHERE key=?", (key,)).fetchone():
+            fresh.setdefault(who, []).append(line)
+            con.execute("INSERT INTO stalled_seen (key) VALUES (?)", (key,))
+    con.commit()
+    if fresh:
+        from . import bus
+        db = con.execute("PRAGMA database_list").fetchone()[2]
+        tail = ("Push the fix, answer the threads, or say on the pull request why it waits; hand it off in ships.handed_off "
+                "or label it parked.")
+        bus.send(db, cfg["router"]["name"], "STALLED: " + " | ".join(f"{w or 'no owner, assign one'}: " + "; ".join(v)
+                                                                       for w, v in fresh.items()) + ". " + tail, WHO)
+        for w, v in fresh.items():
+            if w:
+                bus.send(db, w, "STALLED, yours: " + "; ".join(v) + ". " + tail, WHO)
+    return out
+
+
 def main(argv=None, cfg=None, git=None) -> int:
     cfg = cfg or cfgmod.load()
     p = argparse.ArgumentParser(prog="factory ship", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -360,30 +606,59 @@ def main(argv=None, cfg=None, git=None) -> int:
     for flag in ("--title", "--prs", "--after-release", "--watch", "--owner"):
         s.add_argument(flag)
     s = sub.add_parser("ready"); s.add_argument("number")
+    s = sub.add_parser("staged", help="record the staging check after merge")
+    s.add_argument("id"); s.add_argument("--note", required=True, help="what ran on staging and what it showed")
+    sub.add_parser("release-check", help="exit 1 while a merged ship has no staging check")
     s = sub.add_parser("launched"); s.add_argument("id"); s.add_argument("--watch-until")
     s = sub.add_parser("done"); s.add_argument("id")
     sub.add_parser("list")
     s = sub.add_parser("check"); s.add_argument("--rows", action="store_true")
     sub.add_parser("gate", help="re-check every merge ask on the owner's list; pull the ones that no longer pass")
+    s = sub.add_parser("unasked", help="our clean, out-of-draft pull requests with no merge ask on the owner's list")
+    s.add_argument("--notify", action="store_true", help="tell the Router, once per pull request head")
+    s = sub.add_parser("stalled", help="our open pull requests that are blocked and quiet, and drafts that are quiet")
+    s.add_argument("--notify", action="store_true", help="tell the Router and each owner, once per head a day")
     a = p.parse_args(argv)
     con = connect(cfg.db)
     t = fmt(now())
     if a.cmd == "check":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
-        print("\n".join(check(con, git, a.rows, cfg["router"]["name"])))
+        print("\n".join(check(con, git, a.rows, cfg["router"]["name"], cfg["ships"])))
         return 0
+    if a.cmd == "release-check":
+        git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
+        checked = check(con, git, rows=False, router=cfg["router"]["name"], ships_cfg=cfg["ships"])
+        unread = [ln for ln in checked if ln.startswith("?? ")]
+        bad = unstaged_ships(con, cfg["ships"])
+        for ln in unread:
+            print(ln)
+        for s in bad:
+            tag = "RELEASED WITHOUT STAGING CHECK" if s["stage"] in ("released", "watching") else "NOT STAGED"
+            print(f"{tag}  {s['id']}: {s['title']}")
+        if unread:
+            print("release-check: could not read all ship pull requests from the code host")
+            return 1
+        print("release-check: " + ("name these in the release ask or stage them first" if bad else "every merged ship is staged"))
+        return 1 if bad else 0
     if a.cmd == "gate":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
         print("\n".join(gate(con, git, cfg)))
         return 0
+    if a.cmd == "unasked":
+        git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
+        print("\n".join(unasked(con, git, cfg, a.notify)))
+        return 0
+    if a.cmd == "stalled":
+        git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
+        print("\n".join(stalled(con, git, cfg, a.notify)))
+        return 0
     if a.cmd == "ready":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
-        text_cfg = cfg["ships"] if cfg["ships"].get("agent_text_paths") else None
-        d = git.ready(a.number.lstrip("#"), patches=bool(text_cfg), known=cfg["ships"].get("known_base_failures", {}))
-        if d is None:
+        res = _ready(git, a.number.lstrip("#"), cfg["ships"])
+        if res is None:
             print(f"could not read pull request {a.number} with gh", file=sys.stderr)
             return 2
-        lines, ok = ready_report(a.number.lstrip("#"), d, cfg["ships"].get("pairs", []), cfg["ships"].get("ci_bases", []), text_cfg)
+        lines, ok = res
         print("\n".join(lines))
         return 0 if ok else 1
     if a.cmd == "list":
@@ -403,8 +678,27 @@ def main(argv=None, cfg=None, git=None) -> int:
             if not changes:
                 print("nothing to set: give --title, --prs, --after-release, --watch or --owner", file=sys.stderr)
                 return 2
+            if "prs" in changes:
+                row = con.execute("SELECT stage, prs FROM ships WHERE id=?", (a.id,)).fetchone()
+                old_prs = [x.strip().lstrip("#") for x in row["prs"].split(",") if x.strip()]
+                new_prs = [x.strip().lstrip("#") for x in changes["prs"].split(",") if x.strip()]
+                if new_prs != old_prs:
+                    if row["stage"] in ("released", "watching", "done"):
+                        print(f"set {a.id}: ship is already {row['stage']}; register follow-up PRs as a new ship", file=sys.stderr)
+                        return 2
+                    changes.update({"stage": "building", "merged_utc": None, "staged_utc": None, "staged_note": ""})
             con.execute(f"UPDATE ships SET {', '.join(f'{k}=?' for k in changes)}, updated_utc=? WHERE id=?",
                         [*changes.values(), t, a.id])
+        elif a.cmd == "staged":
+            row = con.execute("SELECT stage FROM ships WHERE id=?", (a.id,)).fetchone()
+            if row["stage"] == "building":
+                print(f"staged {a.id}: not merged yet; the staging check comes after merge", file=sys.stderr)
+                return 2
+            if len(a.note.strip()) < 15:
+                print("staged: --note must say what ran on staging and what it showed", file=sys.stderr)
+                return 2
+            con.execute("UPDATE ships SET stage=?, staged_utc=?, staged_note=?, updated_utc=? WHERE id=?",
+                        ("staged" if row["stage"] == "merged" else row["stage"], t, a.note, t, a.id))
         elif a.cmd == "launched":
             until = (parse_when(a.watch_until) or "")[:10] or (dt.date.today() + dt.timedelta(days=cfg["ships"]["watch_days"])).isoformat()
             con.execute("UPDATE ships SET stage='watching', launched_utc=?, watch_until=?, updated_utc=? WHERE id=?", (t, until, t, a.id))

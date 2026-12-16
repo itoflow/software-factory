@@ -37,21 +37,42 @@ The watcher sees `last.md`, opens a due row `run-done-<name>` for the run's
 owner (the thread that started it), and pushes one compact `RUN-DONE` bus
 message with a short summary and the path to `last.md` (once per run) so the
 owner wakes automatically instead of polling panes. Read `last.md` once, act,
-then close the window: `tmux kill-window -t factory:run-<name>`. Never kill the
-tmux server.
+then mark the row done. The watcher closes the window once its text has not
+changed for ten minutes (`watch.close_read_runs`); judge a window by its text,
+never by the terminal's activity time, which an idle agent interface refreshes
+every second. Never kill the tmux server.
 
 If the window closes, or its screen doesn't change for 20 minutes, with no
 `last.md`, the watcher writes a fallback `last.md` starting `# NO REPORT` with
 the screen's tail, so nobody waits forever. If the agent later writes a real
 one, the watcher reports it again.
 
+
+## Roles
+
+Name runs by the job, not the vendor. `[roles.<role>]` in the config says which
+kind, model and effort you prefer for a job; `factory run <role> NAME ...` uses
+it, and `--model` or `--effort` still override. No role is built in: a common
+set is a builder, a cross-reviewer from another model family, and a specialist
+reviewer for work where one model is known to be stronger (maths, security).
+Change a preference by editing one line, not every brief. Never ban a model in a
+script: when a model falls out of favour, change the role line, so it can come
+back with one edit.
+
+A review is not finished when its first findings land. Once the builder has
+made the fixes, start the next round as a new run with its own name (for
+example `<name>-r2`), give it the earlier report, and finish only when a round
+passes. Every round is a full review by the [review bar](templates/review-bar.md):
+FIX only what is reproduced on a practical path and matters; tails and nits
+become a stated LIMIT, never code. A new run per round keeps each round's
+report and lets the round be counted.
+
 ## Rules
 
 - Don't poll a run. Wait for the watcher's `RUN-DONE` bus wake and read
   `last.md` once.
-- Follow-up rounds on the same work go to the same session (resume it), so the
-  agent keeps its reasons. An independent review gets a fresh run, so it isn't
-  anchored on the builder.
+- A builder's follow-up on the same work resumes its session, so it keeps its
+  reasons. Each review round is a fresh run, so it isn't anchored on the builder.
 - The reviewer comes from a different model family than the builder.
 - Give a review the whole why: the owner's words, the history, the spec and the
   bar to judge by. A narrow brief gets a narrow review.
