@@ -103,6 +103,25 @@ Change the model in threads.tsv, then switch the live session too (in Claude
 Code, type `/model <id>` in its pane through `pane-send`). A registry that says
 one model while the pane runs another is drift; the Router checks for it.
 
+## Handing a thread to another agent
+
+Moving a standing thread to another agent (another model family, or a fresh
+session after a long one) is a warm handover, never an edit alone:
+
+1. Start the incoming thread in its own window with its own bus name. The
+   outgoing thread keeps its name and keeps working; new asks still go to it.
+2. The outgoing thread writes the hand-off file: every open item, its state,
+   the exact wording it gave, who waits on it, and pointers. It then sends
+   the incoming thread whatever the file leaves out.
+3. Both ask and answer questions on the bus until each is satisfied.
+4. Each sends the other and the Router `HANDOVER COMPLETE (<its name>)`. Only
+   after both: point the role's bus names at the new window, swap the lines
+   in threads.tsv, and close the outgoing window.
+
+An agent that runs every shell command past a confirmation prompt needs its
+tracker commands behind one allowlisted wrapper, with its identity taken from
+its window and never from an argument, before it can hold a standing lane.
+
 ## Lessons
 
 [docs/lessons/threads.md](../../docs/lessons/threads.md)

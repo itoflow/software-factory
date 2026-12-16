@@ -94,3 +94,8 @@
 **What happened.** Lanes with standing duties (the Router's, the release lane's) drifted from them after a few compactions, because the duties lived only in their first brief.
 **Rule.** A standing mandate goes in a charter in the system prompt, which compaction never summarizes. The brief carries only the task at hand.
 **Check.** `threads start` adds the charter flag when `charters/<name>.md` exists; a test checks it.
+
+### A lane moved to another agent by editing the routing
+**What happened.** A design lane moved from one model family to another. The routing file was edited and the incoming thread was told to read a hand-off note, while the outgoing thread had already stood down. Nothing was lost that time, but nothing could have caught a loss: the new thread had nobody to ask.
+**Rule.** Hand a thread over warm. Both threads run at once with their own bus names, the outgoing one hands over and answers questions, and the routing changes only after both send "HANDOVER COMPLETE".
+**Check.** Prompt rule, in [factory-threads](../../skills/factory-threads/SKILL.md), under *Handing a thread to another agent*.
