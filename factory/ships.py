@@ -288,12 +288,20 @@ def connect(db):
 
 
 def owes_staging(s, ships_cfg: dict) -> bool:
-    return bool(ships_cfg.get("staging", True)) and not s["staged_utc"] and (s["merged_utc"] or "") >= (ships_cfg.get("staging_since") or "")
+    if not ships_cfg.get("staging", True) or not s["merged_utc"] or s["staged_utc"]:
+        return False
+    since = (ships_cfg.get("staging_since") or "").strip()
+    if not since:
+        return True
+    try:
+        return parse_ts(s["merged_utc"]) >= parse_ts(since)
+    except ValueError:
+        return s["merged_utc"] >= since
 
 
 def unstaged_ships(con, ships_cfg: dict) -> list:
-    """Every active ship with a recorded merge that still owes its staging check, including released ones."""
-    return [s for s in con.execute("SELECT * FROM ships WHERE stage != 'done' AND merged_utc IS NOT NULL ORDER BY id").fetchall()
+    """Every active ship that still owes its staging check (including released and watching ships)."""
+    return [s for s in con.execute("SELECT * FROM ships WHERE stage != 'done' ORDER BY id").fetchall()
             if owes_staging(s, ships_cfg)]
 
 
@@ -327,11 +335,14 @@ def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict 
                      if merged and stage != "staged" and files_fn and ships_cfg.get("local_paths") else [None])
             released = merged and all(git.released(sha) for _, sha, _ in states if sha)
             if merged:
-                merged_ts = max((m for _, _, m in states if m), default="") or t
+                host_merged = max((m for _, _, m in states if m), default="")
+                merged_ts = host_merged or t
                 cur_stage = stage
                 sets, vals = [], []
                 if cur_stage == "building":
                     sets += ["stage=?", "merged_utc=?"]; vals += ["merged", merged_ts]; cur_stage = "merged"
+                elif host_merged and host_merged != s["merged_utc"]:
+                    sets += ["merged_utc=?"]; vals += [host_merged]
                 if cur_stage == "merged" and None not in files and local_only(files, ships_cfg["local_paths"]):
                     sets += ["stage=?", "staged_utc=?", "staged_note=?"]; vals += ["staged", t, "exempt: every file is local tooling"]; cur_stage = "staged"
                 if released:
@@ -354,23 +365,27 @@ def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict 
         elif stage == "staged":
             lines.append(f"STAGED, NOT RELEASED  {s['id']}: {s['title']} (staging: {s['staged_note']})")
         elif stage == "released":
-            lines.append(("RELEASED WITHOUT STAGING CHECK  " if unstaged else "")
-                         + f"RELEASED, NOT LAUNCHED  {s['id']}: {s['title']} -> OWED NOW: {s['after_release'] or 'name the launch step'}")
+            lines.append(
+                f"RELEASED WITHOUT STAGING CHECK  {s['id']}: {s['title']} -> OWED: check it on staging, then 'factory ship staged {s['id']} --note ...'"
+                if unstaged
+                else f"RELEASED, NOT LAUNCHED  {s['id']}: {s['title']} -> OWED NOW: {s['after_release'] or 'name the launch step'}"
+            )
         elif stage == "watching":
-            lines.append(f"{'WATCH ENDS' if ended else 'WATCHING'}  {s['id']}: {s['watch']} (until {s['watch_until']})")
+            lines.append(("RELEASED WITHOUT STAGING CHECK  " if unstaged else "")
+                         + f"{'WATCH ENDS' if ended else 'WATCHING'}  {s['id']}: {s['watch']} (until {s['watch_until']})")
         if rows:
             owed_id, end_id = f"ship-owed-{s['id']}", f"ship-watch-end-{s['id']}"
             owner = s["owner"] or router
-            if stage == "merged" and unstaged:
+            if unstaged:
                 _owe(con, f"ship-staging-{s['id']}", owner, router, f"Ship {s['id']} is merged: check it on staging on the path "
                      f"a user takes (a local run does not count), then 'factory ship staged {s['id']} --note ...'", notices)
             else:
                 tracker.ensure_closed(con, f"ship-staging-{s['id']}", WHO, "staged or moved on")
-            if stage == "released":
+            if stage == "released" and not unstaged:
                 _owe(con, owed_id, owner, router, f"Ship {s['id']} is released but not launched. Do now: "
                      f"{s['after_release'] or 'name the launch step'}; then 'factory ship launched {s['id']}'", notices)
             else:
-                tracker.ensure_closed(con, owed_id, WHO, "ship moved on")
+                tracker.ensure_closed(con, owed_id, WHO, "ship moved on or staging check owed first")
             if ended:
                 _owe(con, end_id, owner, router, f"Ship {s['id']} watch ended: read the result ({s['watch']}), "
                      f"then 'factory ship done {s['id']}'", notices)

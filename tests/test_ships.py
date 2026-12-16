@@ -23,9 +23,11 @@ def test_ship_moves_through_stages_and_owes_the_launch(cfg):
     git.prs["12"] = ("MERGED", "abc")
     assert ships.check(con, git, rows=True)[0].startswith("MERGED, NOT STAGED")
     assert tracker.get(con, "ship-staging-f")["state"] == "open"
+    assert ships.main(["staged", "f", "--note", "walked feature on staging path"], cfg=cfg) == 0
     git.on_release.add("abc")
     out = ships.check(con, git, rows=True)
     assert "OWED NOW: turn on the flag" in out[0]
+    assert tracker.get(con, "ship-staging-f")["state"] == "done"
     assert tracker.get(con, "ship-owed-f")["state"] == "open"
     con.execute("UPDATE ships SET stage='watching', watch_until='2000-01-01' WHERE id='f'")
     out = ships.check(con, git, rows=True)
@@ -58,11 +60,15 @@ def test_owner_gets_the_row_and_one_line(cfg):
     git.prs["5"] = ("MERGED", "s5")
     git.on_release.add("s5")
     out = ships.check(con, git, rows=True)
+    # Released without staging: owner owes staging first; launch row is deferred until staged
+    assert "told builder: ship-staging-g" in out and tracker.find(con, "ship-owed-g") is None
+    assert ships.main(["staged", "g", "--note", "verified on staging before launch"], cfg=cfg) == 0
+    out = ships.check(con, git, rows=True)
     assert "told builder: ship-owed-g" in out
     assert tracker.get(con, "ship-owed-g")["owner"] == "builder"
     ships.check(con, git, rows=True)
     from factory import bus
-    assert [m["text"][:10] for m in bus.inbox(cfg.db, "builder")] == ["SHIP CHECK"]
+    assert [m["text"][:10] for m in bus.inbox(cfg.db, "builder")] == ["SHIP CHECK", "SHIP CHECK"]
 
 
 def test_ready_blocks_on_threads_drafts_and_checks():
@@ -407,15 +413,31 @@ def test_release_check_flags_released_without_staging_and_staging_since_uses_pr_
     assert ships.main(["release-check"], cfg=cfg, git=git) == 1
     assert "RELEASED WITHOUT STAGING CHECK" in capsys.readouterr().out
 
-    # A PR whose GitHub mergedAt precedes staging_since is exempt even when scanned later
+    # A PR merged 7s after the minute-precision cutoff still owes staging (parse_ts, not raw string order)
+    con = ships.connect(cfg.db)
+    assert ships.main(["add", "late", "--title", "Late", "--prs", "3"], cfg=cfg) == 0
+    git.prs["3"] = ("MERGED", "s3", "2026-12-13T08:56:07Z")
+    cfg["ships"]["staging_since"] = "2026-12-13T08:56Z"
+    ships.check(con, git, rows=False, ships_cfg=cfg["ships"])
+    assert "late" in [s["id"] for s in ships.unstaged_ships(con, cfg["ships"])]
+
+    # A PR whose GitHub mergedAt precedes staging_since is exempt even when upgraded from a scan-time merged_utc
     assert ships.main(["add", "old", "--title", "Old", "--prs", "2"], cfg=cfg) == 0
+    con.execute("UPDATE ships SET stage='merged', merged_utc='2026-12-16T18:56Z' WHERE id='old'")
+    con.commit()
     git.prs["2"] = ("MERGED", "s2", "2026-12-13T08:56:07Z")
     cfg["ships"]["staging_since"] = "2026-12-14T00:00Z"
-    con = ships.connect(cfg.db)
     ships.check(con, git, rows=False, ships_cfg=cfg["ships"])
     row = con.execute("SELECT merged_utc FROM ships WHERE id='old'").fetchone()
     assert row["merged_utc"] == "2026-12-13T08:56:07Z"
     assert [s["id"] for s in ships.unstaged_ships(con, cfg["ships"])] == ["app"]
+
+    # Watching without a staging stamp keeps ship-staging open and reports RELEASED WITHOUT STAGING CHECK
+    assert ships.main(["launched", "app"], cfg=cfg) == 0
+    out_w = ships.check(con, git, rows=True, ships_cfg=cfg["ships"])
+    assert any(x.startswith("RELEASED WITHOUT STAGING CHECK  WATCHING  app:") for x in out_w)
+    assert tracker.get(con, "ship-staging-app")["state"] == "open"
+    assert tracker.find(con, "ship-owed-app") is None or tracker.get(con, "ship-owed-app")["state"] == "done"
 
 
 def test_sweep_surfaces_unread_ship_pr_and_marks_scan_incomplete(cfg, monkeypatch):
@@ -427,9 +449,10 @@ def test_sweep_surfaces_unread_ship_pr_and_marks_scan_incomplete(cfg, monkeypatc
     git.prs["1"] = (None, None, None)
     git.open_prs = lambda author="@me": []
     git.in_queue = lambda nums: set()
-    git.open_pr_details = lambda author="@me": []
+    git.open_prs_detail = lambda author="@me": []
     monkeypatch.setattr(shipsmod, "Git", lambda repo, ref: git)
     lines, ok = sweep.run(cfg, ships=True, cost=False)
     assert not ok
+    assert not any("!! ship check failed" in x for x in lines)
     assert any("?? app: could not read #1" in x for x in lines)
     assert not cfg.path(".last_full_scan").exists()
