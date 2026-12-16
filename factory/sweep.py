@@ -91,15 +91,17 @@ def run(cfg, ships: bool = True, cost: bool = True) -> tuple[list[str], bool]:
             scon = shipsmod.connect(cfg.db)
             git = shipsmod.Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
             checked = shipsmod.check(scon, git, rows=True, router=cfg["router"]["name"], ships_cfg=cfg["ships"])
-            unread = [x for x in checked if x.startswith("?? ")]
             owed = [x for x in checked if x.startswith(("RELEASED", "WATCH ENDS", "?? ")) or "OWED" in x]
-            if unread:
+            gate = shipsmod.gate(scon, git, cfg)
+            unasked = shipsmod.unasked(scon, git, cfg, notify=True)
+            stalled = shipsmod.stalled(scon, git, cfg, notify=True)
+            if any(x.startswith("??") for seq in (checked, gate, unasked, stalled) for x in seq):
                 ok = False
             out.append("== ships: " + ("nothing owed" if not owed else ""))
             out += ["   " + x for x in owed]
-            out += ["   merge gate: " + x for x in shipsmod.gate(scon, git, cfg) if x.startswith(("PULLED", "DONE", "??"))]
-            out += ["   unasked: " + x for x in shipsmod.unasked(scon, git, cfg, notify=True) if x.startswith(("!!", "??"))]
-            out += ["   stalled: " + x for x in shipsmod.stalled(scon, git, cfg, notify=True) if x.startswith(("!!", "??"))][:15]
+            out += ["   merge gate: " + x for x in gate if x.startswith(("PULLED", "DONE", "??"))]
+            out += ["   unasked: " + x for x in unasked if x.startswith(("!!", "??"))]
+            out += ["   stalled: " + x for x in stalled if x.startswith(("!!", "??"))][:15]
             from . import specgate
             out += ["   spec gate: " + x for x in specgate.gate(scon, cfg)]
         except Exception as e:

@@ -306,8 +306,13 @@ def unstaged_ships(con, ships_cfg: dict) -> list:
 
 
 def _owe(con, rid: str, owner: str, router: str, title: str, notices: list) -> None:
-    """Open the row for the ship's owner; on first open, queue one line to an owner who is not the Router."""
-    if tracker.ensure_open(con, rid, WHO, title, kind="ask", owner=owner, next_check_utc="now") != "kept" and owner != router:
+    """Open the row for the ship's owner; on first open or owner handoff, queue one line to a non-Router owner."""
+    prev = tracker.find(con, rid)
+    status = tracker.ensure_open(con, rid, WHO, title, kind="ask", owner=owner, next_check_utc="now")
+    reassigned = status == "kept" and prev is not None and (prev["owner"] or "") != owner
+    if reassigned:
+        tracker.set_fields(con, rid, WHO, {"owner": owner})
+    if (status != "kept" or reassigned) and owner != router:
         notices.append((owner, rid, f"SHIP CHECK: {title}. Yours to do; report to {router} when done."))
 
 
@@ -321,7 +326,13 @@ def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict 
     for s in con.execute("SELECT * FROM ships WHERE stage != 'done' ORDER BY id").fetchall():
         prs = [p.strip().lstrip("#") for p in s["prs"].split(",") if p.strip()]
         stage = s["stage"]
-        if stage in ("building", "merged", "staged") and prs:
+        refresh_active = (
+            stage in ("released", "watching")
+            and bool(ships_cfg.get("staging", True))
+            and not s["staged_utc"]
+            and (not s["merged_utc"] or owes_staging(s, ships_cfg))
+        )
+        if (stage in ("building", "merged", "staged") or refresh_active) and prs:
             # Read every code-host fact before the first write, so no write lock is held across a network call.
             states = [(x[0], x[1], x[2] if len(x) > 2 else None) for x in (git.pr(p) for p in prs)]
             unread = [p for p, (st, _, _) in zip(prs, states, strict=True) if st is None]
@@ -332,8 +343,8 @@ def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict 
             merged = all(st == "MERGED" for st, _, _ in states)
             files_fn = getattr(git, "pr_files", None)
             files = ([f for p in prs for f in (files_fn(p) or [None])]
-                     if merged and stage != "staged" and files_fn and ships_cfg.get("local_paths") else [None])
-            released = merged and all(git.released(sha) for _, sha, _ in states if sha)
+                     if merged and not s["staged_utc"] and files_fn and ships_cfg.get("local_paths") else [None])
+            released = merged and stage not in ("released", "watching") and all(git.released(sha) for _, sha, _ in states if sha)
             if merged:
                 host_merged = max((m for _, _, m in states if m), default="")
                 merged_ts = host_merged or t
@@ -341,10 +352,12 @@ def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict 
                 sets, vals = [], []
                 if cur_stage == "building":
                     sets += ["stage=?", "merged_utc=?"]; vals += ["merged", merged_ts]; cur_stage = "merged"
-                elif host_merged and host_merged != s["merged_utc"]:
-                    sets += ["merged_utc=?"]; vals += [host_merged]
-                if cur_stage == "merged" and None not in files and local_only(files, ships_cfg["local_paths"]):
-                    sets += ["stage=?", "staged_utc=?", "staged_note=?"]; vals += ["staged", t, "exempt: every file is local tooling"]; cur_stage = "staged"
+                elif not s["merged_utc"] or (host_merged and host_merged != s["merged_utc"]):
+                    sets += ["merged_utc=?"]; vals += [host_merged or merged_ts]
+                if not s["staged_utc"] and None not in files and local_only(files, ships_cfg["local_paths"]):
+                    if cur_stage == "merged":
+                        sets += ["stage=?"]; vals += ["staged"]; cur_stage = "staged"
+                    sets += ["staged_utc=?", "staged_note=?"]; vals += [t, "exempt: every file is local tooling"]
                 if released:
                     sets += ["stage=?", "released_utc=?"]; vals += ["released", t]; cur_stage = "released"
                 if sets:
@@ -386,11 +399,11 @@ def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict 
                      f"{s['after_release'] or 'name the launch step'}; then 'factory ship launched {s['id']}'", notices)
             else:
                 tracker.ensure_closed(con, owed_id, WHO, "ship moved on or staging check owed first")
-            if ended:
+            if ended and not unstaged:
                 _owe(con, end_id, owner, router, f"Ship {s['id']} watch ended: read the result ({s['watch']}), "
                      f"then 'factory ship done {s['id']}'", notices)
             else:
-                tracker.ensure_closed(con, end_id, WHO, "watch still running")
+                tracker.ensure_closed(con, end_id, WHO, "watch still running or staging check owed first")
         con.commit()   # never hold the write lock across the next ship's code-host calls: other writers would wait
     if rows:
         for d in con.execute("SELECT id FROM ships WHERE stage = 'done'").fetchall():

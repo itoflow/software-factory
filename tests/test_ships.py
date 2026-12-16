@@ -440,6 +440,64 @@ def test_release_check_flags_released_without_staging_and_staging_since_uses_pr_
     assert tracker.find(con, "ship-owed-app") is None or tracker.get(con, "ship-owed-app")["state"] == "done"
 
 
+def test_active_ships_refresh_merge_time_defer_watch_end_and_handoff_staging_owner(cfg, capsys):
+    from factory import bus
+
+    git = FakeGit()
+
+    # 6.2A (early launch before scan): launched straight from building -> check & release-check backfill merged_utc
+    assert ships.main(["add", "early", "--title", "Early", "--prs", "1", "--owner", "builder"], cfg=cfg) == 0
+    assert ships.main(["launched", "early", "--watch-until", "2000-01-01"], cfg=cfg) == 0
+    con = ships.connect(cfg.db)
+    git.prs["1"] = (None, None, None)
+    assert ships.main(["release-check"], cfg=cfg, git=git) == 1
+    assert "#1" in capsys.readouterr().out
+    git.prs["1"] = ("MERGED", "s1", "2026-12-15T10:00:00Z")
+    git.on_release.add("s1")
+    assert ships.main(["release-check"], cfg=cfg, git=git) == 1
+    out = ships.check(con, git, rows=True, ships_cfg=cfg["ships"])
+    row = con.execute("SELECT stage, merged_utc FROM ships WHERE id='early'").fetchone()
+    assert (row["stage"], row["merged_utc"]) == ("watching", "2026-12-15T10:00:00Z")
+    assert any(x.startswith("RELEASED WITHOUT STAGING CHECK  WATCH ENDS  early:") for x in out)
+    # 6.2B: watch-end completion instruction stays deferred while unstaged
+    assert tracker.get(con, "ship-staging-early")["state"] == "open"
+    assert tracker.find(con, "ship-watch-end-early") is None
+    builder_mail = [m["text"] for m in bus.inbox(cfg.db, "builder")]
+    assert len(builder_mail) == 1 and "factory ship staged early" in builder_mail[0] and "ship done" not in builder_mail[0]
+
+    # 6.2D: reassigning owner while ship-staging is open hands off the tracker row and notifies new owner once
+    assert ships.main(["set", "early", "--owner", "reviewer"], cfg=cfg) == 0
+    ships.check(con, git, rows=True, ships_cfg=cfg["ships"])
+    ships.check(con, git, rows=True, ships_cfg=cfg["ships"])
+    assert tracker.get(con, "ship-staging-early")["owner"] == "reviewer"
+    rev_mail = [m["text"] for m in bus.inbox(cfg.db, "reviewer")]
+    assert len(rev_mail) == 1 and "factory ship staged early" in rev_mail[0]
+
+    # After staging, watch-end row opens and notifies the current owner once
+    assert ships.main(["staged", "early", "--note", "checked early flow on staging"], cfg=cfg) == 0
+    ships.check(con, git, rows=True, ships_cfg=cfg["ships"])
+    assert tracker.get(con, "ship-staging-early")["state"] == "done"
+    assert tracker.get(con, "ship-watch-end-early")["state"] == "open"
+    assert tracker.get(con, "ship-watch-end-early")["owner"] == "reviewer"
+    rev_mail2 = [m["text"] for m in bus.inbox(cfg.db, "reviewer")]
+    assert len(rev_mail2) == 1 and "factory ship done early" in rev_mail2[0]
+
+    # 6.2A (upgrade from scan-time merged_utc on released & watching stages): backfills real mergedAt and preserves stage
+    cfg["ships"]["staging_since"] = "2026-12-14T00:00Z"
+    for sid, stg, prn in (("uprel", "released", "2"), ("upwat", "watching", "3")):
+        assert ships.main(["add", sid, "--title", sid, "--prs", prn], cfg=cfg) == 0
+        con.execute("UPDATE ships SET stage=?, merged_utc='2026-12-16T20:20Z' WHERE id=?", (stg, sid))
+        con.commit()
+        git.prs[prn] = ("MERGED", f"s{prn}", "2026-12-13T08:56:07Z")
+        git.on_release.add(f"s{prn}")
+    assert ships.main(["release-check"], cfg=cfg, git=git) == 0
+    ships.check(con, git, rows=True, ships_cfg=cfg["ships"])
+    for sid, stg in (("uprel", "released"), ("upwat", "watching")):
+        r = con.execute("SELECT stage, merged_utc FROM ships WHERE id=?", (sid,)).fetchone()
+        assert (r["stage"], r["merged_utc"]) == (stg, "2026-12-13T08:56:07Z")
+        assert tracker.find(con, f"ship-staging-{sid}") is None
+
+
 def test_sweep_surfaces_unread_ship_pr_and_marks_scan_incomplete(cfg, monkeypatch):
     from factory import ships as shipsmod
     from factory import sweep

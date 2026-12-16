@@ -52,3 +52,29 @@ def test_the_sweep_uses_the_ships_settings_and_names_owed_staging(cfg, monkeypat
     con.commit()
     text = "\n".join(sweep.run(cfg, ships=True, cost=False)[0])
     assert "MERGED, NOT STAGED  app" in text and "tool:" not in text
+
+
+def test_sweep_does_not_stamp_when_open_pr_inventory_fails(cfg, monkeypatch):
+    from factory import ships
+
+    class FailingInventoryHost:
+        def __init__(self, *a):
+            pass
+
+        def fetch(self):
+            return True
+
+        def open_prs(self, author):
+            return None
+
+        def open_prs_detail(self, author):
+            return None
+
+    monkeypatch.setattr(ships, "Git", FailingInventoryHost)
+    lines, ok = sweep.run(cfg, ships=True, cost=False)
+    text = "\n".join(lines)
+    assert not ok
+    assert "unasked: ?? could not list open pull requests" in text
+    assert "stalled: ?? could not list open pull requests" in text
+    assert "== NOT stamped: a step failed" in text
+    assert not cfg.path(".last_full_scan").exists()
