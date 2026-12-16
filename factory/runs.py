@@ -189,8 +189,9 @@ def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: st
     if bar == "auto" and explicit_pr:
         bar = "on"   # a pull request named on the command line makes this a review whatever its name
     bar_text = review_bar(cfg, name, bar)
+    is_review = bar == "on" or explicit_pr or bool(re.search(cfg["runs"].get("review_names") or "$^", name))
     rounds = {"key": "", "round": 1, "text": ""}
-    if bar_text or explicit_pr:   # a review (or explicit numeric --pr even with --review-bar off): count its rounds
+    if is_review:   # decide review mode independently of whether bar text is appended (--pr none opts out)
         try:
             rounds = review_rounds.plan([str(cfg.path("runs"))], name, brief, pr, triage, smell)
         except review_rounds.Refused as e:
