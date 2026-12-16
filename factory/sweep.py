@@ -90,8 +90,11 @@ def run(cfg, ships: bool = True, cost: bool = True) -> tuple[list[str], bool]:
             from . import ships as shipsmod
             scon = shipsmod.connect(cfg.db)
             git = shipsmod.Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
-            owed = [x for x in shipsmod.check(scon, git, rows=True, router=cfg["router"]["name"], ships_cfg=cfg["ships"])
-                    if x.startswith(("RELEASED", "WATCH ENDS")) or "OWED" in x]
+            checked = shipsmod.check(scon, git, rows=True, router=cfg["router"]["name"], ships_cfg=cfg["ships"])
+            unread = [x for x in checked if x.startswith("?? ")]
+            owed = [x for x in checked if x.startswith(("RELEASED", "WATCH ENDS", "?? ")) or "OWED" in x]
+            if unread:
+                ok = False
             out.append("== ships: " + ("nothing owed" if not owed else ""))
             out += ["   " + x for x in owed]
             out += ["   merge gate: " + x for x in shipsmod.gate(scon, git, cfg) if x.startswith(("PULLED", "DONE", "??"))]

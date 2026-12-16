@@ -188,12 +188,12 @@ class Git:
         remote, _, branch = self.ref.partition("/")
         return self._run("git", "fetch", "-q", remote, branch)[0] == 0 if branch else True
 
-    def pr(self, number: str) -> tuple[str | None, str | None]:
-        rc, out = self._run("gh", "pr", "view", number, "--json", "state,mergeCommit")
+    def pr(self, number: str) -> tuple[str | None, str | None, str | None]:
+        rc, out = self._run("gh", "pr", "view", number, "--json", "state,mergeCommit,mergedAt")
         if rc:
-            return None, None
+            return None, None, None
         d = json.loads(out)
-        return d["state"], (d.get("mergeCommit") or {}).get("oid")
+        return d["state"], (d.get("mergeCommit") or {}).get("oid"), d.get("mergedAt")
 
     def pr_files(self, number: str) -> list[str] | None:
         """Every file of the pull request: the REST list, paged ('gh pr view --json files' stops at 100)."""
@@ -291,6 +291,12 @@ def owes_staging(s, ships_cfg: dict) -> bool:
     return bool(ships_cfg.get("staging", True)) and not s["staged_utc"] and (s["merged_utc"] or "") >= (ships_cfg.get("staging_since") or "")
 
 
+def unstaged_ships(con, ships_cfg: dict) -> list:
+    """Every active ship with a recorded merge that still owes its staging check, including released ones."""
+    return [s for s in con.execute("SELECT * FROM ships WHERE stage != 'done' AND merged_utc IS NOT NULL ORDER BY id").fetchall()
+            if owes_staging(s, ships_cfg)]
+
+
 def _owe(con, rid: str, owner: str, router: str, title: str, notices: list) -> None:
     """Open the row for the ship's owner; on first open, queue one line to an owner who is not the Router."""
     if tracker.ensure_open(con, rid, WHO, title, kind="ask", owner=owner, next_check_utc="now") != "kept" and owner != router:
@@ -309,22 +315,23 @@ def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict 
         stage = s["stage"]
         if stage in ("building", "merged", "staged") and prs:
             # Read every code-host fact before the first write, so no write lock is held across a network call.
-            states = [git.pr(p) for p in prs]
-            unread = [p for p, (st, _) in zip(prs, states, strict=True) if st is None]
+            states = [(x[0], x[1], x[2] if len(x) > 2 else None) for x in (git.pr(p) for p in prs)]
+            unread = [p for p, (st, _, _) in zip(prs, states, strict=True) if st is None]
             if unread:
                 lines.append(f"?? {s['id']}: could not read {', '.join('#' + p for p in unread)} from the code host")
                 con.commit()
                 continue
-            merged = all(st == "MERGED" for st, _ in states)
+            merged = all(st == "MERGED" for st, _, _ in states)
             files_fn = getattr(git, "pr_files", None)
             files = ([f for p in prs for f in (files_fn(p) or [None])]
                      if merged and stage != "staged" and files_fn and ships_cfg.get("local_paths") else [None])
-            released = merged and all(git.released(sha) for _, sha in states if sha)
+            released = merged and all(git.released(sha) for _, sha, _ in states if sha)
             if merged:
+                merged_ts = max((m for _, _, m in states if m), default="") or t
                 cur_stage = stage
                 sets, vals = [], []
                 if cur_stage == "building":
-                    sets += ["stage=?", "merged_utc=?"]; vals += ["merged", t]; cur_stage = "merged"
+                    sets += ["stage=?", "merged_utc=?"]; vals += ["merged", merged_ts]; cur_stage = "merged"
                 if cur_stage == "merged" and None not in files and local_only(files, ships_cfg["local_paths"]):
                     sets += ["stage=?", "staged_utc=?", "staged_note=?"]; vals += ["staged", t, "exempt: every file is local tooling"]; cur_stage = "staged"
                 if released:
@@ -594,11 +601,12 @@ def main(argv=None, cfg=None, git=None) -> int:
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
         checked = check(con, git, rows=False, router=cfg["router"]["name"], ships_cfg=cfg["ships"])
         unread = [ln for ln in checked if ln.startswith("?? ")]
-        bad = [s for s in con.execute("SELECT * FROM ships WHERE stage='merged' ORDER BY id").fetchall() if owes_staging(s, cfg["ships"])]
+        bad = unstaged_ships(con, cfg["ships"])
         for ln in unread:
             print(ln)
         for s in bad:
-            print(f"NOT STAGED  {s['id']}: {s['title']}")
+            tag = "RELEASED WITHOUT STAGING CHECK" if s["stage"] in ("released", "watching") else "NOT STAGED"
+            print(f"{tag}  {s['id']}: {s['title']}")
         if unread:
             print("release-check: could not read all ship pull requests from the code host")
             return 1

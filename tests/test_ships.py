@@ -389,8 +389,47 @@ def test_release_check_fails_when_pr_read_fails_and_check_discards_concurrent_ed
             return {
                 "checks": [], "draft": False, "merge": "CLEAN", "open_threads": 0, "head": f"sha{n}",
                 "files": ["skills/x.md"], "body": "Summary only",
-                "patches": [("skills/x.md", "@@ -1 +1 @@\n+Always follow rule X.\n")] if patches else [],
+                "patches": [{"filename": "skills/x.md", "patch": "@@ -1 +1 @@\n+Always follow rule X.\n"}] if patches else [],
             }
 
     out_gate = ships.gate(con, AgentTextHost([]), cfg)
     assert out_gate == ["PULLED ask-2 #2"]
+    notice = con.execute("SELECT text FROM messages WHERE recipient='builder' ORDER BY id DESC").fetchone()[0]
+    assert "Held-out prompts:" in notice and "TypeError" not in notice
+
+
+def test_release_check_flags_released_without_staging_and_staging_since_uses_pr_merged_at(cfg, capsys):
+    assert ships.main(["add", "app", "--title", "App", "--prs", "1"], cfg=cfg) == 0
+    git = FakeGit()
+    git.prs["1"] = ("MERGED", "s1", "2026-12-15T10:00:00Z")
+    git.on_release.add("s1")
+    # Promoted to release ref without a staging stamp -> release-check still exits 1
+    assert ships.main(["release-check"], cfg=cfg, git=git) == 1
+    assert "RELEASED WITHOUT STAGING CHECK" in capsys.readouterr().out
+
+    # A PR whose GitHub mergedAt precedes staging_since is exempt even when scanned later
+    assert ships.main(["add", "old", "--title", "Old", "--prs", "2"], cfg=cfg) == 0
+    git.prs["2"] = ("MERGED", "s2", "2026-12-13T08:56:07Z")
+    cfg["ships"]["staging_since"] = "2026-12-14T00:00Z"
+    con = ships.connect(cfg.db)
+    ships.check(con, git, rows=False, ships_cfg=cfg["ships"])
+    row = con.execute("SELECT merged_utc FROM ships WHERE id='old'").fetchone()
+    assert row["merged_utc"] == "2026-12-13T08:56:07Z"
+    assert [s["id"] for s in ships.unstaged_ships(con, cfg["ships"])] == ["app"]
+
+
+def test_sweep_surfaces_unread_ship_pr_and_marks_scan_incomplete(cfg, monkeypatch):
+    from factory import ships as shipsmod
+    from factory import sweep
+
+    assert ships.main(["add", "app", "--title", "App", "--prs", "1"], cfg=cfg) == 0
+    git = FakeGit()
+    git.prs["1"] = (None, None, None)
+    git.open_prs = lambda author="@me": []
+    git.in_queue = lambda nums: set()
+    git.open_pr_details = lambda author="@me": []
+    monkeypatch.setattr(shipsmod, "Git", lambda repo, ref: git)
+    lines, ok = sweep.run(cfg, ships=True, cost=False)
+    assert not ok
+    assert any("?? app: could not read #1" in x for x in lines)
+    assert not cfg.path(".last_full_scan").exists()
