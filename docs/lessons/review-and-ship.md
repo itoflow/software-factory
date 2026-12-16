@@ -244,3 +244,8 @@
 **What happened.** A pull request added a reader so an agent would stop misreading a file. Unit tests passed on dozens of inputs, and the body said so. But no real run read that file through the reader: the only run used it once on another input and then fell back to the old way. It was nearly called merge-ready.
 **Rule.** Code working and feature working are different claims. Before ready or a merge ask, show a real run where the target user or agent takes every shipped path and the problem improves. A path that rests on unit tests, or a tool the agent ignores, keeps the pull request in draft until the fix is rethought.
 **Check.** The review bar template's "Feature working, not code working".
+
+### One set of screenshots proved three pull requests
+**What happened.** A stack of three pull requests each carried the same four screenshots, all taken of the stack top. The owner noticed the repeat; none of the three showed the part its own pull request changed.
+**Rule.** Each pull request's screenshots show what it changes against its own base, taken for it and stored under its own number. A reused image says why it shows this change.
+**Check.** `ship ready` with `ships.own_screenshots` blocks an image stored under another pull request's folder; the review bar template's "Screenshots for this pull request".

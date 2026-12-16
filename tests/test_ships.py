@@ -514,3 +514,28 @@ def test_sweep_surfaces_unread_ship_pr_and_marks_scan_incomplete(cfg, monkeypatc
     assert not any("!! ship check failed" in x for x in lines)
     assert any("?? app: could not read #1" in x for x in lines)
     assert not cfg.path(".last_full_scan").exists()
+
+
+def test_ready_and_gate_block_borrowed_screenshots_using_shots_dir(cfg, capsys):
+    cfg["ships"]["own_screenshots"] = True
+    cfg["shots"]["dir"] = "ui-shots"
+    con = ships.connect(cfg.db)
+    tracker.add(con, "merge-43", "test", "Merge #43", tier=1, owner="builder")
+    con.commit()
+
+    class ShotHost(FakeHost):
+        def pr(self, n):
+            return ("OPEN", f"sha{n}")
+
+        def ready(self, n, patches=False, known=None):
+            return {
+                "checks": [], "draft": False, "merge": "CLEAN", "open_threads": 0, "head": f"sha{n}",
+                "files": ["web/app/page.tsx"],
+                "body": '## Local stack walk\n<img src="https://github.com/o/r/blob/abc1234/ui-shots/41/after.png?raw=true">',
+            }
+
+    host = ShotHost([])
+    assert ships.main(["ready", "43"], cfg=cfg, git=host) == 1
+    assert "BLOCK: screenshots taken for #41" in capsys.readouterr().out
+    assert ships.gate(con, host, cfg) == ["PULLED merge-43 #43"]
+    assert tracker.get(con, "merge-43")["tier"] == 0

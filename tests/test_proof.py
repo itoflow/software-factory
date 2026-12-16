@@ -72,3 +72,15 @@ def test_a_flag_off_locally_is_not_a_reason_to_skip_the_walk():
     assert proof.check(["scripts/local-run/flags.sh"], skip, cfg) == []
     assert proof.check(["app/x.py", "scripts/local-run/flags.sh"], skip, cfg)      # a product file still needs the walk
     assert proof.check(["app/x.py"], skip, {**cfg, "flag_excuse": False}) == []
+
+
+def test_a_stacked_pull_request_shows_its_own_screenshots():
+    cfg = {"own_screenshots": True}
+    top = '<img src="https://github.com/o/r/blob/abc1234/pr-shots/41/after.png?raw=true">'
+    assert proof.borrowed("43", "## Local stack walk\n" + top, cfg)[0].startswith("BLOCK: screenshots taken for #41")
+    assert proof.borrowed("#41", top, cfg) == []
+    assert proof.borrowed("43", top + "\nScreenshot reuse: ok", cfg)[0].startswith("BLOCK: screenshots taken for #41")
+    assert proof.borrowed("43", top + "\nScreenshot reuse: same dialog, this pull request changes only its error text", cfg) == []
+    assert proof.borrowed("43", top, {}) == []
+    custom = "![s](https://github.com/o/r/blob/abc1234/ui-shots/9/a.png?raw=true)\n![s](https://github.com/o/r/blob/abc1234/ui-shots/10/b.png?raw=true)"
+    assert proof.borrowed("11", custom, cfg, shots_dir="/ui-shots/")[0].startswith("BLOCK: screenshots taken for #9, #10")

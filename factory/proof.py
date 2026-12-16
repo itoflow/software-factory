@@ -125,6 +125,20 @@ def flag_excuses(files: list[str], body: str, cfg: dict) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def borrowed(number: str, body: str, cfg: dict, shots_dir: str = "") -> list[str]:
+    """With ships.own_screenshots on: an embedded image stored under another pull request's folder (shots.dir/<N>/).
+    In a stack, each pull request's screenshots show what it changes against its own base, not the stack top's."""
+    if not cfg.get("own_screenshots"):
+        return []
+    own = str(number).lstrip("#")
+    root = (shots_dir or cfg.get("shots_dir") or "pr-shots").strip("/") or "pr-shots"
+    folder = re.compile(r"/" + re.escape(root) + r"/(\d+)/")
+    urls = [m.group(1) or m.group(2) for m in EMBED.finditer(body)]
+    other = sorted({m.group(1) for m in (folder.search(u) for u in urls) if m and m.group(1) != own}, key=int)
+    if not other or re.search(r"^\s*\**\s*screenshot reuse\s*:?\**\s*:?\s*\S.{9,}", body, re.IGNORECASE | re.MULTILINE):
+        return []
+    return [f"BLOCK: screenshots taken for {', '.join('#' + n for n in other)} are this pull request's proof: show the "
+            "component this pull request changes against its own base, or add 'Screenshot reuse: <why it shows this change>'"]
 def check(files: list[str], body: str, cfg: dict) -> list[str]:
     return calls(files, body, cfg) + _screens(files, body, cfg) + flag_excuses(files, body, cfg)
 

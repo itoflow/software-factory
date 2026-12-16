@@ -26,6 +26,8 @@ consolidation row when sweeping every caller exceeds scope.
 
 **Feature working, not code working.** Passing unit tests and a helper that runs prove the code, not the feature. The pull request shows the feature working end to end for its target user or agent on a real path. A helper, tool, prompt line, hook or control added to fix a recurring problem shows a real run that takes every shipped path, with the problem measurably better. A path that rests on unit tests, or an agent that ignores the new tool, is a hold: the pull request stays draft and the fix is rethought (a different lever, or less code), never shipped as speculative bloat.
 
+**Screenshots for this pull request.** In a stack too, each pull request's screenshots show the component or behaviour that pull request changes against its own base, taken for it. The stack top's screenshots pasted onto every pull request below it prove nothing about those pull requests. A deliberate reuse says why the image shows this change.
+
 **Production premise.** A spec or review of a bug fix, retry, guard or limit carries production and staging counts for the last 14 to 30 days (how often, for whom, and the query that counted it) and the cause found there. A fault seen only on a local run is a local-run bug until those counts show it in staging or production; a fix built on local evidence alone is a FIX finding.
 
 **Open every screenshot.** Look at each image in the pull request, not only that one is embedded. A raw internal or vendor id on screen, cut-off text, an error banner the change does not explain, or a loss of craft is a FIX. Name the image and what you saw.
