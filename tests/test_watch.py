@@ -300,3 +300,42 @@ def test_a_read_run_window_closes_once_its_text_holds_still(setup):
     clock.t += 601
     make(cfg, panes_, clock, [], killed).run()
     assert killed == ["factory:run-done-1"]
+
+
+def test_board_work_tells_an_idle_lane_once_and_a_lapsed_lease_tells_the_poster(setup):
+
+    from factory import board
+    from factory.watch import board_line
+    cfg = setup
+    t0 = bus.now_s()
+    con = board.connect(cfg.db)
+    board.post(con, "router", "builder", "fix the parser", "brief", at=t0)
+    sent = []
+    make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 10), sent).run()
+    assert sent == [("factory:builder", board_line("builder", 1))]
+    make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 60), sent).run()
+    assert len(sent) == 1  # cooldown
+    board.claim(con, "builder", "builder", "30m", at=t0)
+    make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 31 * 60), sent).run()
+    told = bus.inbox(cfg.db, "router")
+    assert len(told) == 1 and "ran out" in told[0]["text"]
+    make(cfg, {"builder": BUSY, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 32 * 60), sent).run()
+    assert bus.inbox(cfg.db, "router") == []
+
+
+def test_a_run_still_working_renews_its_owner_leases(setup):
+    import datetime as dt
+
+    from factory import board
+    cfg = setup
+    t0 = bus.now_s()
+    con = board.connect(cfg.db)
+    board.post(con, "router", "builder", "long build", at=t0)
+    board.claim(con, "builder", "builder", "30m", at=t0)
+    run = cfg.path("runs") / "long"
+    run.mkdir(parents=True)
+    (run / "started").write_text("x")
+    (run / "owner").write_text("builder")
+    make(cfg, {"builder": BUSY, "router": IDLE_CLAUDE, "run-long": BUSY}, Clock(t0.timestamp() + 25 * 60), [] ).run()
+    row = con.execute("SELECT lease_until FROM board").fetchone()
+    assert row[0] == board.fmt_s(t0 + dt.timedelta(minutes=55))
