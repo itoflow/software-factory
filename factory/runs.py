@@ -105,13 +105,14 @@ def build_command(cfg, kind: str, workdir: str, task_dir: Path, effort: str, mod
 BUILTIN_BAR = Path(__file__).resolve().parent.parent / "skills" / "factory-runs" / "templates" / "review-bar.md"
 
 
-def prompt_text(cfg, name: str, body: str, bar: str, task_dir: Path, scope: str = "") -> str:
+def prompt_text(cfg, name: str, body: str, bar: str, task_dir: Path, scope: str = "", bar_text: str | None = None) -> str:
     """The run's prompt: runs.first_rules first, then the brief, the review bar when it applies, a later review round's
     scope, and where to write the result. A rule that must hold from the first command goes in first_rules: a run acts on its first steps
     before it reads to the end of a long brief."""
     first = (cfg["runs"].get("first_rules") or "").strip()
     text = (first + "\n\n" if first else "") + body
-    for extra in (review_bar(cfg, name, bar), scope):
+    resolved_bar = review_bar(cfg, name, bar) if bar_text is None else bar_text
+    for extra in (resolved_bar, scope):
         if extra:
             text = text.rstrip() + "\n\n" + extra.rstrip()
     return (text + f"\n\nWhen you finish, write your final report to {task_dir}/last.md, then stop and wait. "
@@ -184,16 +185,18 @@ def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: st
         raise ValueError(f"window {session}:{win} exists")
     brief = Path(prompt_file).read_text()
     triage = Path(triage_file).read_text() if triage_file else ""
-    if bar == "auto" and pr and pr.lstrip("#").isdigit():
+    explicit_pr = bool(pr and pr.lstrip("#").isdigit())
+    if bar == "auto" and explicit_pr:
         bar = "on"   # a pull request named on the command line makes this a review whatever its name
+    bar_text = review_bar(cfg, name, bar)
     rounds = {"key": "", "round": 1, "text": ""}
-    if review_bar(cfg, name, bar):   # a review: count its rounds on the pull request (factory/review_rounds.py)
+    if bar_text or explicit_pr:   # a review (or explicit numeric --pr even with --review-bar off): count its rounds
         try:
             rounds = review_rounds.plan([str(cfg.path("runs"))], name, brief, pr, triage, smell)
         except review_rounds.Refused as e:
             raise ValueError(str(e)) from None
     task_dir.mkdir(parents=True)
-    (task_dir / "prompt.md").write_text(prompt_text(cfg, name, brief, bar, task_dir, rounds["text"]))
+    (task_dir / "prompt.md").write_text(prompt_text(cfg, name, brief, bar, task_dir, rounds["text"], bar_text=bar_text))
     if rounds["key"] or pr == "none":
         review_rounds.record(str(task_dir), rounds["key"] or "none", rounds["round"], triage, smell, rounds["text"])
     (task_dir / "started").write_text(fmt_s(now()) + "\n")

@@ -46,7 +46,7 @@ _NOT_PR = re.compile(r"(router|planner|bus|message|msg|arch|thread|row|issue|git
                      r"|stacked on|on top of|onto|based on|base)\W{0,3}$", re.I)
 _BASE = re.compile(r"(stacked on|on top of|onto|based on|base)\W{0,3}$", re.I)
 # Text the launcher appends to every review prompt (the bar, an earlier scope block) names messages, not this PR.
-_APPENDED = re.compile(r"^## (The bar for this review|Re-review)", re.M)
+_APPENDED = re.compile(r"^## (?:The bar for this review(?:\b|$)|Re-review \(round \d+ on )", re.M)
 
 
 class Refused(Exception):

@@ -131,3 +131,12 @@ def test_a_review_marked_about_no_pull_request_never_counts_as_one(tmp_path):
     d = run(tmp_path, "spec-review", prompt="Interrogate the spec; it cites PR #812.")
     rr.record(str(d), "none", 1, "", "", "")
     assert rr.plan([str(tmp_path)], "x-review", "Review #812", now=NOW)["round"] == 1
+
+
+def test_a_builders_own_rereview_heading_does_not_reset_enforcement(tmp_path):
+    assert rr.pr_key("## Re-review pull request #4\nCheck the patch.\n") == "pr-4"
+    assert rr.pr_key("Review the spec.\n\n## Re-review (round 2 on pull request #99)\nsee #424") is None
+    d = run(tmp_path, "pr4-review", prompt="Review pull request #4.\n")
+    rr.record(str(d), "pr-4", 1, "", "", "")
+    with pytest.raises(rr.Refused, match="round 2 on pr-4"):
+        rr.plan([str(tmp_path)], "pr4-review2", "## Re-review pull request #4\nCheck the patch.\n", now=NOW)

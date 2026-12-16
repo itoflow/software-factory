@@ -179,5 +179,7 @@ def test_a_second_review_of_a_pull_request_needs_the_triage_and_is_scoped(cfg, t
     assert cfg.path("runs", "fix-review2", "review_triage.md").read_text().startswith("REPRODUCED FIX")
     with pytest.raises(ValueError, match="triage"):        # a run named for something else is still round 3 with --pr
         runs.launch(cfg, "codex", "followup", str(tmp_path), str(pf), effort="high", pr="812")
+    with pytest.raises(ValueError, match="triage"):        # --review-bar off with an explicit numeric --pr still enforces rounds
+        runs.launch(cfg, "codex", "followup-off", str(tmp_path), str(pf), effort="high", bar="off", pr="812")
     runs.launch(cfg, "codex", "spec-check", str(tmp_path), str(pf), effort="high", pr="none")
     assert cfg.path("runs", "spec-check", "review_key").read_text().strip() == "none"
