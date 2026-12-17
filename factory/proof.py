@@ -130,12 +130,15 @@ def borrowed(number: str, body: str, cfg: dict, shots_dir: str = "") -> list[str
     In a stack, each pull request's screenshots show what it changes against its own base, not the stack top's."""
     if not cfg.get("own_screenshots"):
         return []
+    from . import agenttext, shots
+
     own = str(number).lstrip("#")
-    root = (shots_dir or cfg.get("shots_dir") or "pr-shots").strip("/") or "pr-shots"
+    root = shots.shots_dir(shots_dir)
     folder = re.compile(r"/" + re.escape(root) + r"/(\d+)/")
     urls = [m.group(1) or m.group(2) for m in EMBED.finditer(body)]
     other = sorted({m.group(1) for m in (folder.search(u) for u in urls) if m and m.group(1) != own}, key=int)
-    if not other or re.search(r"^\s*\**\s*screenshot reuse\s*:?\**\s*:?\s*\S.{9,}", body, re.IGNORECASE | re.MULTILINE):
+    reason = (agenttext.body_line(body, "screenshot reuse") or "").strip()
+    if not other or len(reason) >= 10:
         return []
     return [f"BLOCK: screenshots taken for {', '.join('#' + n for n in other)} are this pull request's proof: show the "
             "component this pull request changes against its own base, or add 'Screenshot reuse: <why it shows this change>'"]

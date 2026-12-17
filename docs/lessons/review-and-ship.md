@@ -248,4 +248,4 @@
 ### One set of screenshots proved three pull requests
 **What happened.** A stack of three pull requests each carried the same four screenshots, all taken of the stack top. The owner noticed the repeat; none of the three showed the part its own pull request changed.
 **Rule.** Each pull request's screenshots show what it changes against its own base, taken for it and stored under its own number. A reused image says why it shows this change.
-**Check.** `ship ready` with `ships.own_screenshots` blocks an image stored under another pull request's folder; the review bar template's "Screenshots for this pull request".
+**Check.** `ship ready` with `ships.own_screenshots` blocks an image stored under another pull request's folder.

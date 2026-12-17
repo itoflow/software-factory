@@ -50,8 +50,13 @@ def slug(wt: str, cfg: dict) -> str:
     return m.group(1)
 
 
+def shots_dir(raw: str = "") -> str:
+    """Normalized screenshot root folder shared by upload and proof."""
+    return (raw or "").strip("/") or cfgmod.DEFAULTS["shots"]["dir"]
+
+
 def upload(pr: str, images: list[str], cfg: dict) -> list[str]:
-    wt, br, d = os.path.expanduser(cfg["worktree"]), cfg["branch"], cfg.get("dir") or "pr-shots"
+    wt, br, d = os.path.expanduser(cfg["worktree"]), cfg["branch"], shots_dir(cfg.get("dir", ""))
     if not pr.isdigit():
         raise SystemExit("usage: factory shots PR IMAGE...")
     seen_names: set[str] = set()
