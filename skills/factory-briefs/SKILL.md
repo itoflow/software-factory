@@ -25,7 +25,10 @@ another vendor's model, [templates/run-brief.md](templates/run-brief.md).
    - Which methods and tools, by name, and what each is for?
    - What check from outside the author shows the result is right?
 5. **Scope.** Which paths it may change, which it must not, and what it hands
-   back instead of changing.
+   back instead of changing. Scope bounds where it works, not what it builds:
+   the brief states the problem, principles and hard limits and leaves the
+   design to the thread that owns it. Label any sketch of a solution "example,
+   not a requirement".
 6. **Proof.** What must run, where, and who reviews it (a different model family).
    A review brief includes the [review bar](../factory-runs/templates/review-bar.md).
 7. **Limits.** What needs the owner's own words (merges, production writes,

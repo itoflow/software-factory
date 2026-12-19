@@ -54,3 +54,8 @@
 **What happened.** A reminder of a standing goal led an agent to re-plan and open new work, throwing away progress.
 **Rule.** A reminder is a nudge to continue, not a new plan.
 **Check.** Prompt rule.
+
+### A routing brief picked the design
+**What happened.** The Router's brief to a design thread listed three layouts, and the thread treated them as the only options. The owner wanted the thread that was researching the topic to own the design.
+**Rule.** A brief from the Router carries the problem, the owner's words, principles and hard limits. The thread that owns the work chooses the design and writes the spec that settles it; any sketch in a brief is labelled "example, not a requirement".
+**Check.** Prompt rule in the briefs skill.
