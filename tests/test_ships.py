@@ -208,7 +208,12 @@ def test_unasked_says_a_local_only_pr_needs_no_spec(cfg):
     mixed = dict(_pr(2), files=[{"path": "scripts/local-stack/up.sh"}, {"path": "service/Dockerfile"}])
     ships.unasked(con, FakeHost([local, mixed]), cfg, notify=True)
     mail = {r[0].split()[3]: r[0] for r in con.execute("SELECT text FROM messages WHERE text LIKE 'READY, NOT ASKED%'")}
-    assert "needs no spec" in mail["#1"] and "spec is approved" in mail["#2"]
+    assert "needs no spec" in mail["#1"] and "spec link" in mail["#2"] and "spec is approved" not in mail["#2"]
+    con.execute("DELETE FROM unasked_seen")
+    cfg["ships"]["ask_waits_for_spec"] = True
+    ships.unasked(con, FakeHost([mixed]), cfg, notify=True)
+    waits = [r[0] for r in con.execute("SELECT text FROM messages WHERE text LIKE 'READY, NOT ASKED: #2 %'")]
+    assert "spec is approved" in waits[-1]
     assert not ships.local_only([], [r"^scripts/"]) and not ships.local_only(["scripts/x"], [])
 
 

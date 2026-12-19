@@ -75,6 +75,11 @@
 **Rule.** A choice between options is settled by testing the options locally and recording the evidence; it is not parked. A step only the owner can take is written on the row with the thread's pick, and the thread stops: no filler work. Otherwise the next piece comes from the thread's own objective.
 **Check.** Prompt rule.
 
+### Finished pull requests held for a spec approval
+**What happened.** Pull requests that were built, proven and reviewed sat in draft or off the owner's list because their spec had not been marked approved. The owner had to ask for them.
+**Rule.** Send the merge ask as soon as the ready checks pass, with the spec link and its state beside it. The owner approves the spec and merges together; merges stay the owner's.
+**Check.** `factory ship unasked --notify` names any clean pull request with no ask; `ships.ask_waits_for_spec` restores the old order for an owner who wants it.
+
 ### Asking twice to drop work the owner already doubted
 **What happened.** The owner questioned whether two agent-made draft pull requests were needed. Review then reached the same view, and the Router came back to ask whether to close them. The owner had to say no a second time.
 **Rule.** When the owner opposed an agent-made draft and review agrees, close it and report it in one line. Keep the ask for pull requests a person wrote, ones already approved, and ones where review disagrees with the owner.

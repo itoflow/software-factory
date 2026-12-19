@@ -514,7 +514,9 @@ def unasked(con, git, cfg, notify: bool = False) -> list[str]:
         if notify and (not seen or seen[0] != head):
             files = [f.get("path", "") for f in p.get("files") or []]
             spec = ("it is local-dev-only (every file in ships.local_paths), so it needs no spec: if it passes, "
-                    if local_only(files, s.get("local_paths") or []) else "if it passes and its spec is approved, ")
+                    if local_only(files, s.get("local_paths") or [])
+                    else "if it passes and its spec is approved, " if s.get("ask_waits_for_spec")
+                    else "if it passes, with its spec link and state beside the ask (approval is not a precondition), ")
             notices.append(f"READY, NOT ASKED: #{n} is out of draft and clean (head {head}) but no merge ask for it is on the "
                            f"owner's list. Run 'factory ship ready {n}'; " + spec + "put the ask on the list now.")
             con.execute("INSERT OR REPLACE INTO unasked_seen (pr, head) VALUES (?, ?)", (n, head))
