@@ -7,7 +7,8 @@ Each pass:
      stuck_alert_s gets a bus alert to the Router.
   2. Blocked panes: a pane on a permission menu or dialog for dialog_after_s
      gets a tier-1 row on the owner's attention view (only the owner answers
-     permission prompts). A pane at a usage limit gets a row and one bus alert
+     permission prompts) and the Router one bus alert, again after dialog_realert_s while it stays blocked. The
+     row, alert and notification name the pane and the kind of dialog, never text from the request. A pane at a usage limit gets a row and one bus alert
      for the Router, once per episode. Rows close when the pane clears or its
      window closes, and that ends the episode: the next dialog or limit in the
      same window alerts anew.
@@ -161,42 +162,57 @@ class Watcher:
             return
         del self.state[key]
         self.state.pop(key + ":raised", None)
+        self.state.pop(key + ":fp", None)
         if not self.dry:
             tracker.ensure_closed(con, rid, WHO, why)
         self.say(f"CLEAR {rid}")
 
     def blockers(self, con, threads, live) -> None:
         now = self.clock()
-        after = self.cfg["watch"]["dialog_after_s"]
-        owner = self.cfg["owner"]["name"]
+        after, again = self.cfg["watch"]["dialog_after_s"], self.cfg["watch"]["dialog_realert_s"]
+        owner, router = self.cfg["owner"]["name"], self.cfg["router"]["name"]
         for t in threads:
             if live is None:
                 continue
             # A closed window shows no blocker, so it ends the episode too.
-            st = panes.state(self.pane(t.window)) if t.window in live else "closed"
+            text = self.pane(t.window) if t.window in live else None
+            st = panes.state(text) if t.window in live else "closed"
+            what = panes.dialog(text) if st == "dialog" else ("", "", "")
+            where = f"{self.cfg.session}:{t.window}"
             for kind in ("dialog", "limit"):
                 key, rid = f"{kind}:{t.name}", f"{kind}-{slug(t.name)}"
+                if st == kind == "dialog" and self.state.get(key + ":fp", what[2]) != what[2]:
+                    self.end_episode(con, kind, t.name, "another dialog replaced it")
                 if st != kind:
                     self.end_episode(con, kind, t.name, "window closed" if st == "closed" else f"{kind} cleared")
                     continue
                 first = self.state.setdefault(key, now)
-                if now - first < after or self.state.get(key + ":raised"):
+                if kind == "dialog":
+                    self.state.setdefault(key + ":fp", what[2])
+                last = self.state.get(key + ":raised")
+                if last is True:   # a state file from before the repeat stored a flag, not a time
+                    last = self.state[key + ":raised"] = now
+                if now - first < after or (last and not (kind == "dialog" and again and now - last >= again)):
                     continue
-                self.state[key + ":raised"] = True
-                self.say(f"RAISE {rid}")
+                self.state[key + ":raised"] = now
+                self.say(f"{'REALERT' if last else 'RAISE'} {rid}")
                 if self.dry:
                     continue
                 if kind == "dialog":
-                    ask = f"{t.name} has sat on a permission prompt or dialog in {self.cfg.session}:{t.window} since {fmt_s_ep(first)}. Only you can answer it, in its window."
-                    tracker.ensure_open(con, rid, WHO, f"{t.name} blocked on a dialog", tier=1, rank=0, kind="ask",
+                    # The kind of dialog and, for a picker, its fixed title: never text from the request.
+                    label = (f"{what[0]} dialog" if what[0] != "other" else "dialog") + (f" ({what[1]})" if what[1] else "")
+                    ask = f"{t.name} has sat on a {label} in {where} since {fmt_s_ep(first)}. Only you can answer it, in its window."
+                    tracker.ensure_open(con, rid, WHO, f"{t.name} blocked on a {label}", tier=1, rank=0, kind="ask",
                                         owner=owner, ask=ask, pick="Read it and answer in the window", next_check_utc="now")
-                    self.notify("Thread blocked", f"{t.name}: dialog in {t.window}")
+                    self.notify("Thread blocked", f"{t.name}: {label} in {t.window}")
+                    self._pending_mail.append((router, f"{'STILL ' if last else ''}BLOCKED: {t.name} ({where}) waits on a {label} "
+                                               f"(row {rid}); only {owner} can answer it, in its window."))
                 else:
                     tracker.ensure_open(con, rid, WHO, f"{t.name} hit a usage limit; move its work or wait for the reset",
-                                        kind="ask", owner=self.cfg["router"]["name"], next_check_utc="now")
+                                        kind="ask", owner=router, next_check_utc="now")
                     self._pending_mail.append((
-                        self.cfg["router"]["name"],
-                        f"USAGE LIMIT: {t.name} ({self.cfg.session}:{t.window}) hit a usage limit (row {rid}); "
+                        router,
+                        f"USAGE LIMIT: {t.name} ({where}) hit a usage limit (row {rid}); "
                         "move urgent work to another model or wait for the reset.",
                     ))
 

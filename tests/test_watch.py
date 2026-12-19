@@ -65,7 +65,7 @@ def test_dialog_goes_on_the_owner_view_and_clears(setup):
     clock.t += 120
     make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, clock, sent).run()
     assert tracker.get(tracker.connect(cfg.db), "dialog-builder")["state"] == "done"
-    assert sent == []  # the watcher never types into a pane with a menu
+    assert [s for s in sent if s[0].endswith("builder")] == []  # the watcher never types into a pane with a menu
 
 
 def test_a_second_dialog_after_the_first_cleared_is_a_new_episode(setup):

@@ -37,7 +37,7 @@ that found nothing.
 | --- | --- |
 | Unread mail older than 2 min, pane idle | Types one fixed notice line, at most once per 10 min per thread |
 | Unread mail stuck for an hour | Bus alert to the Router |
-| Pane on a permission menu or dialog for 3 min | Tier-1 row on the owner's view; closes when the pane clears |
+| Pane on a permission menu or dialog for 3 min | Tier-1 row on the owner's view and one Router alert naming the pane and the kind of dialog; the alert repeats every 15 min while it stays open, and the row closes when the pane clears |
 | Pane at a usage limit | Row for the Router: move the work or wait |
 | A run's `last.md` | Due row for the run's owner |
 | A run window gone, or frozen 20 min, with no `last.md` | Fallback `last.md` and the same row |

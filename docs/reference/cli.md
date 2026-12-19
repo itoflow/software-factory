@@ -79,7 +79,7 @@ thread whose run is still working.
 
 | Command | Does |
 | --- | --- |
-| `factory watch [--dry-run]` | One watcher pass. Cron: every 2 min. A pane that stops showing a dialog or limit, or whose window closes, ends that episode: the next one alerts anew. |
+| `factory watch [--dry-run]` | One watcher pass. Cron: every 2 min. A pane that stops showing a dialog or limit, or whose window closes, ends that episode: the next one alerts anew. A different dialog in the same pane also starts a new episode, and a dialog that stays open alerts again every `watch.dialog_realert_s`. An alert names the pane and the kind of dialog, never text from the request. |
 | `factory sweep [--no-ships] [--no-cost]` | The Router's mechanical scan. Exit 1 if a step failed (then it doesn't stamp). With ships on, it runs the merge gate, `ship unasked --notify`, `ship stalled --notify` and the spec gate (`spec_review`): a spec ask without a review by another model family comes off the owner's list and its owner hears. |
 | `factory ship add ID --title T [--prs N,N] [--owner NAME] [--after-release S] [--watch S]` | Register a ship before asking for the merge. The owner (default: the Router) gets its owed rows. |
 | `factory ship set ID [--prs N,N] [--after-release S] [--watch S] [--title T] [--owner NAME]` | Change an existing ship's fields. An unknown id is refused. |

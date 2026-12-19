@@ -64,7 +64,8 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `traces.splits` | none | `LABEL = {outcome, by, at}`: the outcome's rate (a 0 or 1 column) for runs with `by` at or above `at`, and below it. Use it to put work that looks wasteful, such as reading before acting, beside the result it should buy. |
 | `traces.cuts` | `[]` | `{source, at, label}` (`source` may be `*`, `at` an ISO time): a change inside the week. Each counter line adds its rate before and after it. Remove one once it is older than the comparison week. |
 | `traces.days` | `7` | The cohort window; the week before is the comparison. |
-| `watch.dialog_after_s` | `180` | A pane on a dialog this long goes on the owner's view. |
+| `watch.dialog_after_s` | `180` | A pane on a dialog this long goes on the owner's view, and the Router gets one alert that names the pane and the kind of dialog (and the fixed title of a picker such as "Select model"), never text from the request. |
+| `watch.dialog_realert_s` | `900` | A dialog still open this long after its alert gets another, worded "STILL BLOCKED", and the same again each interval. `0` turns the repeat off. A different dialog in the same pane (another question or other options) starts a new episode instead. |
 | `watch.run_idle_s` | `1200` | A run window unchanged this long, without `last.md`, gets a fallback. |
 | `watch.close_read_runs`, `watch.close_quiet_s` | `true`, `600` | The watcher closes a finished run's window once its owner marked the run-done row done and the window's text has not changed for `close_quiet_s`. Text decides, not the terminal's activity time, which an idle agent interface keeps fresh. |
 | `watch.notify` | `true` | macOS notifications for blocked panes and finished runs. |

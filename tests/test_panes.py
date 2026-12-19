@@ -27,7 +27,7 @@ NARROW_MENU = """ Bash command
  ❯ 1. Yes
    2. Yes, and don't ask again for
       mkdir -p commands in
-      /home/me/project
+      /tmp/project
    3. No
  Esc to cancel · Tab to amend
 """
