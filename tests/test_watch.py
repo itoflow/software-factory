@@ -1,6 +1,6 @@
 import pytest
 
-from factory import bus, tracker
+from factory import bus, panes, tracker
 from factory.watch import Watcher, nudge_line
 from tests.conftest import BUSY, IDLE_CLAUDE, MENU, write_threads
 
@@ -211,11 +211,32 @@ def test_a_run_frozen_on_a_dialog_gets_a_fallback_naming_its_kind_and_no_request
         assert canary not in report and canary not in mail
 
 
-def test_a_fallback_summary_stops_before_the_pane_copy(tmp_path):
+def test_a_fallback_summary_stops_before_the_pane_copy_and_a_normal_report_keeps_its_block(tmp_path):
     from factory import watch
     report = tmp_path / "last.md"
     report.write_text("# NO REPORT: short reason.\n\n~~~\nscreen text canary_screen\n~~~\n")
     assert watch.summarize_report(report) == "# NO REPORT: short reason."
+    report.write_text("# Done\n~~~\n3 tests passed\n~~~\n")
+    assert watch.summarize_report(report) == "# Done ~~~ 3 tests passed ~~~"
+
+
+def test_an_approval_the_screen_state_misses_still_gets_no_screen_copy(setup):
+    cfg = setup
+    d = cfg.path("runs", "narrow")
+    d.mkdir(parents=True)
+    (d / "started").write_text("x")
+    # A narrow pane: the last option wraps over many lines, so the question and options sit above the lines the
+    # screen-state check reads, while the dialog reader still finds the question.
+    narrow = CANARY_APPROVAL.replace("\n Esc to cancel · Tab to amend\n", "").replace(
+        "   2. No\n", "   2. No, and tell the agent\n" + "".join(f"      what to do word{i}\n" for i in range(16)))
+    assert panes.state(narrow) != "dialog" and panes.dialog(narrow)[0] == "tool permission"
+    panes_ = {"router": IDLE_CLAUDE, "run-narrow": narrow}
+    clock = Clock(1e6)
+    make(cfg, panes_, clock, []).run()
+    clock.t += cfg["watch"]["run_idle_s"] + 1
+    make(cfg, panes_, clock, []).run()
+    report = (d / "last.md").read_text()
+    assert "tool permission dialog" in report and "canary_secret" not in report
 
 
 def test_disk_low_alerts_once_then_recovers(cfg):

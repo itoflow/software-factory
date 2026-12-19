@@ -59,7 +59,9 @@ def slug(s: str) -> str:
 def summarize_report(path, limit: int = 200) -> str:
     try:
         text = path.read_text(encoding="utf-8", errors="replace")[:4096]
-        return " ".join(text.split("\n~~~\n", 1)[0].split())[:limit]   # never the pane copy a fallback report holds
+        if text.startswith("# NO REPORT"):   # never the screen copy a watcher fallback holds
+            text = text.split("\n~~~\n", 1)[0]
+        return " ".join(text.split())[:limit]
     except OSError:
         return ""
 
@@ -256,8 +258,9 @@ class Watcher:
                     if now - seen["t"] < self.cfg["watch"]["run_idle_s"]:
                         continue
                     reason = f"The run's window has not changed for {int((now - seen['t']) // 60)} min and it has not written last.md."
-                    if panes.state(cap) == "dialog":   # a request waiting for approval: name its kind, copy none of its text
-                        reason += f" It waits on a {panes.dialog(cap)[0]} dialog; answer it in its window."
+                    kind = panes.dialog(cap)[0]
+                    if panes.state(cap) == "dialog" or kind != "other":   # an approval: name its kind, copy none of its text
+                        reason += f" It waits on a {kind} dialog; answer it in its window."
                     else:
                         tail = cap[-3000:]
                 self.state.pop(f"idle:{name}", None)
