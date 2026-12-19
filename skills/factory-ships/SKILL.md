@@ -66,8 +66,15 @@ watching (the launch step was seen working), done.
   missing.
 - After you mark a pull request ready, watch its CI in the same turn: one
   background command that waits on the checks and then runs `factory ship
-  ready N`, not a sleep loop. The moment it passes and the spec is approved,
-  send the merge ask to the Router. The Router puts every merge-ready pull
+  ready N`, not a sleep loop. The moment it passes, send the merge ask to the
+  Router. For a pull request that needs a spec, put the spec link and its
+  state beside the ask, and do not hold it in draft or off the list waiting
+  for the approval: the owner approves the spec and merges in one pass. If
+  `ships.ask_waits_for_spec` is true in your config, your owner wants the
+  approval first: for such a pull request, send the ask only once ready
+  passes and the spec is approved. A local-only pull request
+  (`ships.local_paths`) needs no spec, so its ask goes as soon as ready
+  passes either way. The Router puts every merge-ready pull
   request on the owner's list without waiting to be asked. A periodic sweep
   of your own open pull requests that are out of draft and clean on the code
   host, with no merge ask and not already queued, catches any that slipped:
