@@ -10,6 +10,7 @@ pane shows a menu, a dialog or a draft, or is scrolled back.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -25,11 +26,13 @@ import time
 LEAD = r"^[ \t\xa0│┃|▌▐>❯›•]*(?:\d+\.\s+)?"
 HINTS = r"(?:[^\"'`“”‘’·\n]{0,40}·\s*){0,3}"
 DIALOG_RE = re.compile(
-    LEAD + HINTS + r"(?:Enter to (?:confirm|save)|Esc to cancel|Press enter to (?:confirm|continue))"
+    LEAD + HINTS + r"(?:Enter to (?:confirm|save)|enter Confirm|Esc to cancel|Press enter to (?:confirm|continue))"
     r"|" + LEAD + r"[^\n\"'`“”]{0,60}\((?:Enter to confirm|Esc to cancel)\)\s*$"  # a title: "Select model (Esc to cancel)"
     r"|" + LEAD + r"(?:Do you want to (?:proceed|make|allow|run)|Would you like to (?:run|make|allow|proceed)"
     r"|Run this command\?|Requesting permission|Allow (?:this|command|once)|Yes,? (?:and )?(?:always )?allow"
-    r"|Approve\?|Paste the authorization code|Do you trust (?:the contents|the files in this folder)|Trust this folder\?)"
+    r"|Approve\?|Paste the authorization code|Do you trust (?:the contents|the files in this folder)|Trust this folder\?"
+    r"|Is this a project you created or one you trust\?|Yes, I trust this folder|Allow execution of:|Apply this change\?"
+    r"|Do you want to (?:create|overwrite|delete) \S*[./]\S*\?)"
     r"|[(\[](?:y/n|Y/n|y/N)[)\]]\s*:?\s*$"  # a yes/no question ends its line
     r"|^\s*[❯›●]\s*\d+\.\s"  # the cursor on any numbered option, wherever the cursor sits
     r"|^\s*>\s*\d+\.\s+(?:Yes|Allow|Approve)",
@@ -122,13 +125,13 @@ def strip_dim(line: str) -> str:
     return "".join(out)
 
 
-def _tail(text: str) -> tuple[list[str], list[str]]:
+def _tail(text: str, n: int = TAIL) -> tuple[list[str], list[str]]:
     raw = text.splitlines()
     plain = [ANSI_RE.sub("", ln) for ln in raw]
     while plain and not plain[-1].strip():
         plain.pop()
         raw.pop()
-    return plain[-TAIL:], raw[-TAIL:]
+    return plain[-n:], raw[-n:]
 
 
 def state(text: str | None) -> str:
@@ -151,6 +154,51 @@ def state(text: str | None) -> str:
     if prompts and prompts[-1][1].lower() in EMPTY and (prompts[-1][0] != ">" or TUI_RE.search(joined)):
         return "idle"
     return "unknown"
+
+
+# What a dialog asks, by the fixed words of its question, which may wrap at any word. The bottom-most one names the
+# kind. Alerts carry the kind and the fixed title of a picker, never other text from the screen: a request holds
+# commands, queries, paths and file contents.
+WRAP = r"[\s│┃|▌▐]+"
+KINDS = tuple((kind, re.compile(LEAD + "(?:" + rx.replace(" ", WRAP) + ")", re.MULTILINE)) for kind, rx in (
+    ("folder trust", r"Do you trust|Trust this folder\?|Is this a project you created"),
+    ("file access", r"Do you want to (?:make this edit|create|overwrite|delete)|Would you like to make the following edits|Apply this change\?"),
+    ("picker", r"(Select (?:model|reasoning effort))\s*(?:\(Esc to cancel\))?\s*$"),
+    ("tool permission", r"Do you want to (?:proceed|make|allow|run)|Would you like to (?:run|make|allow|proceed)|Run this command\?"
+                        r"|Requesting permission|Allow execution of:|Allow (?:this|command|once)|Approve\?"),
+    ("sign-in", r"Paste the authorization code"),
+    ("confirmation", r".{0,80}[(\[](?:y/n|Y/n|y/N)[)\]]\s*:?\s*$"),
+))
+OPTION_RE = re.compile(r"^\s*[❯›●>]?\s*\d+\.\s")
+BLOCK_CHARS = 120
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" \t│┃|❯›●>"))
+
+
+def dialog(text: str | None) -> tuple[str, str, str]:
+    """(kind, title, fingerprint) of the bottom-most dialog in a capture.
+
+    The block is its question line down to its last control line (an option or a footer) and the lines that wrap
+    from it. The fingerprint hashes the first BLOCK_CHARS letters and digits of the block, so another pane width, a
+    redraw, a moved cursor, output above it, an older dialog scrolling off or a status bar below it leave it alone, and
+    another question or other options change it. Only the hash is kept.
+    """
+    plain, _ = _tail(text or "", 40)
+    joined = "\n".join(plain)
+    hits = [(m.start(), kind, m) for kind, rx in KINDS for m in rx.finditer(joined)]
+    if hits:
+        at, kind, m = max(hits, key=lambda h: h[0])
+        start, title = joined.count("\n", 0, at), " ".join(re.findall(r"[A-Za-z]+", m.group(1))) if m.groups() else ""
+    else:   # no question we know: start at the last footer, or at the last option
+        marks = [i for i, ln in enumerate(plain) if DIALOG_RE.search(ln)]
+        kind, title, start = "other", "", ([i for i in marks if not OPTION_RE.match(plain[i])] or marks or [0])[-1]
+    end = max((i for i in range(start, len(plain)) if DIALOG_RE.search(plain[i]) or OPTION_RE.match(plain[i])), default=start)
+    while end + 1 < len(plain) and plain[end + 1].strip() and _indent(plain[end + 1]) > _indent(plain[end]):
+        end += 1
+    block = re.sub(r"[^a-z0-9]", "", "".join(plain[start:end + 1]).lower())[:BLOCK_CHARS]
+    return kind, title, hashlib.sha1(block.encode()).hexdigest()[:12]
 
 
 def safe_send(target: str, text: str, capture_fn=capture, mode_fn=in_copy_mode, type_fn=type_line) -> None:
