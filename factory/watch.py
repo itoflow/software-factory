@@ -58,7 +58,10 @@ def slug(s: str) -> str:
 
 def summarize_report(path, limit: int = 200) -> str:
     try:
-        return " ".join(path.read_text(encoding="utf-8", errors="replace")[:4096].split())[:limit]
+        text = path.read_text(encoding="utf-8", errors="replace")[:4096]
+        if text.startswith("# NO REPORT"):   # never the screen copy a watcher fallback holds
+            text = text.split("\n~~~\n", 1)[0]
+        return " ".join(text.split())[:limit]
     except OSError:
         return ""
 
@@ -255,7 +258,13 @@ class Watcher:
                     if now - seen["t"] < self.cfg["watch"]["run_idle_s"]:
                         continue
                     reason = f"The run's window has not changed for {int((now - seen['t']) // 60)} min and it has not written last.md."
-                    tail = cap[-3000:]
+                    st, kind = panes.state(cap), panes.dialog(cap)[0]
+                    # An approval, also one whose controls sit above the lines state() reads: name its kind, copy none
+                    # of its text. A screen state() calls idle is a finished turn, even when it printed a question.
+                    if st == "dialog" or (st != "idle" and kind != "other"):
+                        reason += f" It waits on a {kind} dialog; answer it in its window."
+                    else:
+                        tail = cap[-3000:]
                 self.state.pop(f"idle:{name}", None)
                 if not self.dry:
                     last.write_text(f"# NO REPORT: fallback written by the watcher\n\n{reason} Read the window if it is still open, "

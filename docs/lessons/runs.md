@@ -18,7 +18,7 @@
 ### A run finished without its result file
 **What happened.** A worker wrote its report to the screen but not to the file the waiter watched, and the waiter ran to its time limit.
 **Rule.** The brief names the result file. Anything waiting on a run also has a deadline.
-**Check.** The watcher writes a fallback `last.md` with the screen's tail when the window closes or freezes for 20 minutes.
+**Check.** The watcher writes a fallback `last.md` with the screen's tail when the window closes or freezes for 20 minutes. A window frozen on an approval dialog gets the dialog's kind instead, never the request's text, and the run-done message never quotes the screen.
 
 ### Follow-ups lost the builder's reasons
 **What happened.** Follow-up rounds started fresh runs that re-read everything and lost why earlier changes were made.
