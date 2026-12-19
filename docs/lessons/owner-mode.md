@@ -77,8 +77,8 @@
 
 ### Finished pull requests held for a spec approval
 **What happened.** Pull requests that were built, proven and reviewed sat in draft or off the owner's list because their spec had not been marked approved. The owner had to ask for them.
-**Rule.** Send the merge ask as soon as the ready checks pass, with the spec link and its state beside it. The owner approves the spec and merges together; merges stay the owner's. An owner who wants approval first sets `ships.ask_waits_for_spec`, and threads then wait for it.
-**Check.** `factory ship unasked --notify` names any clean pull request with no ask; `ships.ask_waits_for_spec` restores the old order for an owner who wants it.
+**Rule.** For a pull request that needs a spec, send the merge ask as soon as the ready checks pass, with the spec link and its state beside it. The owner approves the spec and merges together; merges stay the owner's. An owner who wants approval first sets `ships.ask_waits_for_spec`, and threads then wait for it on such pull requests. A local-only pull request needs no spec and is asked for as soon as it is ready.
+**Check.** `factory ship unasked --notify` (see [the CLI reference](../reference/cli.md) for which pull requests it covers) tells the Router about a ready pull request that has no ask, with the instruction that matches the setting.
 
 ### Asking twice to drop work the owner already doubted
 **What happened.** The owner questioned whether two agent-made draft pull requests were needed. Review then reached the same view, and the Router came back to ask whether to close them. The owner had to say no a second time.
