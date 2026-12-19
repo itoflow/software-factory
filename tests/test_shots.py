@@ -101,3 +101,15 @@ def test_a_commit_left_local_is_pushed_and_another_threads_commit_survives(tmp_p
     tags = shots.upload("5", [str(shot)], cfg)   # same image: nothing new to stage
     sha = tags[0].split("/blob/")[1].split("/")[0]
     assert on_host(remote, sha) and on_host(remote, theirs)
+
+
+def test_upload_with_trailing_slash_dir_normalizes_url_and_blocks_in_proof(tmp_path):
+    from factory import proof
+    cfg, _wt, shot = setup(tmp_path)
+    cfg["dir"] = "ui-shots/"
+    tags = shots.upload("41", [str(shot)], cfg)
+    assert "/ui-shots/41/walk.png?raw=true" in tags[0] and "//" not in tags[0].split("https://", 1)[1]
+    assert proof.borrowed("43", "## Local stack walk\n" + tags[0], {"own_screenshots": True}, shots_dir=cfg["dir"])[0].startswith(
+        "BLOCK: screenshots taken for #41"
+    )
+    assert proof.borrowed("41", tags[0], {"own_screenshots": True}, shots_dir=cfg["dir"]) == []

@@ -225,7 +225,7 @@ def pair_blocks(d: dict, pairs: list[dict]) -> list[str]:
 
 def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
                  ci_bases: list[str] | None = None, agent_text: dict | None = None,
-                 proof_cfg: dict | None = None) -> tuple[list[str], bool]:
+                 proof_cfg: dict | None = None, shots_dir: str = "") -> tuple[list[str], bool]:
     counts = {b: d["checks"].count(b) for b in sorted(set(d["checks"]))}
     base = f" base={d['base']}" if d.get("base") else ""
     lines = [f"#{number}{base} head={d['head']} draft={str(d['draft']).lower()} merge={d['merge']} "
@@ -257,7 +257,8 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
         lines.append("BLOCK: merge state unknown: GitHub has not computed mergeability; run again later")
     lines += pair_blocks(d, pairs or [])
     if proof_cfg:
-        lines += proof.check(d.get("files", []), d.get("body", ""), proof_cfg)
+        lines += (proof.check(d.get("files", []), d.get("body", ""), proof_cfg)
+                  + proof.borrowed(number, d.get("body", ""), proof_cfg, shots_dir=shots_dir))
     if agent_text and agent_text.get("agent_text_paths"):
         try:
             lines += agenttext.check(d.get("patches", []), d.get("body", ""), agent_text)
@@ -266,13 +267,13 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     return lines, not any(x.startswith("BLOCK") for x in lines)
 
 
-def _ready(git, number: str, ships_cfg: dict) -> tuple[list[str], bool] | None:
+def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "") -> tuple[list[str], bool] | None:
     """One shared ready check for both 'ship ready' and 'ship gate', so both make the same decision."""
     text_cfg = ships_cfg if ships_cfg.get("agent_text_paths") else None
     d = git.ready(number, patches=bool(text_cfg), known=ships_cfg.get("known_base_failures", {}))
     if d is None:
         return None
-    return ready_report(number, d, ships_cfg.get("pairs", []), ships_cfg.get("ci_bases", []), text_cfg, ships_cfg)
+    return ready_report(number, d, ships_cfg.get("pairs", []), ships_cfg.get("ci_bases", []), text_cfg, ships_cfg, shots_dir)
 
 
 def connect(db):
@@ -457,7 +458,7 @@ def gate(con, git, cfg) -> list[str]:
             out.append(f"DONE {r['id']}: {merged} merged")
             continue
         for p in [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]:
-            res = _ready(git, p, s)
+            res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""))
             if res is None:
                 out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
                 continue
@@ -654,7 +655,7 @@ def main(argv=None, cfg=None, git=None) -> int:
         return 0
     if a.cmd == "ready":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
-        res = _ready(git, a.number.lstrip("#"), cfg["ships"])
+        res = _ready(git, a.number.lstrip("#"), cfg["ships"], cfg.get("shots", {}).get("dir", ""))
         if res is None:
             print(f"could not read pull request {a.number} with gh", file=sys.stderr)
             return 2
