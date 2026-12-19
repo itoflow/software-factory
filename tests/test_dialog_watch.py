@@ -280,6 +280,18 @@ def test_a_different_dialog_in_the_same_pane_is_a_new_episode(setup):
     assert "CLEAR dialog-builder" in run(cfg, COMMAND.replace("curl commands", "rm commands"), clock)   # same kind, other options
 
 
+def test_the_same_kind_with_other_options_is_a_new_episode(setup):
+    cfg, clock = setup, Clock(1_000_000)
+    blocked_since(cfg, clock, COMMAND)
+    assert len(alerts(cfg)) == 1
+    clock.t += 30
+    out = run(cfg, COMMAND.replace("curl commands", "rm commands"), clock)
+    assert "CLEAR dialog-builder" in out and "RAISE" not in out and row_state(cfg) == "done"
+    clock.t += cfg["watch"]["dialog_after_s"] + 20
+    assert "RAISE dialog-builder" in run(cfg, COMMAND.replace("curl commands", "rm commands"), clock)
+    assert len(alerts(cfg)) == 2 and "tool permission dialog" in alerts(cfg)[-1]
+
+
 def test_a_usage_limit_keeps_its_own_alert_and_beats_a_dialog_row(setup):
     cfg, clock = setup, Clock(1_000_000)
     blocked_since(cfg, clock, LIMIT)
