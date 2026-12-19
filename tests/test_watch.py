@@ -211,6 +211,22 @@ def test_a_run_frozen_on_a_dialog_gets_a_fallback_naming_its_kind_and_no_request
         assert canary not in report and canary not in mail
 
 
+@pytest.mark.parametrize("screen", ["Do you want to create tests for it?\n❯ \n",
+                                    "⏺ Apply this change to the parser? Then run the suite.\n❯ \n"])
+def test_an_idle_run_that_printed_a_question_keeps_its_screen_tail(setup, screen):
+    cfg = setup
+    d = cfg.path("runs", "asked")
+    d.mkdir(parents=True)
+    (d / "started").write_text("x")
+    panes_ = {"router": IDLE_CLAUDE, "run-asked": screen}
+    clock = Clock(1e6)
+    make(cfg, panes_, clock, []).run()
+    clock.t += cfg["watch"]["run_idle_s"] + 1
+    make(cfg, panes_, clock, []).run()
+    report = (d / "last.md").read_text()
+    assert "dialog" not in report and screen.splitlines()[0] in report
+
+
 def test_a_fallback_summary_stops_before_the_pane_copy_and_a_normal_report_keeps_its_block(tmp_path):
     from factory import watch
     report = tmp_path / "last.md"

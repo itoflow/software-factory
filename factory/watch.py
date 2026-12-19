@@ -258,8 +258,10 @@ class Watcher:
                     if now - seen["t"] < self.cfg["watch"]["run_idle_s"]:
                         continue
                     reason = f"The run's window has not changed for {int((now - seen['t']) // 60)} min and it has not written last.md."
-                    kind = panes.dialog(cap)[0]
-                    if panes.state(cap) == "dialog" or kind != "other":   # an approval: name its kind, copy none of its text
+                    st, kind = panes.state(cap), panes.dialog(cap)[0]
+                    # An approval, also one whose controls sit above the lines state() reads: name its kind, copy none
+                    # of its text. A screen state() calls idle is a finished turn, even when it printed a question.
+                    if st == "dialog" or (st != "idle" and kind != "other"):
                         reason += f" It waits on a {kind} dialog; answer it in its window."
                     else:
                         tail = cap[-3000:]
