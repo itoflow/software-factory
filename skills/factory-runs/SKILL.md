@@ -44,8 +44,9 @@ every second. Never kill the tmux server.
 
 If the window closes, or its screen doesn't change for 20 minutes, with no
 `last.md`, the watcher writes a fallback `last.md` starting `# NO REPORT` with
-the screen's tail, so nobody waits forever. If the agent later writes a real
-one, the watcher reports it again.
+the screen's tail, so nobody waits forever. A screen waiting on an approval
+dialog is named by the dialog's kind instead, with none of the request's text.
+If the agent later writes a real one, the watcher reports it again.
 
 
 ## Roles

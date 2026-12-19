@@ -181,6 +181,43 @@ def test_frozen_run_window_gets_a_fallback_after_idle_time(setup):
     assert "has not changed" in (d / "last.md").read_text()
 
 
+CANARY_APPROVAL = """ Bash command
+
+   API_TOKEN=canary_secret curl https://example.com/canary_path
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ Esc to cancel · Tab to amend
+"""
+
+
+def test_a_run_frozen_on_a_dialog_gets_a_fallback_naming_its_kind_and_no_request_text(setup):
+    cfg = setup
+    d = cfg.path("runs", "asks")
+    d.mkdir(parents=True)
+    (d / "started").write_text("x")
+    panes_ = {"router": IDLE_CLAUDE, "run-asks": CANARY_APPROVAL}
+    clock = Clock(1e6)
+    make(cfg, panes_, clock, []).run()
+    clock.t += cfg["watch"]["run_idle_s"] + 1
+    make(cfg, panes_, clock, []).run()
+    report = (d / "last.md").read_text()
+    assert "tool permission dialog" in report
+    mail = " ".join(m["text"] for m in bus.inbox(cfg.db, "router"))
+    assert "RUN-DONE asks" in mail
+    for canary in ("canary_secret", "canary_path"):
+        assert canary not in report and canary not in mail
+
+
+def test_a_fallback_summary_stops_before_the_pane_copy(tmp_path):
+    from factory import watch
+    report = tmp_path / "last.md"
+    report.write_text("# NO REPORT: short reason.\n\n~~~\nscreen text canary_screen\n~~~\n")
+    assert watch.summarize_report(report) == "# NO REPORT: short reason."
+
+
 def test_disk_low_alerts_once_then_recovers(cfg):
     from factory import bus, watch
     free = [5.0]
