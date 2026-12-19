@@ -69,8 +69,10 @@ watching (the launch step was seen working), done.
   ready N`, not a sleep loop. The moment it passes, send the merge ask to the
   Router with the spec link and its state beside it. Do not hold a finished,
   proven pull request in draft or off the list waiting for a spec approval:
-  the owner approves the spec and merges in one pass. Set
-  `ships.ask_waits_for_spec` if your owner wants approval first. The Router puts every merge-ready pull
+  the owner approves the spec and merges in one pass. If
+  `ships.ask_waits_for_spec` is true in your config, your owner wants the
+  approval first: then send the ask only once ready passes and the spec is
+  approved. The Router puts every merge-ready pull
   request on the owner's list without waiting to be asked. A periodic sweep
   of your own open pull requests that are out of draft and clean on the code
   host, with no merge ask and not already queued, catches any that slipped:
