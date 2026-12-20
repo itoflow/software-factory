@@ -42,6 +42,8 @@ IFACE_NO = re.compile(r"^\s*\**\s*interface-visible\s*:?\**\s*:?\s*no\b\s*[-:–
 LOOPBACK = re.compile(r"\b(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?", re.IGNORECASE)
 FENCE = re.compile(r"^\s*(?:```|~~~)", re.MULTILINE)
 ROW = re.compile(r"^\s*\|(.+)\|\s*$", re.MULTILINE)
+SKIPPED = re.compile(r"\bnot (?:walked|tried|tested|checked|clicked|hovered|done)\b|\bskipped\b|\buntested\b|\bn/a\b"
+                     r"|\bdid ?n[o']t\b", re.IGNORECASE)
 NEXT = re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*\n]+\*\*\s*$)", re.MULTILINE)
 
 
@@ -89,10 +91,16 @@ def walk_lines(body: str, cfg: dict) -> list[str]:
         return []          # walk() already asks for the section
     out = []
     for label in cfg.get("walk_lines") or []:
-        line = re.compile(r"^\s*[-*]?\s*\**\s*" + re.escape(label) + r"\s*:?\**\s*:?\s*(\S.{11,})$", re.IGNORECASE | re.MULTILINE)
-        if not line.search(sec):
+        # The answer sits on the label's own line: an empty label must not borrow the next line.
+        line = re.compile(r"^[ \t]*[-*+]?[ \t]*\**[ \t]*" + re.escape(label) + r"[ \t]*:?\**[ \t]*:?[ \t]*(\S.{11,})$",
+                          re.IGNORECASE | re.MULTILINE)
+        m = line.search(sec)
+        if not m:
             out.append(f"BLOCK: the walk needs a '{label}:' line saying what was tried on the screen and what happened, "
                        "or 'none - <why>'")
+        elif not m.group(1).lower().startswith("none") and SKIPPED.search(m.group(1)):
+            out.append(f"BLOCK: '{label}:' says the check was skipped; do it, or put it on the 'not walked' line with the "
+                       "blocker")
     return out
 
 

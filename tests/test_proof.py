@@ -105,5 +105,9 @@ def test_a_ui_walk_carries_each_named_line():
     used = SHOT + ("\n- **Drill-downs:** 'Showing 10 of 13' -> Show all lists all 13"
                    "\n- **Unlabelled marks:** none - this screen has no chart")
     assert proof.check(files, body(used), cfg) == []
+    skipped = SHOT + "\nDrill-downs: Show all on a cut list was not walked\nUnlabelled marks: hover and tap skipped here"
+    assert all("was skipped" in x for x in proof.check(files, body(skipped), cfg))
+    borrowed = SHOT + "\nDrill-downs:\nThe rest of this paragraph is prose about something else.\nUnlabelled marks:"
+    assert len(proof.check(files, body(borrowed), cfg)) == 2
     assert proof.check(files, body(SHOT), CFG) == []                                  # no lines named: off
     assert proof.check(["api/src/x.ts"], "User-visible: yes\n" + body(SHOT), cfg) == []   # only UI changes
