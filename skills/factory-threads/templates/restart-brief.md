@@ -14,5 +14,8 @@ Do this:
    at a restart; this is what is on disk; finish from there."
 3. Never re-run a production write. If one was in flight, read its log or state
    first and tell the Router before any step.
-4. Re-arm only the timers you own.
-5. Send the Router one message: what you lost and what you do next. Then carry on.
+4. Re-arm only the timers you own. A helper script you kept in a temp folder is gone: rebuild it
+   somewhere that survives a restart before you need it.
+5. If your project hands out local servers or push slots, none was held at the restart: ask
+   their owner before you start a server or push.
+6. Send the Router one message: what you lost and what you do next. Then carry on.

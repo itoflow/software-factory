@@ -16,6 +16,11 @@ def no_secrets_in_env(monkeypatch):
     rx = re.compile(config.DEFAULTS["runs"]["strip_env"])
     for k in [k for k in os.environ if rx.search(k)]:
         monkeypatch.delenv(k)
+    # Git reads GIT_CONFIG_KEY_<n> up to GIT_CONFIG_COUNT and stops with an error when one is missing: when the strip
+    # took a key (it can carry a header with a token), drop the whole set, as pre-ready's ci_env adds one.
+    if any(k.startswith("GIT_CONFIG_KEY_") for k in os.environ) is False and "GIT_CONFIG_COUNT" in os.environ:
+        for k in [k for k in os.environ if k.startswith("GIT_CONFIG_")]:
+            monkeypatch.delenv(k)
 
 
 @pytest.fixture
