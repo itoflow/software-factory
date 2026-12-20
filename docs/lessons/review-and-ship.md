@@ -264,3 +264,8 @@
 **What happened.** A pull request that added one library function reached a merge ask with held-out runs as its evidence. The runs were on a combined branch with three sibling changes; two of four used a sibling's helper, none used this change's function, and nobody scored the answers. A later edit was waved through with "carries, no re-run". Every line was true, and none of it showed this change working.
 **Rule.** Testing evidence is a run on this pull request's head where the behaviour it ships was triggered and met its outcome bar. It names the shipped path, the head, how many runs took the path, and the verdict. A run on another branch, a run that used something else, activity with no verdict, or a carried-over result keeps the pull request in draft.
 **Check.** `ship ready` once `ships.this_pr_proof` is on; the review bar template's "Proof that this change passed".
+
+### Plain English invented words the readers did not know
+**What happened.** Agents told to write plain English and avoid jargon wrote an investment report full of phrases they had coined, with figures given in "points against the benchmark". Its readers are investment professionals; the first one to read it could not tell what the terms meant and expected the field's own words: active weight, active return, return contribution, and figures in percent or basis points.
+**Rule.** Plain English cuts filler and vague prose. It keeps the standard terms of the reader's field, and where none fits, it shows the formula ("holding weight - benchmark weight") rather than coining a word.
+**Check.** The review bar template's "Standard terms"; `ship ready` notes added lines that match `ships.terms`.
