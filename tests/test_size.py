@@ -17,7 +17,8 @@ def test_each_path_lands_in_its_part():
                  ("runtime/launch_spec.py", "prod"), ("scripts/generate-api-spec.ts", "prod"), ("public/llms-full.txt", "generated"), ("src/test-support/env.ts", "test"), ("db/migrations/1.sql", "migration"),
                  ("uv.lock", "generated"), ("src/models.generated.ts", "generated"), ("data/cases.csv", "generated"),
                  ("frontend/package.json", "prod"), ("app/alembic/versions/1a2b_add.py", "migration"),
-                 ("samples/guestbook/wire_gen.go", "generated"),
+                 ("samples/guestbook/wire_gen.go", "generated"), ("poetry.lock", "generated"),
+                 ("cypress/e2e/login.cy.ts", "test"), ("src/__tests__/__snapshots__/a.test.js.snap", "generated"),
                  ("docs/a.md", "docs")):
         assert size.kind(p) == k, p
     assert size.kind("src/a.py", {"test_paths": r"^src/"}) == "test"

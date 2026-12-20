@@ -1,13 +1,13 @@
 """Size discipline on every pull request: the smallest change that does the job.
 
 A reviewer reads a large diff less carefully, and a large diff often carries plumbing a smaller design would not need.
-'ship ready' prints the added and removed lines in four parts: production (with its three largest files), test (with
+'ship ready' prints the added and removed lines in five parts: production (with its three largest files), test (with
 its ratio to production), generated (lock files, generated code, and checked-in data files such as CSV), migrations, and
 docs. Generated, migration and docs lines never trigger a gate. Nothing prints and nothing blocks until ships.size sets
 the limits; a repository whose checked-in JSON is data adds it to generated_paths. Two gates:
 
-- Subtraction pass: production lines added, a new production file, test lines (over a ratio to production), or
-  production plus test lines reach their limits. The body then needs a line 'Subtraction pass: <single owner of each new
+- Subtraction pass: production lines added, a new production file, test lines (only when they are also over
+  test_ratio times production, 2 by default), or production plus test lines reach their limits. The body then needs a line 'Subtraction pass: <single owner of each new
   table or rule; what was cut; the smallest version considered; why this is the minimum>'.
 - Clearance: production, or production plus test, reach a higher limit. The body also needs a 'Size cleared by:' line
   naming the reviewer who confirmed the change cannot be made smaller or split, and their message.
@@ -19,9 +19,9 @@ from __future__ import annotations
 import re
 
 TEST = (r"(^|/)(tests?|__tests__|__fixtures__|fixtures?|test-fixtures?|testdata|test-support|test_support)/"
-        r"|(^|/)(test_|conftest\.py$)|\.(test|spec)[.-]|_test\.(py|go)$")
+        r"|(^|/)(test_|conftest\.py$)|\.(test|spec|cy)[.-]|_test\.(py|go)$")
 MIGRATION = r"(^|/)(migrations?|alembic/versions)/"
-GENERATED = (r"(^|/)(pnpm-lock\.yaml|uv\.lock|bun\.lockb?|package-lock\.json|yarn\.lock|go\.sum|Cargo\.lock)$"
+GENERATED = (r"(^|/)(pnpm-lock\.yaml|uv\.lock|poetry\.lock|bun\.lockb?|package-lock\.json|yarn\.lock|go\.sum|Cargo\.lock)$"
              r"|\.snap$|(^|/)(generated|__generated__)/|[._]generated\.|\.gen(\.[a-z]+)?$|_gen\.go$|\.pb\.|_pb2\.py$"
              r"|openapi[^/]*\.(json|ya?ml)$|(^|/)llms(-full)?\.txt$|\.(jsonl|csv|tsv|parquet)$")
 DOCS = r"\.(md|mdx|rst)$"
@@ -29,8 +29,13 @@ REASON = re.compile(r"^\W*subtraction pass\W*:[ \t]*\S.{30,}", re.I | re.M)     
 CLEARED = re.compile(r"^\W*size cleared by\W*:[ \t]*\S[^\n]*#\d+", re.I | re.M)
 
 
+SNAPSHOT = r"\.snap$"   # generated even inside a test directory
+
+
 def kind(path: str, cfg: dict | None = None) -> str:
     cfg = cfg or {}
+    if re.search(SNAPSHOT, path) and not cfg.get("test_paths"):
+        return "generated"
     for name, default in (("test", TEST), ("migration", MIGRATION), ("generated", GENERATED), ("docs", DOCS)):
         if re.search(cfg.get(f"{name}_paths") or default, path):
             return name

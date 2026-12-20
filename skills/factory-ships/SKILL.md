@@ -53,9 +53,9 @@ watching (the launch step was seen working), done.
   what stalled. Every such PR also needs `Must not degrade:` (the behaviours
   that already worked, and how you rechecked them) and `After release:` (what
   real runs are read, by whom, for how long, and the way back).
-- With `ships.size` set, `ship ready` prints the pull request's lines in four
+- With `ships.size` set, `ship ready` prints the pull request's lines in five
   parts (production with its largest files, test with its ratio to
-  production, generated and checked-in data, migrations and docs) and blocks a
+  production, generated and checked-in data, migrations, docs) and blocks a
   large one until the body has a line starting `Subtraction pass:`: the
   single owner of each new table or rule, what you cut, the smallest version
   you considered, and why this is the minimum. Over a higher limit it also
