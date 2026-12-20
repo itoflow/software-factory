@@ -128,7 +128,11 @@ def test_evidence_that_something_was_tested_is_not_proof_of_this_change():
             "The check counts discovery and use, not answer quality.",
             "The line therefore has no real-model run yet; a connected chat can test it after merge.",
             "Nothing else in the skill changed, and no real-model run covers the rewrite.",
-            "Walked on an older commit; the later heads change no behaviour."]
+            "Walked on an older commit; the later heads change no behaviour.",
+            "The walk ran before the last five commits: the list-read fix and a test-fixture change.",
+            "checked before the later complexity and test refactors, which change no behaviour.",
+            "Two chats a side did not reach it: both wrote their own script and never called the recipe.",
+            "so the refusal and the agent's answer to it are untested in a live run."]
     for line in seen:
         assert len(proof.tested_not_proved(line, cfg)) == 1, line
     proved = "Ran 4 unhinted prompts on this head (abc1234): 3 of 4 called the new function and all 3 answers passed the judge."
@@ -138,4 +142,5 @@ def test_evidence_that_something_was_tested_is_not_proof_of_this_change():
 
 
 def test_a_walk_on_the_top_of_a_stack_is_not_flagged_by_itself():
+    # It proves the change when it ran on the change's current head (or a stack top containing it), took its path, passed.
     assert proof.tested_not_proved("About 45 chat turns ran on the top of the stack and 3 on the base.", {"this_pr_proof": True}) == []

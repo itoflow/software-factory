@@ -30,8 +30,9 @@ builder can upload it ('factory shots').
   - With ships.this_pr_proof on, testing text that admits the evidence shows something was tested rather than this
     change passing blocks: runs on a combined or sibling branch, runs that used another change's helper ("not this
     function"), calls counted with the outcome never scored, results carried over with "no re-run", a path with "no
-    real-model run" yet, or a walk on an older head whose later heads are said to "change no behaviour". A walk on the
-    top of a stack is not flagged by itself: what matters is whether the runs took this change's path.
+    real-model run" yet, runs that "did not reach" the changed path, or a walk on an older head ("ran before the last
+    commits", later heads that "change no behaviour"). A walk on the top of a stack proves a pull request when it ran on
+    that pull request's current head (or a stack top containing it), took its shipped path, and passed.
 All lists empty and flag_excuse and this_pr_proof off: the check is off. This checks the shape of the evidence; it cannot prove the walk happened.
 """
 from __future__ import annotations
@@ -158,7 +159,10 @@ NOT_THIS = re.compile(
     r"|\bno re-?runs?\b"
     r"|\bno (?:real[- ]model |real |agent |live )?runs? (?:yet|covers?|of its own|for (?:it|this))\b"
     r"|\bhas no (?:real[- ]model |real |agent |live )?run\b"
-    r"|\b(?:later|newer|current) heads? (?:change|changes|changed) no behaviou?r", re.IGNORECASE)
+    r"|\b(?:later|newer|which|those|they) (?:\w+ ){0,3}(?:change|changes|changed) no behaviou?r"
+    r"|\b(?:walk|runs?|tests?|checks?) ran before the (?:last|latest) (?:\w+ )?commits?"
+    r"|\b(?:did not|didn't|never) reach(?:ed)? (?:it|the (?:new |changed |shipped )?\w+)"
+    r"|\buntested in a (?:live|real) run", re.IGNORECASE)
 
 
 def tested_not_proved(body: str, cfg: dict) -> list[str]:
