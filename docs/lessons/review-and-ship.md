@@ -249,3 +249,8 @@
 **What happened.** A stack of three pull requests each carried the same four screenshots, all taken of the stack top. The owner noticed the repeat; none of the three showed the part its own pull request changed.
 **Rule.** Each pull request's screenshots show what it changes against its own base, taken for it and stored under its own number. A reused image says why it shows this change.
 **Check.** `ship ready` with `ships.own_screenshots` blocks an image stored under another pull request's folder.
+
+### Size was only questioned for one kind of change
+**What happened.** The review bar asked numerical code for the smallest design, and nothing asked the same of anything else. A first step that added one table and one writer reached about 2,000 lines, most of them tests; another pull request passed 9,000. No one asked what the smallest version was until the owner saw the size.
+**Rule.** Every pull request shows its production, test, generated and migration lines, and a large one carries a subtraction pass: the single owner of each new rule, what was cut, and why the rest is the minimum. A very large one also needs a reviewer to confirm it cannot be split. Set the limits from your own merged pull requests.
+**Check.** `ship ready` with `ships.size`; the review bar template's "Size".
