@@ -125,10 +125,17 @@ def test_evidence_that_something_was_tested_is_not_proof_of_this_change():
             "They do not show an agent using this card alone.",
             "The runs above were on the combined head, not this one.",
             "The gate carries, no re-run, because the edit only fixes a pointer.",
-            "The check counts discovery and use, not answer quality."]
+            "The check counts discovery and use, not answer quality.",
+            "The line therefore has no real-model run yet; a connected chat can test it after merge.",
+            "Nothing else in the skill changed, and no real-model run covers the rewrite.",
+            "Walked on an older commit; the later heads change no behaviour."]
     for line in seen:
         assert len(proof.tested_not_proved(line, cfg)) == 1, line
     proved = "Ran 4 unhinted prompts on this head (abc1234): 3 of 4 called the new function and all 3 answers passed the judge."
     assert proof.tested_not_proved(proved, cfg) == []
     assert proof.tested_not_proved("The red banner is the local run's, not this change's.", cfg) == []
     assert proof.tested_not_proved(seen[0], {}) == []                                   # off by default
+
+
+def test_a_walk_on_the_top_of_a_stack_is_not_flagged_by_itself():
+    assert proof.tested_not_proved("About 45 chat turns ran on the top of the stack and 3 on the base.", {"this_pr_proof": True}) == []

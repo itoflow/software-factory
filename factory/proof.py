@@ -29,7 +29,9 @@ builder can upload it ('factory shots').
     hovered, focused, clicked and tapped, and what it showed) make the walk use the screen, not only look at it.
   - With ships.this_pr_proof on, testing text that admits the evidence shows something was tested rather than this
     change passing blocks: runs on a combined or sibling branch, runs that used another change's helper ("not this
-    function"), calls counted with the outcome never scored, or earlier results carried over with "no re-run".
+    function"), calls counted with the outcome never scored, results carried over with "no re-run", a path with "no
+    real-model run" yet, or a walk on an older head whose later heads are said to "change no behaviour". A walk on the
+    top of a stack is not flagged by itself: what matters is whether the runs took this change's path.
 All lists empty and flag_excuse and this_pr_proof off: the check is off. This checks the shape of the evidence; it cannot prove the walk happened.
 """
 from __future__ import annotations
@@ -153,7 +155,10 @@ NOT_THIS = re.compile(
     r"|(?:do|does|did) not show (?:an? |the )?(?:agent|user|run) (?:using|calling|taking) (?:this|it)"
     r"|(?:answer|output|outcome|result)s? quality (?:was |were |is )?(?:not|never) (?:scored|graded|judged|checked|measured)"
     r"|not (?:the )?(?:answer|output|outcome) quality"
-    r"|\bno re-?runs?\b", re.IGNORECASE)
+    r"|\bno re-?runs?\b"
+    r"|\bno (?:real[- ]model |real |agent |live )?runs? (?:yet|covers?|of its own|for (?:it|this))\b"
+    r"|\bhas no (?:real[- ]model |real |agent |live )?run\b"
+    r"|\b(?:later|newer|current) heads? (?:change|changes|changed) no behaviou?r", re.IGNORECASE)
 
 
 def tested_not_proved(body: str, cfg: dict) -> list[str]:
@@ -165,7 +170,7 @@ def tested_not_proved(body: str, cfg: dict) -> list[str]:
         m = NOT_THIS.search(line)
         if m:
             out.append(f"BLOCK: the testing text shows that something was tested, not that this change ran and passed "
-                       f"(\"{m.group(0)}\"). Show a run on this pull request's head that takes the path it ships and meets "
+                       f"(\"{m.group(0)}\"). Show a run on this pull request's head that takes the path it ships and met "
                        "its outcome bar, with the verdict")
     return list(dict.fromkeys(out))
 
