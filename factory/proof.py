@@ -27,7 +27,13 @@ builder can upload it ('factory shots').
     its "Show all" buttons and left nameless chart boxes that did nothing on hover. Lines such as "Drill-downs" (every
     "Showing X of Y" or expander clicked, and what it opened) and "Unlabelled marks" (every chart mark without a label
     hovered, focused, clicked and tapped, and what it showed) make the walk use the screen, not only look at it.
-All lists empty and flag_excuse off: the check is off. This checks the shape of the evidence; it cannot prove the walk happened.
+  - With ships.this_pr_proof on, testing text that admits the evidence shows something was tested rather than this
+    change passing blocks: runs on a combined or sibling branch, runs that used another change's helper ("not this
+    function"), calls counted with the outcome never scored, results carried over with "no re-run", a path with "no
+    real-model run" yet, runs that "did not reach" the changed path, or a walk on an older head ("ran before the last
+    commits", later heads that "change no behaviour"). A walk on the top of a stack proves a pull request when it ran on
+    that pull request's current head (or a stack top containing it), took its shipped path, and passed.
+All lists empty and flag_excuse and this_pr_proof off: the check is off. This checks the shape of the evidence; it cannot prove the walk happened.
 """
 from __future__ import annotations
 
@@ -141,6 +147,38 @@ FLAG_PATCH = re.compile(
     re.IGNORECASE)
 
 
+# Evidence that something was tested, not that this pull request's own change ran and passed: runs on another head,
+# runs that used a sibling change's helper, calls counted with no verdict on the outcome, results carried over.
+NOT_THIS = re.compile(
+    r"(?:runs?|tests?|results?|evals?)(?: above)? (?:were|was|ran) (?:run )?on (?:the |a )?(?:combined|stacked|stack|other|"
+    r"sibling|integration|parent) (?:head|branch|change|stack|pr|pull request)"
+    r"|\bnot this (?:function|helper|tool|card|path|skill|hook|reader)\b"
+    r"|(?:do|does|did) not show (?:an? |the )?(?:agent|user|run) (?:using|calling|taking) (?:this|it)"
+    r"|(?:answer|output|outcome|result)s? quality (?:was |were |is )?(?:not|never) (?:scored|graded|judged|checked|measured)"
+    r"|not (?:the )?(?:answer|output|outcome) quality"
+    r"|\bno re-?runs?\b"
+    r"|\bno (?:real[- ]model |real |agent |live )?runs? (?:yet|covers?|of its own|for (?:it|this))\b"
+    r"|\bhas no (?:real[- ]model |real |agent |live )?run\b"
+    r"|\b(?:later|newer|which|those|they) (?:\w+ ){0,3}(?:change|changes|changed) no behaviou?r"
+    r"|\b(?:walk|runs?|tests?|checks?) ran before the (?:last|latest) (?:\w+ )?commits?"
+    r"|\b(?:did not|didn't|never) reach(?:ed)? (?:it|the (?:new |changed |shipped )?\w+)"
+    r"|\buntested in a (?:live|real) run", re.IGNORECASE)
+
+
+def tested_not_proved(body: str, cfg: dict) -> list[str]:
+    """With ships.this_pr_proof on: testing text that admits the evidence is not a passing run of this change."""
+    if not cfg.get("this_pr_proof"):
+        return []
+    out = []
+    for line in body.splitlines():
+        m = NOT_THIS.search(line)
+        if m:
+            out.append(f"BLOCK: the testing text shows that something was tested, not that this change ran and passed "
+                       f"(\"{m.group(0)}\"). Show a run on this pull request's head that takes the path it ships and met "
+                       "its outcome bar, with the verdict")
+    return list(dict.fromkeys(out))
+
+
 def local_only(files: list[str], pats: list[str]) -> bool:
     """Every file is local development tooling that never ships to a production service (ships.local_paths). Such a
     change is low risk and easy to prove on a local run, so it skips the spec and its approval."""
@@ -179,7 +217,7 @@ def borrowed(number: str, body: str, cfg: dict, shots_dir: str = "") -> list[str
     return [f"BLOCK: screenshots taken for {', '.join('#' + n for n in other)} are this pull request's proof: show the "
             "component this pull request changes against its own base, or add 'Screenshot reuse: <why it shows this change>'"]
 def check(files: list[str], body: str, cfg: dict) -> list[str]:
-    return calls(files, body, cfg) + _screens(files, body, cfg) + flag_excuses(files, body, cfg)
+    return calls(files, body, cfg) + _screens(files, body, cfg) + flag_excuses(files, body, cfg) + tested_not_proved(body, cfg)
 
 
 def _views(cfg: dict) -> list[str]:
