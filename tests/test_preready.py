@@ -1,4 +1,5 @@
 import os
+import subprocess
 
 from factory import preready
 
@@ -184,3 +185,23 @@ def test_a_gate_runs_as_ci_runs_it_with_functions_runner_temp_and_pipefail(tmp_p
     assert ok
     ok, lines = preready.run_gate(tmp_path, "echo first\nfalse | cat\necho never\n", "", 30)
     assert not ok and lines == ["first"]
+
+
+def test_a_gate_that_commits_in_a_temp_repository_passes_where_every_commit_is_signed(tmp_path, monkeypatch):
+    cfg = tmp_path / "gitconfig"
+    cfg.write_text("[commit]\n\tgpgsign = true\n[gpg]\n\tformat = ssh\n[user]\n\tsigningkey = /nonexistent/key.pub\n"
+                   "\tname = t\n\temail = t@example.invalid\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(cfg))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for k in [k for k in os.environ if k.startswith("GIT_CONFIG_KEY_") or k.startswith("GIT_CONFIG_VALUE_") or k == "GIT_CONFIG_COUNT"]:
+        monkeypatch.delenv(k)
+    step = "d=$(mktemp -d) && cd $d && git init -q . && touch x && git add x && git commit -q -m x"
+    assert subprocess.run(["bash", "-c", step], capture_output=True).returncode != 0   # signing really is on
+    ok, lines = preready.run_gate(tmp_path, step, ".", 60)
+    assert ok, lines
+
+
+def test_git_settings_already_in_the_environment_are_kept():
+    env = preready.ci_env("/t", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.autocrlf", "GIT_CONFIG_VALUE_0": "false"})
+    assert env["GIT_CONFIG_COUNT"] == "3" and env["GIT_CONFIG_KEY_0"] == "core.autocrlf"
+    assert (env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]) == ("commit.gpgsign", "false") and env["RUNNER_TEMP"] == "/t"

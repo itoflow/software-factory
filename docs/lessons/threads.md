@@ -99,3 +99,8 @@
 **What happened.** A design lane moved from one model family to another. The routing file was edited and the incoming thread was told to read a hand-off note, while the outgoing thread had already stood down. Nothing was lost that time, but nothing could have caught a loss: the new thread had nobody to ask.
 **Rule.** Hand a thread over warm. Both threads run at once with their own bus names, the outgoing one hands over and answers questions, and the routing changes only after both send "HANDOVER COMPLETE".
 **Check.** Prompt rule, in [factory-threads](../../skills/factory-threads/SKILL.md), under *Handing a thread to another agent*.
+
+### A restart locked the signing agent and a gate failed on every pull request
+**What happened.** After the machine restarted, the commit-signing agent stayed locked. One pre-ready gate's self-test makes a commit in a throwaway repository, and with signing on for every commit it failed the same way for every pull request, though nothing in them was wrong. The same restart also wiped a helper script one thread kept in its temp folder.
+**Rule.** Pre-ready gates run as CI runs them: commit and tag signing off, through git's environment settings, never a config file. Keep helper scripts somewhere that survives a restart.
+**Check.** `factory pre-ready` (preready.ci_env); the restart brief template.

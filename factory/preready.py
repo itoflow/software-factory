@@ -212,14 +212,26 @@ def findings(out: str, n: int = 8) -> list[str]:
     return [ln[:220] for ln in [x for x in out.splitlines() if x.strip() and not SECRET.search(x)][-n:]]
 
 
+def ci_env(tmp: str, base: dict | None = None) -> dict:
+    """The environment a gate sees: RUNNER_TEMP, and git with commit and tag signing off. CI machines do not sign. A
+    step whose self-test commits in a throwaway repository fails on a machine that signs every commit whenever the
+    signing agent is locked (after a restart, say). Git's environment settings are added after any already set."""
+    env = dict(os.environ if base is None else base, RUNNER_TEMP=tmp)
+    n = int(env.get("GIT_CONFIG_COUNT") or 0)
+    for i, key in enumerate(("commit.gpgsign", "tag.gpgsign")):
+        env[f"GIT_CONFIG_KEY_{n + i}"], env[f"GIT_CONFIG_VALUE_{n + i}"] = key, "false"
+    env["GIT_CONFIG_COUNT"] = str(n + 2)
+    return env
+
+
 def run_gate(wt: Path, cmd: str, sub: str, timeout: int) -> tuple[bool, list[str]]:
     """Run a step as CI's bash runs it: -e and pipefail, with RUNNER_TEMP pointing at a fresh temp folder, since a
-    step that writes its logs under RUNNER_TEMP otherwise writes to the filesystem root and fails."""
+    step that writes its logs under RUNNER_TEMP otherwise writes to the filesystem root and fails (see ci_env)."""
     try:
         with tempfile.TemporaryDirectory(prefix="pre-ready-") as tmp:
             r = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", cmd], cwd=wt / sub,
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                               errors="replace", timeout=timeout, env={**os.environ, "RUNNER_TEMP": tmp})
+                               errors="replace", timeout=timeout, env=ci_env(tmp))
     except subprocess.TimeoutExpired:
         return False, [f"timed out after {timeout} s"]
     except OSError as e:
