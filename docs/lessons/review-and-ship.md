@@ -252,5 +252,5 @@
 
 ### Size was only questioned for one kind of change
 **What happened.** The review bar asked numerical code for the smallest design, and nothing asked the same of anything else. A first step that added one table and one writer reached about 2,000 lines, most of them tests; another pull request passed 9,000. No one asked what the smallest version was until the owner saw the size.
-**Rule.** Every pull request shows its production, test, generated and migration lines, and a large one carries a subtraction pass: the single owner of each new rule, what was cut, and why the rest is the minimum. A very large one also needs a reviewer to confirm it cannot be split. Set the limits from your own merged pull requests.
-**Check.** `ship ready` with `ships.size`; the review bar template's "Size".
+**Rule.** Every pull request shows its production, test, generated, migration and docs lines, and a large one (production or test lines over your limits; generated, migration and docs lines never count) carries a subtraction pass: the single owner of each new rule, what was cut, and why the rest is the minimum. A very large one also needs a reviewer to confirm it cannot be split. Set the limits from your own merged pull requests.
+**Check.** `ship ready` once `ships.size` sets the limits (off by default); the review bar template's "Size".

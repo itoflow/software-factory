@@ -2,8 +2,9 @@
 
 A reviewer reads a large diff less carefully, and a large diff often carries plumbing a smaller design would not need.
 'ship ready' prints the added and removed lines in four parts: production (with its three largest files), test (with
-its ratio to production), generated (lock files, generated code and checked-in data), and migrations plus docs. The
-last three never trigger a gate. Two gates, off until ships.size sets them:
+its ratio to production), generated (lock files, generated code, and checked-in data files such as CSV), migrations, and
+docs. Generated, migration and docs lines never trigger a gate. Nothing prints and nothing blocks until ships.size sets
+the limits; a repository whose checked-in JSON is data adds it to generated_paths. Two gates:
 
 - Subtraction pass: production lines added, a new production file, test lines (over a ratio to production), or
   production plus test lines reach their limits. The body then needs a line 'Subtraction pass: <single owner of each new
@@ -17,15 +18,15 @@ from __future__ import annotations
 
 import re
 
-TEST = (r"(^|/)(tests?|__tests__|fixtures?|testdata|test-support|test_support)/|(^|/)(test_|conftest\.py$)"
-        r"|[._-](test|spec)[._]|_test\.(py|go)$")
-MIGRATION = r"(^|/)migrations?/"
+TEST = (r"(^|/)(tests?|__tests__|__fixtures__|fixtures?|test-fixtures?|testdata|test-support|test_support)/"
+        r"|(^|/)(test_|conftest\.py$)|\.(test|spec)[.-]|_test\.(py|go)$")
+MIGRATION = r"(^|/)(migrations?|alembic/versions)/"
 GENERATED = (r"(^|/)(pnpm-lock\.yaml|uv\.lock|bun\.lockb?|package-lock\.json|yarn\.lock|go\.sum|Cargo\.lock)$"
-             r"|\.snap$|(^|/)(generated|__generated__)/|[._]generated\.|\.gen(\.[a-z]+)?$|\.pb\.|_pb2\.py$"
-             r"|openapi[^/]*\.(json|ya?ml)$|\.(json|jsonl|csv|tsv|parquet)$")
+             r"|\.snap$|(^|/)(generated|__generated__)/|[._]generated\.|\.gen(\.[a-z]+)?$|_gen\.go$|\.pb\.|_pb2\.py$"
+             r"|openapi[^/]*\.(json|ya?ml)$|(^|/)llms(-full)?\.txt$|\.(jsonl|csv|tsv|parquet)$")
 DOCS = r"\.(md|mdx|rst)$"
-REASON = re.compile(r"^\W*subtraction pass\W*:\s*\S.{30,}", re.I | re.M)
-CLEARED = re.compile(r"^\W*size cleared by\W*:\s*\S.*#\d+", re.I | re.M)
+REASON = re.compile(r"^\W*subtraction pass\W*:[ \t]*\S.{30,}", re.I | re.M)      # the reason on the same line
+CLEARED = re.compile(r"^\W*size cleared by\W*:[ \t]*\S[^\n]*#\d+", re.I | re.M)
 
 
 def kind(path: str, cfg: dict | None = None) -> str:
@@ -55,7 +56,7 @@ def check(files: list[dict], body: str, cfg: dict) -> list[str]:
     lines = [f"LOC: production +{prod} -{s['prod'][1]}" + (f" (largest: {top})" if top else "")
              + f"; test +{test} -{s['test'][1]}" + (f" ({test / prod:.1f}x production)" if prod else "")
              + f"; generated +{s['generated'][0]} -{s['generated'][1]}"
-             + f"; migrations and docs +{s['migration'][0] + s['docs'][0]} -{s['migration'][1] + s['docs'][1]}"]
+             + f"; migrations +{s['migration'][0]} -{s['migration'][1]}; docs +{s['docs'][0]} -{s['docs'][1]}"]
     sub, clear = cfg.get("subtraction") or {}, cfg.get("clearance") or {}
     why = []
     if sub.get("prod") and prod >= sub["prod"]:
