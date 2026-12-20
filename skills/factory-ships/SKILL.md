@@ -53,6 +53,15 @@ watching (the launch step was seen working), done.
   what stalled. Every such PR also needs `Must not degrade:` (the behaviours
   that already worked, and how you rechecked them) and `After release:` (what
   real runs are read, by whom, for how long, and the way back).
+- With `ships.size` set, `ship ready` prints the pull request's lines in five
+  parts (production with its largest files, test with its ratio to
+  production, generated and checked-in data, migrations, docs) and blocks a
+  large one until the body has a line starting `Subtraction pass:`: the
+  single owner of each new table or rule, what you cut, the smallest version
+  you considered, and why this is the minimum. Over a higher limit it also
+  needs `Size cleared by: <who> #<message>` from a reviewer who agrees it
+  cannot be made smaller or split. Run the pass before the first review round,
+  so reviewers read the smaller diff.
 - A spec ask on the owner's list carries `Spec by: <family>` and
   `Cross-family review: <run name>` (or `<family>: <who read it>`), from a
   model family other than the author's. `factory sweep` takes one without it

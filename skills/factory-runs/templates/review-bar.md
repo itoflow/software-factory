@@ -12,6 +12,8 @@ For a FIX, propose the simplest change; removing code counts. Don't propose new 
 
 A path real users reach is not test tooling: fix those, and don't shrink the scope to dodge a real finding.
 
+**Size.** Read the production line count first and name what could be deleted or collapsed to one owner. A new table, state machine or rule copied into two languages or services is a FIX. So are tests whose coverage another test already gives: the same case with new values, or the same behaviour through mocks and again through a database. Tests that prove different things stay, such as an example beside a property test, or exact-answer, edge-case and scaling tests. When the pull request carries a subtraction-pass line, check that it is true.
+
 **Shared rules first (whole-repository concept-duplication sweep).** For each
 rule or domain concept the change adds or edits (how a record is opened, how a
 value or a time window is computed, which service handles a case, what counts
