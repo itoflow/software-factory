@@ -21,6 +21,12 @@ builder can upload it ('factory shots').
   - With ships.flag_excuse on, testing text that skips the walk because a flag is off locally, or that forces the flag
     on in a working copy and calls that proof, blocks. A flag off on a local run is a gap in the local run to fix, not a
     reason to skip the walk. A change to ships.local_paths (the local run's own tooling) is exempt: that is the fix.
+  - ships.walk_lines names lines a UI change's walk must carry, each answered with what was done on the screen and what happened ('none - <why>' when nothing of the kind is anywhere
+    on the changed screens; a skipped check goes on the 'not walked' line).
+    A screenshot cannot show a dead control: a redesign that passed many review rounds and screenshots still dropped
+    its "Show all" buttons and left nameless chart boxes that did nothing on hover. Lines such as "Drill-downs" (every
+    "Showing X of Y" or expander clicked, and what it opened) and "Unlabelled marks" (every chart mark without a label
+    hovered, focused, clicked and tapped, and what it showed) make the walk use the screen, not only look at it.
 All lists empty and flag_excuse off: the check is off. This checks the shape of the evidence; it cannot prove the walk happened.
 """
 from __future__ import annotations
@@ -37,6 +43,11 @@ IFACE_NO = re.compile(r"^\s*\**\s*interface-visible\s*:?\**\s*:?\s*no\b\s*[-:–
 LOOPBACK = re.compile(r"\b(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?", re.IGNORECASE)
 FENCE = re.compile(r"^\s*(?:```|~~~)", re.MULTILINE)
 ROW = re.compile(r"^\s*\|(.+)\|\s*$", re.MULTILINE)
+# Skipped work, not a finding: "did not respond" reports a dead control and passes; "did not hover" does not.
+SKIPPED = re.compile(r"\bnot (?:walked|tried|tested|checked|clicked|hovered|opened|done)\b|\bskipped\b|\buntested\b|\bn/a\b"
+                     r"|\bdid ?n[o']t (?:walk|try|test|check|click|hover|tap|open|focus)\b", re.IGNORECASE)
+# The line says what was done on the screen, not only what it looks like.
+ACTED = re.compile(r"\b(?:open|click|expand|tap|press|select|sort|switch|hover|focus|scroll|type|drag)\w*", re.IGNORECASE)
 NEXT = re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*\n]+\*\*\s*$)", re.MULTILINE)
 
 
@@ -74,6 +85,31 @@ def walk(body: str, n: int, cfg: dict) -> list[str]:
                    "code host; upload them with 'factory shots PR IMAGE...' and paste the tags it prints")
     if not ok:
         out.append(f"BLOCK: '{title}' has no screenshots embedded from the code host (badges and local paths do not count)")
+    return out
+
+
+def walk_lines(body: str, cfg: dict) -> list[str]:
+    """Each ships.walk_lines label as a line in the walk section, answered with at least a dozen characters."""
+    sec = section(body, cfg.get("walk_heading") or "Local stack walk")
+    if sec is None:
+        return []          # walk() already asks for the section
+    out = []
+    for label in cfg.get("walk_lines") or []:
+        # The answer sits on the label's own line: an empty label must not borrow the next line.
+        line = re.compile(r"^[ \t]*[-*+]?[ \t]*\**[ \t]*" + re.escape(label) + r"[ \t]*(?::\**|\**[ \t]*:)[ \t]*(\S.{11,})$",
+                          re.IGNORECASE | re.MULTILINE)
+        m = line.search(sec)
+        if not m:
+            out.append(f"BLOCK: the walk needs a '{label}:' line saying what was tried on the screen and what happened, "
+                       "or 'none - <why>'")
+        elif m.group(1).lower().startswith("none"):
+            continue       # none: nothing of the kind anywhere on the changed screens, old sections included
+        elif SKIPPED.search(m.group(1)):
+            out.append(f"BLOCK: '{label}:' says the check was skipped; do it, or put it on the 'not walked' line with the "
+                       "blocker")
+        elif not ACTED.search(m.group(1)):
+            out.append(f"BLOCK: '{label}:' describes the screen but names nothing done on it: say what was clicked, opened, "
+                       "hovered or tapped, and what happened")
     return out
 
 
@@ -159,7 +195,7 @@ def _screens(files: list[str], body: str, cfg: dict) -> list[str]:
     view = " or ".join(views)
     ui = [f for f in files if any(p.search(f) for p in ui_pats)]
     if ui:
-        return walk(body, len(ui), cfg)
+        return walk(body, len(ui), cfg) + walk_lines(body, cfg)
     user = [f for f in files if any(p.search(f) for p in user_pats)]
     if not user:
         return []

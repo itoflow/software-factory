@@ -98,6 +98,8 @@ watching (the launch step was seen working), done.
   prints tags to paste into the body. `ship ready` counts only images from the
   code host (`ships.ui_paths`, `ships.user_paths`). A change to a server other programs call
   (`ships.interface_paths`) shows real calls to a local run, not unit tests alone.
+  `ships.walk_lines` names lines a UI walk must carry, such as "Drill-downs" and
+  "Unlabelled marks": what was clicked, hovered and tapped, and what it did.
 - During a move from one runtime to another, list the pair in `ships.pairs`:
   `ship ready` then blocks a change to the old side alone unless the PR body
   says why the new side needs nothing.

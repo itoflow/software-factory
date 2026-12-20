@@ -92,3 +92,28 @@ def test_a_stacked_pull_request_shows_its_own_screenshots():
     assert proof.borrowed("43", top, {}) == []
     custom = "![s](https://github.com/o/r/blob/abc1234/ui-shots/9/a.png?raw=true)\n![s](https://github.com/o/r/blob/abc1234/ui-shots/10/b.png?raw=true)"
     assert proof.borrowed("11", custom, cfg, shots_dir="/ui-shots/")[0].startswith("BLOCK: screenshots taken for #9, #10")
+
+
+def test_a_ui_walk_carries_each_named_line():
+    cfg = dict(CFG, walk_lines=["Drill-downs", "Unlabelled marks"])
+    files = ["web/app/report.tsx"]
+    assert [x for x in proof.check(files, body(SHOT), cfg) if "line" in x] == [
+        "BLOCK: the walk needs a 'Drill-downs:' line saying what was tried on the screen and what happened, or 'none - <why>'",
+        "BLOCK: the walk needs a 'Unlabelled marks:' line saying what was tried on the screen and what happened, or 'none - <why>'"]
+    bare = SHOT + "\nDrill-downs: none\nUnlabelled marks: ok"
+    assert len(proof.check(files, body(bare), cfg)) == 2
+    used = SHOT + ("\n- **Drill-downs:** clicked Show all by 'Showing 10 of 13': lists all 13"
+                   "\n- **Unlabelled marks:** none - this screen has no chart")
+    assert proof.check(files, body(used), cfg) == []
+    skipped = SHOT + "\nDrill-downs: Show all on a cut list was not walked\nUnlabelled marks: hover and tap skipped here"
+    got = proof.check(files, body(skipped), cfg)
+    assert len(got) == 2 and all("was skipped" in x for x in got)
+    looked = SHOT + "\nDrill-downs: the list shows its first ten rows\nUnlabelled marks: the chart draws its bars"
+    got = proof.check(files, body(looked), cfg)
+    assert len(got) == 2 and all("names nothing done" in x for x in got)
+    dead = SHOT + "\nDrill-downs: clicked 'Showing 10 of 13': no control shows the rest\nUnlabelled marks: hovered the boxes; they did not respond"
+    assert proof.check(files, body(dead), cfg) == []                                 # findings, not skips
+    borrowed = SHOT + "\nDrill-downs:\nThe rest of this paragraph is prose about something else.\nUnlabelled marks:"
+    assert len(proof.check(files, body(borrowed), cfg)) == 2
+    assert proof.check(files, body(SHOT), CFG) == []                                  # no lines named: off
+    assert proof.check(["api/src/x.ts"], "User-visible: yes\n" + body(SHOT), cfg) == []   # only UI changes
