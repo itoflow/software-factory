@@ -16,6 +16,6 @@ Do this:
    first and tell the Router before any step.
 4. Re-arm only the timers you own. A helper script you kept in a temp folder is gone: rebuild it
    somewhere that survives a restart before you need it.
-5. No server or push slot was held at the restart. Ask whoever hands them out before you start a
-   local server or push to a shared repository.
+5. If your project hands out local servers or push slots, none was held at the restart: ask
+   their owner before you start a server or push.
 6. Send the Router one message: what you lost and what you do next. Then carry on.

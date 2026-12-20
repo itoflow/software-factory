@@ -195,9 +195,11 @@ def test_a_gate_that_commits_in_a_temp_repository_passes_where_every_commit_is_s
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     for k in [k for k in os.environ if k.startswith("GIT_CONFIG_KEY_") or k.startswith("GIT_CONFIG_VALUE_") or k == "GIT_CONFIG_COUNT"]:
         monkeypatch.delenv(k)
-    step = "d=$(mktemp -d) && cd $d && git init -q . && touch x && git add x && git commit -q -m x"
-    assert subprocess.run(["bash", "-c", step], capture_output=True).returncode != 0   # signing really is on
-    ok, lines = preready.run_gate(tmp_path, step, ".", 60)
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    step = "git init -q . && touch x && git add x && git commit -q -m x"
+    assert subprocess.run(["bash", "-c", step], cwd=tmp_path / "a", capture_output=True).returncode != 0   # signing is on
+    ok, lines = preready.run_gate(tmp_path, step, "b", 60)
     assert ok, lines
 
 

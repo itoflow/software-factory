@@ -102,5 +102,5 @@
 
 ### A restart locked the signing agent and a gate failed on every pull request
 **What happened.** After the machine restarted, the commit-signing agent stayed locked. One pre-ready gate's self-test makes a commit in a throwaway repository, and with signing on for every commit it failed the same way for every pull request, though nothing in them was wrong. The same restart also wiped a helper script one thread kept in its temp folder.
-**Rule.** Pre-ready gates run as CI runs them: commit and tag signing off, through git's environment settings, never a config file. Keep helper scripts somewhere that survives a restart.
+**Rule.** When `factory pre-ready` runs a gate on your machine, it turns commit and tag signing off for that run only, through git's environment settings (never a config file), so the throwaway commits and tags a self-test makes do not need the signing agent. Keep helper scripts somewhere that survives a restart.
 **Check.** `factory pre-ready` (preready.ci_env); the restart brief template.
