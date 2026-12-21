@@ -106,15 +106,19 @@ answer, or to the same answer with less waste?
 - **A stronger model directs; the smallest model reads.** The director picks
   runs, asks follow-ups, groups what comes back and checks it. The readers go
   through the raw traces, which are too long to pay a stronger model to read,
-  and return exact quotes with step numbers and one plain sentence each.
+  and return exact quotes with step numbers and one plain sentence each. Use
+  only traces cleared for the reader's model, and keep the quotes in a
+  restricted report; what you share carries counts.
 - **The first pass names nothing.** Pick runs at random, not because a known
   fault is in them. Give readers no category list, example findings, known
   faults or open issues.
-- **Code checks the evidence, not the label.** Drop a finding when its quote is
-  not in the step it cites. Never drop one because it fits no category.
+- **Check the evidence, not the label.** Compare each quote with the step it
+  cites, in code if you can, and drop the finding when it is not there. Never
+  drop one because it fits no category. The factory ships no quote checker.
 - **Name and count second.** The director names groups from the findings. Fresh
-  readers then re-read the whole cohort for each group, without being told how
-  common it should be, and report X of N with the runs that show the opposite.
+  readers then check every readable trace in the cohort for each group, without
+  being told how common it should be. Report X of N read, beside the coverage,
+  with the runs that show the opposite.
 - **Measure what the readers missed.** The director reads a few raw stretches,
   chosen at random, and reports what the readers left out there.
 

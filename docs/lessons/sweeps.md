@@ -52,8 +52,8 @@
 
 ### Trace readers were told what to find
 **What happened.** We designed a search of agents' reasoning traces around six fixed fault categories, and the script that checked each quote also refused any finding outside those six. A real, quoted finding of a new kind would have been thrown away as invalid. The owner caught the narrow mandate; no check did.
-**Rule.** The first pass is open: runs picked at random, and no categories, examples or known faults in the readers' brief. A stronger model directs and the smallest model reads the raw traces. Groups are named afterwards and counted by fresh readers.
-**Check.** The quote check tests only the evidence on a first pass. The rest is a prompt rule in `factory-sweeps`.
+**Rule.** The first pass is open, and a finding is dropped only when its quote is not in the trace. Steps: "Reading traces for what you did not expect" in [factory-sweeps](../../skills/factory-sweeps/SKILL.md).
+**Check.** Prompt rule.
 
 ### A cap that never fired
 **What happened.** The disk kept filling on busy build nights. The clean-up job capped the build cache, but the cache refilled between runs to just under the cap and never reached it. Unused container volumes, which the job never touched, held five times more.
