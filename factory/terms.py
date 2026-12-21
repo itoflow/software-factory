@@ -7,6 +7,7 @@ simple formula ("holding weight - benchmark weight") often beats a new word.
 
 ships.terms lists what to look for: [{"pattern": regex, "say": what to write instead}, ...]. For each added line in a
 file under ships.ui_paths or ships.user_paths (test files excluded), each matching entry prints a NOTE with the line.
+Code comment lines are skipped; a heading in a prose file is not.
 It never blocks: whether a word is right is a reviewer's call (the review bar's "Standard terms"). Empty: off.
 """
 from __future__ import annotations
@@ -14,6 +15,10 @@ from __future__ import annotations
 import re
 
 TEST_FILE = re.compile(r"(\.test\.|\.spec\.|_test\.|/tests?/|(^|/)test_[^/]*\.py$|fixtures?/)")
+# A code comment is read by developers, not users. In prose files a leading # is a heading, which users do read.
+COMMENT = re.compile(r"^\s*(?://|/?\*)")
+HASH_COMMENT = re.compile(r"^\s*#")
+PROSE = re.compile(r"\.(?:md|mdx|txt|rst|html?)$")
 CAP = 25
 
 
@@ -32,6 +37,8 @@ def check(files: list[dict], cfg: dict) -> list[str]:
         if not name or f.get("status") == "removed" or TEST_FILE.search(name) or not any(p.search(name) for p in paths):
             continue
         for ln in added(f.get("patch")):
+            if COMMENT.match(ln) or (HASH_COMMENT.match(ln) and not PROSE.search(name)):
+                continue
             for rx, say in rules:
                 if rx.search(ln):
                     hits.append(f"  {name.rsplit('/', 1)[-1]}: {ln.strip()[:200]}" + (f"  ({say})" if say else ""))

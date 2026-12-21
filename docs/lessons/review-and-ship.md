@@ -268,4 +268,4 @@
 ### Plain English invented words the readers did not know
 **What happened.** Agents told to write plain English and avoid jargon wrote an investment report full of phrases they had coined, with figures given in "points against the benchmark". Its readers are investment professionals; the first one to read it could not tell what the terms meant and expected the field's own words: active weight, active return, return contribution, and figures in percent or basis points.
 **Rule.** Plain English cuts filler and vague prose. It keeps the standard terms of the reader's field, and where none fits, it shows the formula ("holding weight - benchmark weight") rather than coining a word.
-**Check.** The review bar template's "Standard terms"; `ship ready` notes added lines that match `ships.terms`.
+**Check.** The review bar template's "Standard terms"; `ship ready` notes added lines that match `ships.terms`. It skips code comments, which only developers read: on the first real pull request they were most of the notes. Headings in prose files still count.
