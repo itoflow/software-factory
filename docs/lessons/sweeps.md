@@ -47,7 +47,7 @@
 
 ### A patch shipped while its replacement was ready
 **What happened.** One lane released a tactical patch for a fault while another lane had a structural fix for the same fault built and in review. The patch would be rewritten days later: two reviews, two releases and two rounds of testing for one change. Each lane saw only its own work.
-**Rule.** The Planner owns the view across lanes. When a structural fix is built or due within days, every overlapping patch, manual fix or release that it rewrites folds into the structural pull request and closes. Ship the patch alone only when users suffer each day without it, and say what a day costs.
+**Rule.** The Planner owns the view across lanes. When a structural fix for the same fault is open as a pull request, the Planner links the two, confirms the structural fix's expected ship date with its owner, and tells the patch's owner and Release. The patch folds into the structural pull request and closes, and Release holds it. The patch ships alone only when users are seen to suffer each day without it, and the harm until the expected ship date costs more than a second review, release and test round.
 **Check.** Prompt rule in the Planner's charter.
 
 ### A cap that never fired
