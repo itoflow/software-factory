@@ -97,6 +97,27 @@ read a rate only beside that coverage. Count every runtime's runs through the
 same counting code: two copies of a counter drift, and one of them ends up
 blind to a runtime.
 
+### Reading traces for what you did not expect
+
+Counters find only the waste you already named. To find the rest, read the
+agent's reasoning with an open question: what would have got it to a better
+answer, or to the same answer with less waste?
+
+- **A stronger model directs; the smallest model reads.** The director picks
+  runs, asks follow-ups, groups what comes back and checks it. The readers go
+  through the raw traces, which are too long to pay a stronger model to read,
+  and return exact quotes with step numbers and one plain sentence each.
+- **The first pass names nothing.** Pick runs at random, not because a known
+  fault is in them. Give readers no category list, example findings, known
+  faults or open issues.
+- **Code checks the evidence, not the label.** Drop a finding when its quote is
+  not in the step it cites. Never drop one because it fits no category.
+- **Name and count second.** The director names groups from the findings. Fresh
+  readers then re-read the whole cohort for each group, without being told how
+  common it should be, and report X of N with the runs that show the opposite.
+- **Measure what the readers missed.** The director reads a few raw stretches,
+  chosen at random, and reports what the readers left out there.
+
 When the owner spots a waste first, add it as a counter with
 `caught_by = "owner"`. The section's last line counts how many counters the
 owner caught first and how many the digest did: the digest is working when the
