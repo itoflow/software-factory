@@ -45,6 +45,11 @@
 **Rule.** Hand cross-linking to a Planner thread, on a timer, with the raw traffic.
 **Check.** `factory digest` from cron writes new bus traffic (and new pull requests) to a file and sends the Planner one fixed line.
 
+### A patch shipped while its replacement was ready
+**What happened.** One lane released a tactical patch for a fault while another lane had a structural fix for the same fault built and in review. The patch would be rewritten days later: two reviews, two releases and two rounds of testing for one change. Each lane saw only its own work.
+**Rule.** The Planner owns the view across lanes. When a fix that replaces the patch is an open pull request with an expected ship date its owner has confirmed, the Planner links the two and tells the patch's owner and Release. The patch folds into the replacing pull request and closes. Release may let it ship alone only when the request shows harm users suffer each day, states what waiting until the confirmed date costs, and explains why that exceeds a second review, release and test round.
+**Check.** Prompt rule in the Planner's charter.
+
 ### A cap that never fired
 **What happened.** The disk kept filling on busy build nights. The clean-up job capped the build cache, but the cache refilled between runs to just under the cap and never reached it. Unused container volumes, which the job never touched, held five times more.
 **Rule.** Before tuning a limit, measure what fills the disk, by kind. Remove a new kind of data only with the owner's word, with a dry run first.

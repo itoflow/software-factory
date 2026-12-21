@@ -27,6 +27,14 @@ lanes, keep the parked list and the "delete later" list, and notice patterns,
 for example the third fix on one mechanism in a week. It defines studies and
 hands them to the Router; it doesn't run them.
 
+Because it sees every lane, it also catches a patch that will be rewritten:
+when a fix that replaces the patch is an open pull request with an expected
+ship date its owner has confirmed, the Planner links the two and tells the
+patch's owner and Release. Unless Release grants the exception in
+[the lesson](../lessons/sweeps.md#a-patch-shipped-while-its-replacement-was-ready),
+the patch's owner moves anything still needed into the replacing pull request
+and closes the patch.
+
 A check keeps this honest: with `keep_informed = { planner = <hours> }`
 in the config, the Router's sweep warns when the Router hasn't sent the
 Planner anything for that long. A reminder in a prompt kept lapsing before that
