@@ -131,10 +131,11 @@ answer, or to the same answer with less waste?
 - **Count what nobody read.** A reader can fail halfway and its trace still
   looks read. Before the first pass, save the list of traces that qualify, the
   rule that made it, and the picks with their random seed; the count uses the
-  same list. Each reader's reply names the steps it was given, even when it
-  found nothing. For both passes, report how many traces qualified, were
-  picked, and were read in full or in part, with the steps missing from every
-  reply. Only traces with no missing steps count in N.
+  same list. Each reader's reply names the steps it actually read, those with
+  no finding too; compare that with the steps you gave it. For both passes,
+  report how many traces qualified, were picked, and were read in full or in
+  part, with the steps missing from every reply. Only traces with no missing
+  steps count in N.
 - **Measure what the readers missed.** The director reads a few raw stretches,
   chosen at random, and reports what the readers left out there.
 
