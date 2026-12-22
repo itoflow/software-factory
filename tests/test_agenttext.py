@@ -150,15 +150,18 @@ def test_a_task_recipe_blocks_until_someone_else_clears_it():
     on = CFG | {"agent_text_recipes": True}
     body = "Held-out prompts: 5 prompts from the evals thread" + TAIL
     recipe = [f("skills/plan.md", "+// When daily readings are short, follow the archive\n+// skill to read monthly ones.", additions=2)]
-    plan = [f("skills/x/templates/one_question.json", '+{"goal": "x"}', status="added")]
+    half_edited = [f("skills/plan.md", "@@ -1,2 +1,2 @@\n When daily readings are short,\n-name the missing days.\n+read the monthly archive.")]
+    far_apart = [f("skills/plan.md", "@@ -1 +1 @@\n+When daily readings are short,\n@@ -40 +40 @@\n+read the monthly archive.")]
+    already_there = [f("skills/plan.md", "@@ -1 +1,2 @@\n When daily readings are short, read the archive.\n+Keep answers short.")]
     general = [f("skills/plan.md", "+Before you stop on a gap, name what is missing and list the alternatives you checked.")]
 
     def blocked(files, extra="", cfg=on):
         return any(ln.startswith("BLOCK") for ln in agenttext.check(files, body + extra, cfg))
 
-    for files in (recipe, plan):
+    for files in (recipe, half_edited):
         assert blocked(files)
         assert blocked(files, "\nTask recipe cleared by: none")
         assert not blocked(files, "\nTask recipe cleared by: the evals thread, holds on 4 unrelated tasks")
         assert not blocked(files, cfg=CFG)
-    assert not blocked(general)
+    for files in (general, far_apart, already_there):
+        assert not blocked(files)

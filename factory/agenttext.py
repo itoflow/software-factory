@@ -12,10 +12,9 @@ on every other prompt. For a pull request that adds agent text (paths in ships.a
   3. BLOCKs unless the body has a line starting 'Held-out prompts:' that names runs on prompts the builder did
      not tune against, and who wrote them. When that line says none or not run, it BLOCKs unless another line
      starts 'Held-out reader:' and names a reader who did not build the change;
-  4. with ships.agent_text_recipes on, BLOCKs a task recipe: a new file under a templates/ folder, or a sentence that
-     says what to do when a given input is short, missing or failing. That teaches the answer for one kind of task;
-     the agent should work it out from a general rule. A line starting 'Task recipe cleared by:' that names a reader
-     who did not build it clears a false hit.
+  4. with ships.agent_text_recipes on, BLOCKs a sentence that says what to do when a given input is short, missing or
+     failing. That is often the answer for one kind of task, which the agent should work out from a general rule. A
+     line starting 'Task recipe cleared by:' that names a reader who did not build it clears a false hit.
 
 The warnings are heuristics: they point a reader at lines and do not judge them. A crash blocks (see ships.py).
 Input is the list of changed files as the GitHub files API returns them (filename, status, additions, patch).
@@ -80,22 +79,38 @@ RECIPE = re.compile(
     r"|\b" + _DO + r"\b[^.;]{3,80}\b(?:when|if)\b[^.;:]{0,60}\b" + _LACK + r"\b", re.I)
 
 
-def recipe_lines(text: list[tuple[str, str]], new_files: list[str], body: str) -> list[str]:
-    by_file: dict[str, list[str]] = {}
-    for name, ln in text:  # a sentence often wraps, so join each file's added lines before splitting them
-        by_file.setdefault(name, []).append(ln.lstrip("/#*-> ").strip())
-    out = [f"  TASK RECIPE? new starter plan {n.rsplit('/', 1)[-1]}" for n in new_files if re.search(r"(^|/)templates/", n)]
-    for name, lines in by_file.items():
-        for s in re.split(r"(?<=[.;!?])\s+", " ".join(lines)):
-            if m := RECIPE.search(s):
-                at = max(0, m.start() - 20)
-                out.append(f"  TASK RECIPE? {name.rsplit('/', 1)[-1]}: {s[at:at + 220]}")
+def recipe_sentences(patch: str | None) -> list[str]:
+    """Sentences on the new side of a patch that match RECIPE on an added line. A sentence often wraps and an edit may
+    touch only half of it, so unchanged lines count as context; a hunk, blank line, heading or list item starts afresh."""
+    blocks: list[list[tuple[bool, str]]] = [[]]
+    hits: list[str] = []
+    for raw in (patch or "").splitlines():
+        line = raw[1:].strip()
+        if raw.startswith(("@@", "+++", "---")) or not line or re.match(r"([-*#]|\d+\.)\s", line):
+            blocks.append([])
+        if raw[:1] in ("+", " ") and not raw.startswith("+++") and line:
+            blocks[-1].append((raw[0] == "+", line.lstrip("/#*-> ").strip()))
+    for block in blocks:
+        joined, new = "", []
+        for is_new, line in block:
+            if is_new:
+                new.append((len(joined), len(joined) + len(line)))
+            joined += line + " "
+        for s in re.finditer(r"\S.*?(?:[.;!?](?=\s)|$)", joined):
+            m = RECIPE.search(s.group())
+            if m and any(a < s.start() + m.end() and s.start() + m.start() < b for a, b in new):
+                hits.append(s.group()[max(0, m.start() - 20):][:220])
+    return hits
+
+
+def recipe_lines(recipes: list[tuple[str, str]], body: str) -> list[str]:
     cleared = body_line(body, "task recipe cleared by")
-    if not out or (cleared and not NO_RUNS.match(cleared)):
+    if not recipes or (cleared and not NO_RUNS.match(cleared)):
         return []
-    return out[:8] + ["BLOCK: the agent text above gives the answer for one kind of task. Delete it and fix the general cause "
-                      "(the tool's result, the data, a rule that holds for any task). If it is general, someone who did not "
-                      "build it says so in a PR-body line starting 'Task recipe cleared by:'."]
+    return [f"  TASK RECIPE? {name.rsplit('/', 1)[-1]}: {s}" for name, s in recipes[:8]] + [
+        "BLOCK: the agent text above may give the answer for one kind of task. Delete it and fix the general cause "
+        "(the tool's result, the data, a rule that holds for any task). If it is general, someone who did not "
+        "build it says so in a PR-body line starting 'Task recipe cleared by:'."]
 
 
 def body_line(body: str, tag: str) -> str | None:
@@ -131,17 +146,17 @@ def check(files: list[dict], body: str, cfg: dict) -> list[str]:
     allow = COMMON | {w.upper() for w in cfg.get("agent_text_allow", [])}
     numbers = {x for f in files if TEST_FILE.search(f["filename"]) for ln in added(f.get("patch"))
                for x in re.findall(NUMBER, ln) if len(x.replace(".", "")) >= 2}
-    text, unread, new_files = [], [], []
+    text, unread, recipes = [], [], []
     for f in files:
         name = f["filename"]
         if TEST_FILE.search(name) or f.get("status") == "removed":
             continue
         if any(p.search(name) for p in paths):
             lines = [ln for ln in added(f.get("patch")) if ln.strip()]
-            if f.get("status") == "added":
-                new_files.append(name)
+            recipes += [(name, s) for s in recipe_sentences(f.get("patch"))]
         elif any(p.search(name) for p in tools):
             lines = description_lines(f.get("patch"))
+            recipes += [(name, s) for s in recipe_sentences("".join("+" + ln + "\n" for ln in lines))]
         else:
             continue
         if not f.get("patch") and (f.get("additions") or 0) > 0:
@@ -164,7 +179,7 @@ def check(files: list[dict], body: str, cfg: dict) -> list[str]:
         out.append(f"WARN: {warned} added agent-text line(s) look fitted to particular prompts or tests. "
                    "Generalise them, or say why in the Held-out prompts line.")
     if cfg.get("agent_text_recipes"):
-        out += recipe_lines(text, new_files, body)
+        out += recipe_lines(recipes, body)
     held = body_line(body, "held-out prompts")
     traces = body_line(body, "traces read")
     if held is None:
