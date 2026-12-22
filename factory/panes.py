@@ -26,10 +26,11 @@ import time
 # pane still is. Case matters: some CLIs print a lowercase "esc to cancel" footer on every idle screen.
 LEAD = r"^[ \t\xa0│┃|▌▐>❯›•]*(?:\d+\.\s+)?"
 HINTS = r"(?:[^\"'`“”‘’·\n]{0,40}·\s*){0,3}"
+FORM_TITLE = r"MCP server [“\"][^”\"\n]{1,60}[”\"] requests your input"   # a tool server's question form
 DIALOG_RE = re.compile(
     LEAD + HINTS + r"(?:Enter to (?:confirm|save)|enter Confirm|Esc to cancel|Press enter to (?:confirm|continue))"
     r"|" + LEAD + r"[^\n\"'`“”]{0,60}\((?:Enter to confirm|Esc to cancel)\)\s*$"  # a title: "Select model (Esc to cancel)"
-    r"|" + LEAD + r"MCP server [“\"][^”\"\n]{1,60}[”\"] requests your input\s*$"  # a tool server's question form
+    r"|" + LEAD + FORM_TITLE + r"\s*$"
     r"|" + LEAD + HINTS + r"esc to answer later\s*$"
     r"|" + LEAD + r"(?:Do you want to (?:proceed|make|allow|run)|Would you like to (?:run|make|allow|proceed)"
     r"|Run this command\?|Requesting permission|Allow (?:this|command|once)|Yes,? (?:and )?(?:always )?allow"
@@ -192,7 +193,7 @@ KINDS = tuple((kind, re.compile(LEAD + "(?:" + rx.replace(" ", WRAP) + ")", re.M
     ("picker", r"(Select (?:model|reasoning effort))\s*(?:\(Esc to cancel\))?\s*$"),
     ("tool permission", r"Do you want to (?:proceed|make|allow|run)|Would you like to (?:run|make|allow|proceed)|Run this command\?"
                         r"|Requesting permission|Allow execution of:|Allow (?:this|command|once)|Approve\?"),
-    ("question form", r"MCP server [“\"][^”\"\n]{1,60}[”\"] requests your input"),
+    ("question form", FORM_TITLE),
     ("sign-in", r"Paste the authorization code"),
     ("confirmation", r".{0,80}[(\[](?:y/n|Y/n|y/N)[)\]]\s*:?\s*$"),
 ))
