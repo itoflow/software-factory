@@ -50,6 +50,11 @@
 **Rule.** The Planner owns the view across lanes. When a fix that replaces the patch is an open pull request with an expected ship date its owner has confirmed, the Planner links the two and tells the patch's owner and Release. The patch folds into the replacing pull request and closes. Release may let it ship alone only when the request shows harm users suffer each day, states what waiting until the confirmed date costs, and explains why that exceeds a second review, release and test round.
 **Check.** Prompt rule in the Planner's charter.
 
+### Trace readers were told what to find
+**What happened.** We designed a search of agents' reasoning traces around six fixed fault categories, and the script that checked each quote also refused any finding outside those six. A real, quoted finding of a new kind would have been thrown away as invalid. The owner caught the narrow mandate; no check did. In the first open pass, 197 of 262 kept findings fitted none of the six. The quote check still refused 55, 42 of them only because the reader had named the wrong tool beside a correct quote. A checked quote did not make its label right either: one label was wrong in all five cases someone read.
+**Rule.** The first pass is open. A finding stands on its evidence, not on its label. Steps: "Reading traces for what you did not expect" in [factory-sweeps](../../skills/factory-sweeps/SKILL.md).
+**Check.** Prompt rule.
+
 ### A cap that never fired
 **What happened.** The disk kept filling on busy build nights. The clean-up job capped the build cache, but the cache refilled between runs to just under the cap and never reached it. Unused container volumes, which the job never touched, held five times more.
 **Rule.** Before tuning a limit, measure what fills the disk, by kind. Remove a new kind of data only with the owner's word, with a dry run first.

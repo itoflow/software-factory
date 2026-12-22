@@ -98,6 +98,43 @@ read a rate only beside that coverage. Count every runtime's runs through the
 same counting code: two copies of a counter drift, and one of them ends up
 blind to a runtime.
 
+### Reading traces for what you did not expect
+
+Counters find only the waste you already named. To find the rest, read the
+agent's reasoning with an open question: what would have got it to a better
+answer, or to the same answer with less waste?
+
+- **A stronger model directs; the smallest model reads.** The director picks
+  runs, asks follow-ups, groups what comes back and checks it. The readers go
+  through the raw traces, which are too long to pay a stronger model to read,
+  and return exact quotes with step numbers and one plain sentence each. Use
+  only traces cleared for the reader's model, and keep the quotes in a
+  restricted report; what you share carries counts.
+- **The first pass names nothing.** Pick runs at random, not because a known
+  fault is in them. Give readers no category list, example findings, known
+  faults or open issues.
+- **Check the evidence, not the label.** A finding stands when its trace is in
+  the cohort and its quote is in the step it cites. Check that in code if you
+  can; the factory ships no quote checker. Never drop a finding because it fits
+  no category. When only the tool it names is wrong, take the tool from the
+  record or leave the field empty, and keep the finding if it still holds.
+- **A true quote can carry a false label.** Before you report a group, the
+  director reads five of its findings in the trace. A label that is mostly
+  wrong is dropped or counted again.
+- **Readers answer; a script saves.** Have each reader return its findings as
+  its reply. A reader that writes its own file can stop the whole run at a
+  permission prompt.
+- **Name and count second.** The director names groups from the findings. Fresh
+  readers then check every readable trace in the cohort for each group, without
+  being told how common it should be. Report X of N read, with the runs that
+  show the opposite.
+- **Count what nobody read.** A reader can fail halfway and its trace still
+  looks read. For each pass, list the traces that qualified, were picked, were
+  read in full and were read in part, with the steps no reader answered for.
+  Say how you picked them. Only traces read in full count in N.
+- **Measure what the readers missed.** The director reads a few raw stretches,
+  chosen at random, and reports what the readers left out there.
+
 When the owner spots a waste first, add it as a counter with
 `caught_by = "owner"`. The section's last line counts how many counters the
 owner caught first and how many the digest did: the digest is working when the
