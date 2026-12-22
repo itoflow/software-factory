@@ -4,7 +4,10 @@ Each pass:
   1. Mail: a thread with unread bus mail older than nudge_after_s and an idle
      pane gets one fixed line typed in, never the message itself. At most one
      nudge per thread per nudge_cooldown_s. Mail stuck longer than
-     stuck_alert_s gets a bus alert to the Router.
+     stuck_alert_s gets a bus alert to the Router; the Router's own stuck mail
+     goes to the owner as a notification. A pane left scrolled back takes no
+     keys: once nobody has touched it for leave_scroll_after_s, it returns to
+     the live view and gets the nudge.
   2. Blocked panes: a pane on a permission menu or dialog for dialog_after_s
      gets a tier-1 row on the owner's attention view (only the owner answers
      permission prompts) and the Router one bus alert, again after dialog_realert_s while it stays blocked. The
@@ -88,13 +91,14 @@ def notify(title: str, text: str) -> None:
 
 class Watcher:
     def __init__(self, cfg, capture_fn=None, windows_fn=None, send_fn=None, notify_fn=None, clock=None, dry_run=False,
-                 free_gb_fn=None, kill_fn=None, mode_fn=None):
+                 free_gb_fn=None, kill_fn=None, mode_fn=None, leave_scroll_fn=None):
         self.cfg = cfg
         self.kill = kill_fn or (lambda target: _tmux("kill-window", "-t", target, check=False).returncode == 0)
         self.capture = capture_fn or (lambda target: panes.capture(target, ansi=True))
         self.windows = windows_fn or (lambda: windows(cfg.session))
         self.send = send_fn or panes.type_line
         self.copy_mode = mode_fn or panes.in_copy_mode
+        self.leave_scroll = leave_scroll_fn or panes.leave_stale_scroll
         self.notify = notify_fn or (notify if cfg["watch"].get("notify", True) else (lambda *a: None))
         self.clock = clock or time.time
         self.dry = dry_run
@@ -118,6 +122,22 @@ class Watcher:
         self.log.append(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock())) + " " + line)
 
     # ---- 1. mail
+    def nudge(self, target: str, line: str) -> str | None:
+        """Type one line into an idle pane. Returns why it could not."""
+        after = self.cfg["watch"]["leave_scroll_after_s"]
+        try:
+            if after and self.copy_mode(target) and self.leave_scroll(target, after):
+                self.say(f"LEFT-SCROLL {target}")
+            fresh = self.capture(target)   # the pane may have changed since the pass looked: a draft, a new turn
+            if panes.state(fresh) != "idle":
+                return "its pane is no longer idle"
+            panes.safe_send(target, line, capture_fn=lambda _t: fresh, mode_fn=self.copy_mode, type_fn=self.send)
+        except panes.Refused as e:
+            return "its pane is scrolled back" if e.code == 3 else e.message.splitlines()[0]
+        except (subprocess.SubprocessError, OSError) as e:   # the window closed between capture and send
+            return f"typing failed ({type(e).__name__})"
+        return None
+
     def mail(self, threads, live) -> None:
         b = self.cfg["bus"]
         now = self.clock()
@@ -135,20 +155,27 @@ class Watcher:
             else:
                 st = panes.state(self.pane(t.window))
                 if st == "idle":
-                    if now - self.state.get(f"nudge:{name}", 0) >= b["nudge_cooldown_s"]:
-                        if not self.dry:
-                            self.send(f"{self.cfg.session}:{t.window}", nudge_line(name))
+                    if now - self.state.get(f"nudge:{name}", 0) < b["nudge_cooldown_s"]:
+                        continue
+                    reason = None if self.dry else self.nudge(f"{self.cfg.session}:{t.window}", nudge_line(name))
+                    if reason is None:
                         self.state[f"nudge:{name}"] = now
                         self.say(f"NUDGE {name} unread={g['unread']}")
-                    continue
-                reason = f"its pane is {st}"
-            if name == self.cfg["router"]["name"] or age < b["stuck_alert_s"]:
+                        continue
+                    self.say(f"NUDGE-REFUSED {name}: {reason}")
+                else:
+                    reason = f"its pane is {st}"
+            if age < b["stuck_alert_s"]:
                 continue
             if now - self.state.get(f"stuck:{name}", 0) < b["stuck_alert_cooldown_s"]:
                 continue
             self.state[f"stuck:{name}"] = now
             self.say(f"STUCK-MAIL {name}: {reason}")
-            if not self.dry:
+            if self.dry:
+                continue
+            if name == self.cfg["router"]["name"]:   # mail to the Router about the Router would sit in the same box
+                self.notify("Router not reading", f"{g['unread']} unread for {int(age // 60)} min; {reason}.")
+            else:
                 bus.send(self.cfg.db, self.cfg["router"]["name"],
                          f"Mail stuck: {name} has {g['unread']} unread for {int(age // 60)} min; {reason}. "
                          "Look for a draft in its input box, a dialog, or a closed window.", sender=WHO)

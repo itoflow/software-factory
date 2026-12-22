@@ -102,6 +102,23 @@ def test_safe_send_refuses_a_scrolled_pane():
     assert e.value.code == 3
 
 
+@pytest.mark.parametrize("clients,left", [
+    ("@1 1000\n@2 9990\n", True),    # the terminal on this window was last touched long ago; the busy one shows another
+    ("@1 1000\n@1 9990\n", False),   # somebody is reading it in a second terminal
+    ("", True),                       # nobody is attached
+])
+def test_a_scroll_is_left_only_when_nobody_is_reading(monkeypatch, clients, left):
+    calls = []
+
+    def fake_run(cmd, **_):
+        calls.append(cmd[1])
+        return panes.subprocess.CompletedProcess(cmd, 0, {"display-message": "@1\n", "list-clients": clients}.get(cmd[1], ""), "")
+
+    monkeypatch.setattr(panes.subprocess, "run", fake_run)
+    assert panes.leave_stale_scroll("s:w", 1800, now=10_000) is left
+    assert ("copy-mode" in calls) is left and "send-keys" not in calls
+
+
 def test_safe_send_refuses_a_missing_pane():
     with pytest.raises(panes.Refused) as e:
         _send(None)

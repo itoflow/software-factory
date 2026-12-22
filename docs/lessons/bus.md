@@ -40,6 +40,18 @@ goes to the Router when it sits too long.
 **Check.** `factory watch` nudges idle panes after two minutes and alerts the
 Router after an hour.
 
+### A scrolled pane cut the Router off for hours
+**What happened.** Someone scrolled back in the Router's window and walked away. A
+scrolled pane takes no messages, so every notice was refused, and nothing was
+logged. Forty messages, merge requests among them, waited more than two hours at an
+empty prompt until another thread noticed. The Router is where stuck-mail alerts go,
+so no alert could name the Router.
+**Rule.** Log every refusal with its reason. A block nobody is using ends by itself.
+The part that receives the alerts needs another way to be reported.
+**Check.** `factory watch` returns a scrolled pane to its live view once no terminal
+on it was touched for 30 minutes, logs `NUDGE-REFUSED`, and tells the owner when the
+Router's own mail is stuck.
+
 ### Long hand-offs went stale before anyone read them
 **What happened.** A long hand-off repeated what the spec already said, and was
 out of date when read. Most messages ran long.
