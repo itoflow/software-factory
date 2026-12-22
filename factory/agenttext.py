@@ -85,10 +85,12 @@ def recipe_sentences(patch: str | None) -> list[str]:
     blocks: list[list[tuple[bool, str]]] = [[]]
     hits: list[str] = []
     for raw in (patch or "").splitlines():
+        if raw.startswith("-"):
+            continue
         line = raw[1:].strip()
-        if raw.startswith(("@@", "+++", "---")) or not line or re.match(r"([-*#]|\d+\.)\s", line):
+        if raw.startswith("@@") or not line or re.match(r"([-*#]|\d+\.)\s", line):
             blocks.append([])
-        if raw[:1] in ("+", " ") and not raw.startswith("+++") and line:
+        if raw[:1] in ("+", " ") and line:
             blocks[-1].append((raw[0] == "+", line.lstrip("/#*-> ").strip()))
     for block in blocks:
         joined, new = "", []
@@ -156,7 +158,7 @@ def check(files: list[dict], body: str, cfg: dict) -> list[str]:
             recipes += [(name, s) for s in recipe_sentences(f.get("patch"))]
         elif any(p.search(name) for p in tools):
             lines = description_lines(f.get("patch"))
-            recipes += [(name, s) for s in recipe_sentences("".join("+" + ln + "\n" for ln in lines))]
+            recipes += [(name, s) for s in recipe_sentences("".join(("@@\n+" if "description" in ln else "+") + ln + "\n" for ln in lines))]
         else:
             continue
         if not f.get("patch") and (f.get("additions") or 0) > 0:

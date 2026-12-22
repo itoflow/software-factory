@@ -58,8 +58,8 @@ watching (the launch step was seen working), done.
   for one question. When a run fails for want of such a line, fix the general
   cause: what the tool returns, the data, or a rule that holds elsewhere too.
   With `ships.agent_text_recipes` on, `ship ready` blocks the common wording
-  ("when X is short, read Y") until someone who did not build the change clears
-  it in `Task recipe cleared by:`. The reviewer judges the rest.
+  of the first kind until someone who did not build the change clears it in
+  `Task recipe cleared by:`. The reviewer judges the rest.
 - With `ships.size` set, `ship ready` prints the pull request's lines in five
   parts (production with its largest files, test with its ratio to
   production, generated and checked-in data, migrations, docs) and blocks a
