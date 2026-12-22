@@ -10,6 +10,16 @@
 **Rule.** Questions for the owner go to the Router as messages, never as dialogs. Any pane stuck on a dialog reaches the owner within minutes.
 **Check.** `factory watch` turns a dialog shown for three minutes into a tier-1 row and closes it when the pane clears.
 
+### A test chat's question froze the thread that started it
+**What happened.** A thread started a test chat through a tool server and returned the server's reply as it was. The agent program followed the chat in the background, and when the chat asked a question, it opened a form in the thread's window. Two threads stopped this way, one for more than three hours. The form has no numbered options, so neither the watcher nor the guarded sender took it for a dialog.
+**Rule.** A thread that starts a chat for a test reads the chat's state itself and never leaves a form to open. Where the agent program has a hook for such forms, decline those from test servers. Never answer one for the owner, and leave permission prompts alone.
+**Check.** `panes.DIALOG_RE` matches the form, so `factory watch` alerts on it and `factory pane-send` refuses; tests cover the form and a reply that quotes it. The hook is yours to add: Claude Code has an `Elicitation` event, and a settings file passed at launch limits the hook to standing threads.
+
+### A shortcut link stopped a night's work
+**What happened.** A thread linked its scratch folder to a folder of results elsewhere, and its helpers wrote through the link. The agent program asks before any write whose real path leaves the working folder through a link, so the first one waited eleven hours for a yes. Files written to the same folder by their real path had gone through its normal automatic check.
+**Rule.** Write to a file's real path; don't link out of a scratch folder. Have helpers return their results and let one script save them.
+**Check.** Prompt rule. A hook that runs before each write can refuse such a path and name the real one, so the retry goes through the normal check. It should only ever refuse.
+
 ### A reboot lost every thread
 **What happened.** After a restart, agent sessions were gone and their in-session timers with them. Session ids had to be dug out of transcript files.
 **Rule.** Every thread's session id is written down as soon as it starts. After a reboot, threads resume by id with a restart brief that says what was lost, and each re-arms its own timers.
