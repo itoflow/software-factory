@@ -10,6 +10,16 @@
 **Rule.** Questions for the owner go to the Router as messages, never as dialogs. Any pane stuck on a dialog reaches the owner within minutes.
 **Check.** `factory watch` turns a dialog shown for three minutes into a tier-1 row and closes it when the pane clears.
 
+### A test chat's question froze the thread that started it
+**What happened.** A thread started a test chat through a tool server and returned the server's reply as it was. The agent program followed the chat in the background, and when the chat asked a question, it opened a form in the thread's window. Two threads stopped this way, one for more than three hours. The form has no numbered options, so neither the watcher nor the guarded sender took it for a dialog.
+**Rule.** Start a test chat without following it: don't return the server's reply as it came; return an object of your own that holds the chat's id. Then ask for the chat's status in separate calls, and answer its questions in the chat's own page. Leave permission prompts to the owner.
+**Check.** `panes.DIALOG_RE` matches the form, so `factory watch` alerts on it and `factory pane-send` refuses; tests cover the form and a reply that quotes it. Starting a chat unfollowed is a prompt rule.
+
+### A shortcut link stopped a night's work
+**What happened.** A thread linked its scratch folder to a folder of results elsewhere, and its helpers wrote through the link. The agent program asked before the first write through the link, and the question waited eleven hours for a yes. Files the same helpers wrote to that folder by its real path had passed the program's automatic check.
+**Rule.** Where a thread may already write, it writes by the real path, never through a link from its scratch folder. Have helpers return their results and let one script save them.
+**Check.** Prompt rule.
+
 ### A reboot lost every thread
 **What happened.** After a restart, agent sessions were gone and their in-session timers with them. Session ids had to be dug out of transcript files.
 **Rule.** Every thread's session id is written down as soon as it starts. After a reboot, threads resume by id with a restart brief that says what was lost, and each re-arms its own timers.

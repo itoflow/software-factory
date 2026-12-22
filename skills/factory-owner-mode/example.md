@@ -22,6 +22,9 @@ copy it: your owner's file must come from your owner's words.
 - Standard tool first. For locking, queues, caching, scheduling, retries or
   versioned data, name the database feature, service or library before building
   your own, and say why it doesn't fit if you do.
+- For how agents loop, message each other, delegate, stop or recover, read how an
+  open source agent program does it before patching yours. Name what you took, or
+  why it doesn't fit.
 - Build some of it before asking to approve the plan. Facts turn up while
   building; a plan approved before any code ran gets rewritten.
 - Fix the cause. A fallback for one case gets "why not fix the cause?"

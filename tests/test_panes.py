@@ -46,10 +46,23 @@ PICKER = """  Select model
   ❯ 2.  Small and fast
   ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel
 """
+# A tool server's question form (Claude Code). It draws no numbered option and no "Esc to cancel".
+FORM = """  MCP server “staging-tools” requests your input
+  The research run needs additional input.
+
+  ❯ Chart type*:             ▸ not set
+                             Should the chart be a line chart or a bar chart?
+    Chart type — other answer: not set
+
+    Accept    Decline
+
+  ↑/↓ to navigate · backspace to unset · → to expand · esc to answer later
+"""
 # An agent's own reply that quotes menu words mid-sentence: not a menu.
 PROSE = """⏺ Trust-menu gap: the send script would type into the trust menu. My pick is to refuse on "Enter to confirm" and "Esc to cancel".
   Asked whether to proceed, the run said Do you want to proceed? was never shown.
   The overlay title ends in (Esc to cancel) on that screen, which is fine.
+  The box said MCP server “staging-tools” requests your input, with "esc to answer later" under it.
 ❯ 
 """
 
@@ -62,11 +75,17 @@ GEMINI_TRUST = """ Do you trust the files in this folder?
 """
 
 
-@pytest.mark.parametrize("text", [NARROW_MENU, CODEX_NO_ROW, PICKER, GEMINI_TRUST, "  Select model (Esc to cancel)\n"])
+@pytest.mark.parametrize("text", [NARROW_MENU, CODEX_NO_ROW, PICKER, GEMINI_TRUST, FORM, "  Select model (Esc to cancel)\n"])
 def test_real_menus_are_dialogs_at_any_width(text):
     assert panes.state(text) == "dialog"
     with pytest.raises(panes.Refused):
         _send(text)
+
+
+def test_a_question_form_is_named_and_a_new_question_is_a_new_dialog():
+    kind, title, fingerprint = panes.dialog(FORM)
+    assert (kind, title) == ("question form", "")
+    assert panes.dialog(FORM.replace("Chart type", "Date range"))[2] != fingerprint
 
 
 def test_prose_quoting_menu_words_is_not_a_menu():
