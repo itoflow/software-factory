@@ -88,24 +88,25 @@ def capture(target: str, ansi: bool = False) -> str | None:
 def in_copy_mode(target: str) -> bool | None:
     r = subprocess.run([_tmux(), "display-message", "-p", "-t", target, "#{pane_in_mode}"],
                        capture_output=True, text=True, env=_env(), timeout=10)
-    return None if r.returncode else r.stdout.strip() == "1"
+    return None if r.returncode else r.stdout.strip() != "0"   # any tmux mode, and modes can stack: 2, 3
 
 
 def leave_stale_scroll(target: str, idle_s: float, now: float | None = None) -> bool:
     """Return a scrolled pane to its live view once no attached terminal showing it was touched for idle_s.
 
-    A person who scrolls back and walks away leaves the pane refusing every message. This sends no key; the caller
-    still goes through safe_send, which looks at the pane again.
+    A person who scrolls back and walks away leaves the pane refusing every message. Only a plain scroll is left: a
+    tmux picker opened on the pane stays. This sends no key; the caller still goes through safe_send, which looks again.
     """
     def ask(*args: str) -> subprocess.CompletedProcess:
         return subprocess.run([_tmux(), *args], capture_output=True, text=True, env=_env(), timeout=10)
 
-    window = ask("display-message", "-p", "-t", target, "#{window_id}")
+    pane = ask("display-message", "-p", "-t", target, "#{window_id} #{pane_in_mode} #{pane_mode}")
     clients = ask("list-clients", "-F", "#{window_id} #{client_activity}")
-    if window.returncode or clients.returncode:
+    if pane.returncode or clients.returncode or pane.stdout.split()[1:] != ["1", "copy-mode"]:
         return False
+    window = pane.stdout.split()[0]
     now = time.time() if now is None else now
-    touched = [int(at) for wid, at in (ln.split() for ln in clients.stdout.splitlines()) if wid == window.stdout.strip()]
+    touched = [int(at) for wid, at in (ln.split() for ln in clients.stdout.splitlines()) if wid == window]
     if any(now - at < idle_s for at in touched):
         return False
     return ask("copy-mode", "-q", "-t", target).returncode == 0

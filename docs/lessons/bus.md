@@ -46,8 +46,11 @@ scrolled pane takes no messages, so every notice was refused, and nothing was
 logged. Forty messages, merge requests among them, waited more than two hours at an
 empty prompt until another thread noticed. The Router is where stuck-mail alerts go,
 so no alert could name the Router.
+Another thread took a notice every ten minutes for ten hours and left 60 messages
+unread; its idle prompt made it look healthy.
 **Rule.** Log every refusal with its reason. A block nobody is using ends by itself.
-The part that receives the alerts needs another way to be reported.
+Measure whether mail is read, not whether the notice was typed. The part that
+receives the alerts needs another way to be reported.
 **Check.** `factory watch` returns a scrolled pane to its live view once no terminal
 on it was touched for 30 minutes, logs `NUDGE-REFUSED`, and tells the owner when the
 Router's own mail is stuck.

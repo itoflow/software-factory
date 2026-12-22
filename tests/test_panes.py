@@ -102,21 +102,30 @@ def test_safe_send_refuses_a_scrolled_pane():
     assert e.value.code == 3
 
 
-@pytest.mark.parametrize("clients,left", [
-    ("@1 1000\n@2 9990\n", True),    # the terminal on this window was last touched long ago; the busy one shows another
-    ("@1 1000\n@1 9990\n", False),   # somebody is reading it in a second terminal
-    ("", True),                       # nobody is attached
+@pytest.mark.parametrize("mode,clients,left", [
+    ("1 copy-mode", "@1 1000\n@2 9990\n", True),    # the terminal on this window was last touched long ago
+    ("1 copy-mode", "@1 1000\n@1 9990\n", False),   # somebody is reading it in a second terminal
+    ("1 copy-mode", "", True),                       # nobody is attached
+    ("1 tree-mode", "", False),                      # a tmux picker, not a scroll
+    ("2 copy-mode", "", False),                      # a scroll on top of a picker
+    ("0 ", "", False),
 ])
-def test_a_scroll_is_left_only_when_nobody_is_reading(monkeypatch, clients, left):
+def test_only_a_plain_scroll_nobody_is_reading_is_left(monkeypatch, mode, clients, left):
     calls = []
 
     def fake_run(cmd, **_):
         calls.append(cmd[1])
-        return panes.subprocess.CompletedProcess(cmd, 0, {"display-message": "@1\n", "list-clients": clients}.get(cmd[1], ""), "")
+        return panes.subprocess.CompletedProcess(cmd, 0, {"display-message": f"@1 {mode}\n", "list-clients": clients}.get(cmd[1], ""), "")
 
     monkeypatch.setattr(panes.subprocess, "run", fake_run)
     assert panes.leave_stale_scroll("s:w", 1800, now=10_000) is left
     assert ("copy-mode" in calls) is left and "send-keys" not in calls
+
+
+@pytest.mark.parametrize("count,held", [("0", False), ("1", True), ("2", True)])
+def test_stacked_tmux_modes_still_hold_the_pane(monkeypatch, count, held):
+    monkeypatch.setattr(panes.subprocess, "run", lambda cmd, **_: panes.subprocess.CompletedProcess(cmd, 0, count + "\n", ""))
+    assert panes.in_copy_mode("s:w") is held
 
 
 def test_safe_send_refuses_a_missing_pane():
