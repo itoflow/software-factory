@@ -53,6 +53,13 @@ watching (the launch step was seen working), done.
   what stalled. Every such PR also needs `Must not degrade:` (the behaviours
   that already worked, and how you rechecked them) and `After release:` (what
   real runs are read, by whom, for how long, and the way back).
+- Agent text holds rules that work for any task, never the answer for one kind
+  of task: which source to read when a named input is short, or a starter plan
+  for one question. When a run fails for want of such a line, fix the general
+  cause: what the tool returns, the data, or a rule that holds elsewhere too.
+  With `ships.agent_text_recipes` on, `ship ready` blocks the common wording
+  of the first kind until someone who did not build the change clears it in
+  `Task recipe cleared by:`. The reviewer judges the rest.
 - With `ships.size` set, `ship ready` prints the pull request's lines in five
   parts (production with its largest files, test with its ratio to
   production, generated and checked-in data, migrations, docs) and blocks a

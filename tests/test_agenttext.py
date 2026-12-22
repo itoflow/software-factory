@@ -144,3 +144,26 @@ def test_a_crashing_check_blocks(monkeypatch):
     d = {"head": "a", "draft": False, "merge": "CLEAN", "open_threads": 0, "checks": ["pass"], "patches": [], "body": ""}
     lines, ok = ships.ready_report("1", d, agent_text=CFG)
     assert not ok and lines[-1].startswith("BLOCK: the agent-text check could not run (RuntimeError)")
+
+
+def test_a_task_recipe_blocks_until_someone_else_clears_it():
+    on = CFG | {"agent_text_recipes": True}
+    body = "Held-out prompts: 5 prompts from the evals thread" + TAIL
+    recipe = [f("skills/plan.md", "+// When daily readings are short, follow the archive\n+// skill to read monthly ones.", additions=2)]
+    half_edited = [f("skills/plan.md", "@@ -1,2 +1,2 @@\n When daily readings are short,\n-name the missing days.\n+read the monthly archive.")]
+    from_list = [f("skills/plan.md", "@@ -1,2 +1,2 @@\n When daily readings are short,\n-- name the missing days.\n+read the monthly archive.")]
+    two_tools = [f("a/tools.py", '+description="Choices when daily readings are short",\n+description="Read the finished review",')]
+    far_apart = [f("skills/plan.md", "@@ -1 +1 @@\n+When daily readings are short,\n@@ -40 +40 @@\n+read the monthly archive.")]
+    already_there = [f("skills/plan.md", "@@ -1 +1,2 @@\n When daily readings are short, read the archive.\n+Keep answers short.")]
+    general = [f("skills/plan.md", "+Before you stop on a gap, name what is missing and list the alternatives you checked.")]
+
+    def blocked(files, extra="", cfg=on):
+        return any(ln.startswith("BLOCK") for ln in agenttext.check(files, body + extra, cfg))
+
+    for files in (recipe, half_edited, from_list):
+        assert blocked(files)
+        assert blocked(files, "\nTask recipe cleared by: none")
+        assert not blocked(files, "\nTask recipe cleared by: the evals thread, holds on 4 unrelated tasks")
+        assert not blocked(files, cfg=CFG)
+    for files in (general, two_tools, far_apart, already_there):
+        assert not blocked(files)
