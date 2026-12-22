@@ -11,7 +11,11 @@ on every other prompt. For a pull request that adds agent text (paths in ships.a
      number that also appears in the pull request's added test lines;
   3. BLOCKs unless the body has a line starting 'Held-out prompts:' that names runs on prompts the builder did
      not tune against, and who wrote them. When that line says none or not run, it BLOCKs unless another line
-     starts 'Held-out reader:' and names a reader who did not build the change.
+     starts 'Held-out reader:' and names a reader who did not build the change;
+  4. with ships.agent_text_recipes on, BLOCKs a task recipe: a new file under a templates/ folder, or a sentence that
+     says what to do when a given input is short, missing or failing. That teaches the answer for one kind of task;
+     the agent should work it out from a general rule. A line starting 'Task recipe cleared by:' that names a reader
+     who did not build it clears a false hit.
 
 The warnings are heuristics: they point a reader at lines and do not judge them. A crash blocks (see ships.py).
 Input is the list of changed files as the GitHub files API returns them (filename, status, additions, patch).
@@ -67,6 +71,33 @@ def warnings(line: str, test_numbers: set[str], allow: set[str]) -> list[str]:
     return w
 
 
+_LACK = (r"(?:short|shorter|missing|unavailable|not available|absent|sparse|insufficient|too few|incomplete|starts? late"
+         r"|no (?:data|history|coverage)|lacks?|fails?|failed|times? out|empty)")
+_DO = r"(?:read|use|run|follow|switch|fall ?back|substitute|replace|take|pull|fetch|call|load)"
+RECIPE = re.compile(
+    r"\b(?:when|if|where|once|unless)\b[^.;:]{0,90}\b" + _LACK + r"\b[^.;]{0,40}[,;:]?\s[^.;]{0,30}\b" + _DO + r"\b"
+    r"|\bfall(?:s|ing)? ?back (?:to|on)\b"
+    r"|\b" + _DO + r"\b[^.;]{3,80}\b(?:when|if)\b[^.;:]{0,60}\b" + _LACK + r"\b", re.I)
+
+
+def recipe_lines(text: list[tuple[str, str]], new_files: list[str], body: str) -> list[str]:
+    by_file: dict[str, list[str]] = {}
+    for name, ln in text:  # a sentence often wraps, so join each file's added lines before splitting them
+        by_file.setdefault(name, []).append(ln.lstrip("/#*-> ").strip())
+    out = [f"  TASK RECIPE? new starter plan {n.rsplit('/', 1)[-1]}" for n in new_files if re.search(r"(^|/)templates/", n)]
+    for name, lines in by_file.items():
+        for s in re.split(r"(?<=[.;!?])\s+", " ".join(lines)):
+            if m := RECIPE.search(s):
+                at = max(0, m.start() - 20)
+                out.append(f"  TASK RECIPE? {name.rsplit('/', 1)[-1]}: {s[at:at + 220]}")
+    cleared = body_line(body, "task recipe cleared by")
+    if not out or (cleared and not NO_RUNS.match(cleared)):
+        return []
+    return out[:8] + ["BLOCK: the agent text above gives the answer for one kind of task. Delete it and fix the general cause "
+                      "(the tool's result, the data, a rule that holds for any task). If it is general, someone who did not "
+                      "build it says so in a PR-body line starting 'Task recipe cleared by:'."]
+
+
 def body_line(body: str, tag: str) -> str | None:
     for ln in body.splitlines():
         m = re.match(rf"^[\s>*_-]*{tag}:[\s*_]*(.*)$", ln, re.I)
@@ -100,13 +131,15 @@ def check(files: list[dict], body: str, cfg: dict) -> list[str]:
     allow = COMMON | {w.upper() for w in cfg.get("agent_text_allow", [])}
     numbers = {x for f in files if TEST_FILE.search(f["filename"]) for ln in added(f.get("patch"))
                for x in re.findall(NUMBER, ln) if len(x.replace(".", "")) >= 2}
-    text, unread = [], []
+    text, unread, new_files = [], [], []
     for f in files:
         name = f["filename"]
         if TEST_FILE.search(name) or f.get("status") == "removed":
             continue
         if any(p.search(name) for p in paths):
             lines = [ln for ln in added(f.get("patch")) if ln.strip()]
+            if f.get("status") == "added":
+                new_files.append(name)
         elif any(p.search(name) for p in tools):
             lines = description_lines(f.get("patch"))
         else:
@@ -130,6 +163,8 @@ def check(files: list[dict], body: str, cfg: dict) -> list[str]:
     if warned:
         out.append(f"WARN: {warned} added agent-text line(s) look fitted to particular prompts or tests. "
                    "Generalise them, or say why in the Held-out prompts line.")
+    if cfg.get("agent_text_recipes"):
+        out += recipe_lines(text, new_files, body)
     held = body_line(body, "held-out prompts")
     traces = body_line(body, "traces read")
     if held is None:

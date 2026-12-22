@@ -110,6 +110,11 @@
 **Rule.** Every domain concept has one owner module. Before writing or approving code or a spec, run a whole-repository concept-duplication sweep rather than stopping at local helpers. When two or more areas express the same concept (Rule of Two), design and extract one shared owner now — or require a neutral seam plus a filed consolidation row when sweeping every caller exceeds scope.
 **Check.** The review bar and entry-file template ask builders and reviewers to sweep the whole repository and name the single owner of each shared rule.
 
+### The prompt was given the answer
+**What happened.** An agent gave up when one input was short. The fix added a sound general rule (name what is missing, show what you tried) and, beside it, a starter plan that said which other source to read in that exact case. The check printed a warning, and the change merged with its proof still open. The owner sent it back: the agent should work that out itself, and text like this teaches one task, not how to handle the next one.
+**Rule.** Keep the general rule and delete the recipe. Prove the rule in runs without the recipe, on other kinds of task. A reviewer asks of each added line: would it help on a different kind of task?
+**Check.** `factory ship ready` with `ships.agent_text_recipes` blocks a sentence that says what to do when a given input is short, missing or failing, and a new file under `templates/`. A `Task recipe cleared by:` line from someone who did not build it clears a false hit.
+
 ### A merge restarted a long job
 **What happened.** A long job ran on a service that redeploys whenever files under its watch paths change. A merge that touched those paths redeployed the service and ended the job partway through.
 **Rule.** While a long job runs, check each merge against the watch paths of the service running it, and hold the merges that touch them, or plan the restart.

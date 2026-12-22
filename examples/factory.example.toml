@@ -108,6 +108,7 @@ watch_days = 7
 # without a 'Held-out prompts:' line in the PR body. [] turns the check off.
 agent_text_paths = []               # example: ["^prompts/", "^skills/.*\\.md$"]
 tool_description_files = []         # example: ["tools?\\.(py|ts)$"]: code files whose 'description' strings count
+agent_text_recipes = false          # true: block text that gives the answer for one kind of task
 agent_text_allow = []               # all-caps words the all-caps-name warning should ignore
 # Proof of a hand walk: a PR that changes ui_paths needs a "Local stack walk" section with a screenshot embedded from
 # the code host (badges and local paths do not count). One that changes user_paths says 'User-visible: yes|no'.

@@ -102,6 +102,8 @@ DEFAULTS: dict = {
     #   line limits for 'ship ready' (see size.py), and optional test_paths / generated_paths / migration_paths / docs_paths
     #   regexes that replace the defaults.
     # tool_description_files: regexes for code files whose added 'description' strings are agent text too.
+    # agent_text_recipes: true blocks a task recipe in agent text (what to do when one named input is short or missing, or a new
+    #   file under templates/) until the PR body has a 'Task recipe cleared by:' line from someone who did not build it.
     # agent_text_allow: all-caps words the all-caps-name warning should ignore (it already skips common acronyms).
     # known_base_failures: {check name = [finding ids]} for a check the base branch never runs (an image scan that runs on
     #   pull requests only): 'ship ready' lets it fail when its findings are all listed. Delete an entry once it passes.
@@ -114,7 +116,7 @@ DEFAULTS: dict = {
                                  "gemini": "gemini"},
                     "retired": []},
     "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": [], "ci_bases": ["main"],
-              "agent_text_paths": [], "tool_description_files": [], "agent_text_allow": [], "known_base_failures": {},
+              "agent_text_paths": [], "tool_description_files": [], "agent_text_recipes": False, "agent_text_allow": [], "known_base_failures": {},
               "ui_paths": [], "user_paths": [], "interface_paths": [], "activity_paths": [], "activity_view": "", "flag_excuse": False, "this_pr_proof": False, "own_screenshots": False, "call_heading": "Real call proof", "local_paths": [], "ask_waits_for_spec": False, "size": {}, "staging": True, "staging_since": "", "image_hosts": "", "walk_heading": "Local stack walk", "walk_lines": [], "terms": [],
               "author": "@me", "handed_off": {},
               "stalled_ready_hours": 6, "stalled_draft_hours": 24, "parked_label": "parked"},
