@@ -116,6 +116,7 @@ class Watcher:
         self.log: list[str] = []
         self._panes: dict[str, str | None] = {}
         self._pending_mail: list[tuple[str, str]] = []
+        self._scrolls: set[str] = set()   # scrolls still open in this pass; a timer outside it is stale
         self._working: set[str] = set()   # owners of runs still working this pass
 
     def pane(self, window: str) -> str | None:
@@ -131,10 +132,11 @@ class Watcher:
         """Leave a scroll first seen `after` seconds ago. Its viewer may have just detached, so a missing terminal proves nothing."""
         key, now = f"scroll:{target}", self.clock()
         if not self.copy_mode(target):
-            self.state.pop(key, None)
-        elif now - self.state.setdefault(key, now) >= after and self.leave_scroll(target, after):
-            del self.state[key]
+            return
+        if now - self.state.setdefault(key, now) >= after and self.leave_scroll(target, after):
             self.say(f"LEFT-SCROLL {target}")
+        else:
+            self._scrolls.add(key)
 
     def nudge(self, target: str, line: str, after: int = 0) -> str | None:
         """Type one line into an idle pane, first leaving a scroll untouched for `after` seconds. Returns why it could not."""
@@ -195,6 +197,8 @@ class Watcher:
                 bus.send(self.cfg.db, self.cfg["router"]["name"],
                          f"Mail stuck: {name} has {g['unread']} unread for {int(age // 60)} min; {reason}. "
                          "Look for a draft in its input box, a dialog, or a closed window.", sender=WHO)
+        for key in [k for k in self.state if k.startswith("scroll:") and k not in self._scrolls]:
+            del self.state[key]
 
     # ---- 2. blocked panes
     def end_episode(self, con, kind: str, name: str, why: str) -> None:

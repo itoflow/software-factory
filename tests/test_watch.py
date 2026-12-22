@@ -48,6 +48,30 @@ def test_a_scrolled_pane_gets_its_nudge_only_once_nobody_is_reading_it(setup, wa
     assert sent == ([("factory:builder", nudge_line("builder"))] if walked_away else [])
 
 
+def test_a_second_scroll_gets_its_own_wait(setup):
+    cfg, sent, scrolled, t0 = setup, [], [True], bus.now_s().timestamp()
+
+    def leave(target, idle_s):
+        scrolled[0] = False
+        return True
+
+    def run(at):
+        w = Watcher(cfg, capture_fn=lambda t: IDLE_CLAUDE, windows_fn=lambda: ["builder", "router"], mode_fn=lambda t: scrolled[0],
+                    send_fn=lambda t, x: sent.append(t), notify_fn=lambda *a: None, clock=Clock(t0 + at), leave_scroll_fn=leave)
+        w.run()
+        return "\n".join(w.log)
+
+    bus.send(cfg.db, "builder", "please rebase", sender="router")
+    assert "NUDGE-REFUSED builder" in run(200)
+    scrolled[0] = False   # the reader went back to the live view and read the mail, so the next pass has nothing to send
+    bus.inbox(cfg.db, "builder")
+    run(320)
+    bus.send(cfg.db, "builder", "one more thing", sender="router")
+    scrolled[0] = True
+    assert "LEFT-SCROLL" not in run(2100) and sent == []
+    assert "LEFT-SCROLL" in run(3900) and sent == ["factory:builder"]
+
+
 @pytest.mark.parametrize("name", ["router", "Router"])
 @pytest.mark.parametrize("scrolled,why", [(True, "its pane is scrolled back or shows a tmux picker"), (False, "it gets the notices but has not read them")])
 def test_the_routers_own_stuck_mail_reaches_the_owner_once(setup, scrolled, why, name):
