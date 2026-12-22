@@ -4,7 +4,10 @@ Each pass:
   1. Mail: a thread with unread bus mail older than nudge_after_s and an idle
      pane gets one fixed line typed in, never the message itself. At most one
      nudge per thread per nudge_cooldown_s. Mail stuck longer than
-     stuck_alert_s gets a bus alert to the Router.
+     stuck_alert_s gets a bus alert to the Router; the Router's own stuck mail
+     goes to the owner as a notification. A pane left scrolled back takes no
+     keys: once nobody has touched it for leave_scroll_after_s, it returns to
+     the live view and gets the nudge.
   2. Blocked panes: a pane on a permission menu or dialog for dialog_after_s
      gets a tier-1 row on the owner's attention view (only the owner answers
      permission prompts) and the Router one bus alert, again after dialog_realert_s while it stays blocked. The
@@ -80,21 +83,27 @@ def nudge_line(name: str) -> str:
     return f"{NUDGE_PREFIX} You have unread messages: run FACTORY_WHO={q} factory bus inbox {q}"
 
 
-def notify(title: str, text: str) -> None:
-    if sys.platform == "darwin":
-        subprocess.run(["osascript", "-e", f"display notification {json.dumps(text)} with title {json.dumps(title)}"],
-                       capture_output=True, timeout=5)
+def notify(title: str, text: str) -> bool:
+    """False when the notification failed. It never raises: a desktop message must not end the watch pass."""
+    if sys.platform != "darwin":
+        return True   # no desktop channel here: the watch log is the record
+    try:
+        return subprocess.run(["osascript", "-e", f"display notification {json.dumps(text)} with title {json.dumps(title)}"],
+                              capture_output=True, timeout=5).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 class Watcher:
     def __init__(self, cfg, capture_fn=None, windows_fn=None, send_fn=None, notify_fn=None, clock=None, dry_run=False,
-                 free_gb_fn=None, kill_fn=None, mode_fn=None):
+                 free_gb_fn=None, kill_fn=None, mode_fn=None, leave_scroll_fn=None):
         self.cfg = cfg
         self.kill = kill_fn or (lambda target: _tmux("kill-window", "-t", target, check=False).returncode == 0)
         self.capture = capture_fn or (lambda target: panes.capture(target, ansi=True))
         self.windows = windows_fn or (lambda: windows(cfg.session))
         self.send = send_fn or panes.type_line
         self.copy_mode = mode_fn or panes.in_copy_mode
+        self.leave_scroll = leave_scroll_fn or panes.leave_stale_scroll
         self.notify = notify_fn or (notify if cfg["watch"].get("notify", True) else (lambda *a: None))
         self.clock = clock or time.time
         self.dry = dry_run
@@ -118,6 +127,30 @@ class Watcher:
         self.log.append(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock())) + " " + line)
 
     # ---- 1. mail
+    def unscroll(self, target: str, after: int) -> None:
+        """Leave a scroll first seen `after` seconds ago. Its viewer may have just detached, so a missing terminal proves nothing."""
+        key, now = f"scroll:{target}", self.clock()
+        if not self.copy_mode(target):
+            self.state.pop(key, None)
+        elif now - self.state.setdefault(key, now) >= after and self.leave_scroll(target, after):
+            del self.state[key]
+            self.say(f"LEFT-SCROLL {target}")
+
+    def nudge(self, target: str, line: str, after: int = 0) -> str | None:
+        """Type one line into an idle pane, first leaving a scroll untouched for `after` seconds. Returns why it could not."""
+        try:
+            if after:
+                self.unscroll(target, after)
+            fresh = self.capture(target)   # the pane may have changed since the pass looked: a draft, a new turn
+            if panes.state(fresh) != "idle":
+                return "its pane is no longer idle"
+            panes.safe_send(target, line, capture_fn=lambda _t: fresh, mode_fn=self.copy_mode, type_fn=self.send)
+        except panes.Refused as e:
+            return "its pane is scrolled back or shows a tmux picker" if e.code == 3 else e.message.splitlines()[0]
+        except (subprocess.SubprocessError, OSError) as e:   # the window closed between capture and send
+            return f"typing failed ({type(e).__name__})"
+        return None
+
     def mail(self, threads, live) -> None:
         b = self.cfg["bus"]
         now = self.clock()
@@ -135,20 +168,30 @@ class Watcher:
             else:
                 st = panes.state(self.pane(t.window))
                 if st == "idle":
+                    reason = "it gets the notices but has not read them"
                     if now - self.state.get(f"nudge:{name}", 0) >= b["nudge_cooldown_s"]:
-                        if not self.dry:
-                            self.send(f"{self.cfg.session}:{t.window}", nudge_line(name))
-                        self.state[f"nudge:{name}"] = now
-                        self.say(f"NUDGE {name} unread={g['unread']}")
-                    continue
-                reason = f"its pane is {st}"
-            if name == self.cfg["router"]["name"] or age < b["stuck_alert_s"]:
+                        refused = None if self.dry else self.nudge(f"{self.cfg.session}:{t.window}", nudge_line(name),
+                                                                   self.cfg["watch"]["leave_scroll_after_s"])
+                        if refused:
+                            reason = refused
+                            self.say(f"NUDGE-REFUSED {name}: {reason}")
+                        else:
+                            self.state[f"nudge:{name}"] = now
+                            self.say(f"NUDGE {name} unread={g['unread']}")
+                else:
+                    reason = f"its pane is {st}"
+            if age < b["stuck_alert_s"]:
                 continue
             if now - self.state.get(f"stuck:{name}", 0) < b["stuck_alert_cooldown_s"]:
                 continue
-            self.state[f"stuck:{name}"] = now
             self.say(f"STUCK-MAIL {name}: {reason}")
-            if not self.dry:
+            is_router = name == self.cfg["router"]["name"].lower()   # the bus keeps names in lower case
+            if is_router:   # mail to the Router about the Router would sit in the same box
+                if not self.dry and self.notify("Router not reading", f"{g['unread']} unread for {int(age // 60)} min; {reason}.") is False:
+                    self.say("NOTIFY-FAILED owner: the Router's stuck mail; trying again next pass")
+                    continue
+            self.state[f"stuck:{name}"] = now
+            if not self.dry and not is_router:
                 bus.send(self.cfg.db, self.cfg["router"]["name"],
                          f"Mail stuck: {name} has {g['unread']} unread for {int(age // 60)} min; {reason}. "
                          "Look for a draft in its input box, a dialog, or a closed window.", sender=WHO)
@@ -354,19 +397,9 @@ class Watcher:
             if now - self.state.get(f"board:{t.name}", 0) < self.cfg["bus"]["nudge_cooldown_s"]:
                 continue
             if not self.dry:
-                target = f"{self.cfg.session}:{t.window}"
-                fresh = self.capture(target)   # the pane may have changed since the pass looked: a draft, a new turn
-                if panes.state(fresh) != "idle":
-                    self.say(f"BOARD-SKIP {t.name}: pane no longer idle")
-                    continue
-                try:
-                    panes.safe_send(target, board_line(t.name, n),
-                                    capture_fn=lambda _t, f=fresh: f, mode_fn=self.copy_mode, type_fn=self.send)
-                except panes.Refused as e:
-                    self.say(f"BOARD-REFUSED {t.name}: {e.message.splitlines()[0]}")
-                    continue
-                except (subprocess.CalledProcessError, OSError) as e:   # the window closed between capture and send
-                    self.say(f"BOARD-SEND-FAILED {t.name}: {type(e).__name__}")
+                refused = self.nudge(f"{self.cfg.session}:{t.window}", board_line(t.name, n))
+                if refused:
+                    self.say(f"BOARD-REFUSED {t.name}: {refused}")
                     continue
             self.state[f"board:{t.name}"] = now
             nudged_windows.add(t.window)

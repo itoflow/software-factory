@@ -47,7 +47,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `tracker.quiet_hours`, `tracker.stall_hours` | `24`, `48` | For `quiet`, `doctor` and objective rows. |
 | `bus.max_chars` | `4000` | Longer messages are refused: send a file path. |
 | `bus.nudge_after_s`, `bus.nudge_cooldown_s` | `120`, `600` | When and how often the watcher nudges. |
-| `bus.stuck_alert_s` | `3600` | Unread this long: alert the Router. |
+| `bus.stuck_alert_s` | `3600` | Unread this long: alert the Router, also when the pane is idle and gets the notices. The Router's own stuck mail goes to the owner as a notification instead (needs `watch.notify`). |
 | `bus.extra_names` | `[]` | Mailboxes that are not threads but are read, such as a script that polls its inbox. Other names are refused. |
 | `promise.overdue_list_hours` | `24` | `promise` lists rows this late for the Router. |
 | `lanes.weekday_hours`, `lanes.weekend_hours` | `24`, `48` | How long an objective's owner may go without reporting on it before `lanes` asks. |
@@ -66,6 +66,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `traces.days` | `7` | The cohort window; the week before is the comparison. |
 | `watch.dialog_after_s` | `180` | A pane on a dialog this long goes on the owner's view, and the Router gets one alert that names the pane and the kind of dialog (and the fixed title of a picker such as "Select model"), never text from the request. |
 | `watch.dialog_realert_s` | `900` | A dialog still open this long after its alert gets another, worded "STILL BLOCKED", and the same again each interval. `0` turns the repeat off. A different dialog in the same pane (another question or other options) starts a new episode instead. |
+| `watch.leave_scroll_after_s` | `1800` | A pane left scrolled back takes no messages. Once the watcher has seen the scroll for this long, and no terminal showing it was touched in that time, the watcher returns it to the live view and sends the nudge. A tmux picker is left alone. `0`: never. |
 | `watch.run_idle_s` | `1200` | A run window unchanged this long, without `last.md`, gets a fallback. |
 | `watch.close_read_runs`, `watch.close_quiet_s` | `true`, `600` | The watcher closes a finished run's window once its owner marked the run-done row done and the window's text has not changed for `close_quiet_s`. Text decides, not the terminal's activity time, which an idle agent interface keeps fresh. |
 | `watch.notify` | `true` | macOS notifications for blocked panes and finished runs. |
@@ -111,6 +112,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `ships.author`, `ships.handed_off` | `"@me"`, `{}` | For `ship unasked` and `ship stalled`: whose pull requests to sweep, and `{number = "why"}` for ones handed to someone else (a hand-off with no reason still counts). |
 | `ships.stalled_ready_hours`, `ships.stalled_draft_hours`, `ships.parked_label` | `6`, `24`, `"parked"` | For `ship stalled`: hours without a commit before an out-of-draft pull request that is blocked (failing check, open thread or conflict), or a draft, counts as stalled; a pull request with the label is left out. |
 | `shots.worktree`, `shots.branch`, `shots.dir`, `shots.slug` | `""`, `pr-screenshots`, `pr-shots`, from origin | For `factory shots`: the worktree of the images-only branch, the branch, the folder inside it, and the `owner/repo` the tags point at. |
+| `ships.agent_text_recipes` | `false` | For `ship ready`: `true` blocks a sentence in agent text that says what to do when a given input is short, missing or failing. A body line `Task recipe cleared by:` naming someone who did not build it clears a false hit; as with the other body lines, nothing checks who wrote it. It matches wording only, needs `ships.agent_text_paths`, and cannot read a file whose diff the API leaves out. |
 | `ships.agent_text_allow` | `[]` | All-caps words the all-caps-name warning ignores, besides its built-in list of common acronyms. |
 | `preready.workflow`, `preready.job`, `preready.step_prefix` | `.github/workflows/ci.yml`, empty, empty | `pre-ready` runs every step of this job whose name starts with the prefix, read from the workflow file. Empty `job` means no CI steps. A step that uses a CI expression is skipped. |
 | `preready.precommit` | `.pre-commit-config.yaml` | Its pre-push hooks that take no file names run too. A missing file means no hooks. |

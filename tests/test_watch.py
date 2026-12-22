@@ -1,6 +1,6 @@
 import pytest
 
-from factory import bus, panes, tracker
+from factory import bus, panes, tracker, watch
 from factory.watch import Watcher, nudge_line
 from tests.conftest import BUSY, IDLE_CLAUDE, MENU, write_threads
 
@@ -24,6 +24,60 @@ def make(cfg, panes_by_window, clock, sent, killed=None):
                    windows_fn=lambda: list(panes_by_window), send_fn=lambda t, x: sent.append((t, x)),
                    notify_fn=lambda *a: None, clock=clock, mode_fn=lambda target: False,
                    kill_fn=lambda t: (killed.append(t) if killed is not None else None) or True)
+
+
+@pytest.mark.parametrize("walked_away", [True, False])
+def test_a_scrolled_pane_gets_its_nudge_only_once_nobody_is_reading_it(setup, walked_away):
+    cfg, sent, scrolled, t0 = setup, [], [True], bus.now_s().timestamp()
+    bus.send(cfg.db, "builder", "please rebase", sender="router")
+
+    def leave(target, idle_s):
+        assert (target, idle_s) == ("factory:builder", 1800)
+        scrolled[0] = not walked_away
+        return walked_away
+
+    def run(at):
+        w = Watcher(cfg, capture_fn=lambda t: IDLE_CLAUDE, windows_fn=lambda: ["builder", "router"], mode_fn=lambda t: scrolled[0],
+                    send_fn=lambda t, x: sent.append((t, x)), notify_fn=lambda *a: None, clock=Clock(t0 + at), leave_scroll_fn=leave)
+        w.run()
+        return "\n".join(w.log)
+
+    assert "NUDGE-REFUSED builder: its pane is scrolled back" in run(200) and sent == []   # just seen: the reader may only have detached
+    assert "NUDGE-REFUSED builder" in run(1900) and sent == []
+    assert ("LEFT-SCROLL factory:builder" in run(2000)) is walked_away
+    assert sent == ([("factory:builder", nudge_line("builder"))] if walked_away else [])
+
+
+@pytest.mark.parametrize("name", ["router", "Router"])
+@pytest.mark.parametrize("scrolled,why", [(True, "its pane is scrolled back or shows a tmux picker"), (False, "it gets the notices but has not read them")])
+def test_the_routers_own_stuck_mail_reaches_the_owner_once(setup, scrolled, why, name):
+    setup["router"]["name"] = name
+    cfg, told, works, t0 = setup, [], [False], bus.now_s().timestamp()
+    bus.send(cfg.db, "router", "merge ask", sender="builder")
+
+    def owner(*a):
+        told.append(a)
+        return works[0]
+
+    def run(at):
+        Watcher(cfg, capture_fn=lambda t: IDLE_CLAUDE, windows_fn=lambda: ["builder", "router"], mode_fn=lambda t: scrolled,
+                send_fn=lambda t, x: None, notify_fn=owner, clock=Clock(t0 + at), leave_scroll_fn=lambda t, s: False).run()
+
+    run(4000)
+    works[0] = True
+    run(4120)   # the first notification failed, so it is sent again, and then rests
+    run(4240)
+    assert told == [("Router not reading", f"1 unread for {m} min; {why}.") for m in (66, 68)]
+
+
+@pytest.mark.parametrize("fail", [OSError("gone"), watch.subprocess.TimeoutExpired("osascript", 5)])
+def test_a_failed_desktop_notification_never_ends_the_pass(monkeypatch, fail):
+    def boom(*a, **k):
+        raise fail
+
+    monkeypatch.setattr(watch.sys, "platform", "darwin")
+    monkeypatch.setattr(watch.subprocess, "run", boom)
+    assert watch.notify("t", "x") is False
 
 
 def test_nudges_an_idle_pane_once_per_cooldown(setup):
@@ -452,7 +506,7 @@ def test_a_board_send_that_fails_leaves_the_rest_of_the_pass_running(setup):
     w = Watcher(cfg, capture_fn=lambda target: IDLE_CLAUDE, windows_fn=lambda: ["builder", "router"], send_fn=closed,
                 notify_fn=lambda *a: None, clock=Clock(t0.timestamp() + 10), mode_fn=lambda target: False)
     log = w.run()
-    assert any("BOARD-SEND-FAILED builder" in x for x in log) and cfg.path("watch.heartbeat").exists()
+    assert any("BOARD-REFUSED builder: typing failed" in x for x in log) and cfg.path("watch.heartbeat").exists()
 
 
 def test_a_pane_that_stopped_being_idle_since_the_pass_looked_gets_no_board_line(setup):
@@ -466,7 +520,7 @@ def test_a_pane_that_stopped_being_idle_since_the_pass_looked_gets_no_board_line
                 windows_fn=lambda: ["builder", "router"], send_fn=lambda t, x: sent.append((t, x)),
                 notify_fn=lambda *a: None, clock=Clock(t0.timestamp() + 10), mode_fn=lambda target: False)
     log = w.run()
-    assert sent == [] and any("BOARD-SKIP builder" in x for x in log)
+    assert sent == [] and any("BOARD-REFUSED builder: its pane is no longer idle" in x for x in log)
 
 
 def test_mail_to_another_name_for_the_same_window_holds_board_work(cfg):

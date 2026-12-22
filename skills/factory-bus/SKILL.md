@@ -69,7 +69,7 @@ fixed line typed into its pane:
 
 It never types the message itself, never types into a busy pane or one showing
 a menu, and nudges each thread at most once per ten minutes. Mail stuck for an
-hour gets an alert to the Router.
+hour gets an alert to the Router; the Router's own stuck mail goes to the owner.
 
 ## Lessons
 
