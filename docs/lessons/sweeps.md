@@ -52,7 +52,7 @@
 
 ### Trace readers were told what to find
 **What happened.** We designed a search of agents' reasoning traces around six fixed fault categories, and the script that checked each quote also refused any finding outside those six. A real, quoted finding of a new kind would have been thrown away as invalid. The owner caught the narrow mandate; no check did. In the first open pass, 197 of 262 kept findings fitted none of the six. The quote check still refused 55, 42 of them only because the reader had named the wrong tool beside a correct quote. A checked quote did not make its label right either: one label was wrong in all five cases someone read.
-**Rule.** The first pass is open, and a finding is dropped only when its quote is not in the trace. Someone reads a sample of each group before its count is reported. Steps: "Reading traces for what you did not expect" in [factory-sweeps](../../skills/factory-sweeps/SKILL.md).
+**Rule.** The first pass is open. A finding stands on its evidence, not on its label. Steps: "Reading traces for what you did not expect" in [factory-sweeps](../../skills/factory-sweeps/SKILL.md).
 **Check.** Prompt rule.
 
 ### A cap that never fired

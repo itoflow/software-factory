@@ -113,10 +113,11 @@ answer, or to the same answer with less waste?
 - **The first pass names nothing.** Pick runs at random, not because a known
   fault is in them. Give readers no category list, example findings, known
   faults or open issues.
-- **Check the evidence, not the label.** Compare each quote with the step it
-  cites, in code if you can, and drop the finding when it is not there. Never
-  drop one because it fits no category or names the wrong tool; correct that
-  field. The factory ships no quote checker.
+- **Check the evidence, not the label.** A finding stands when its trace is in
+  the cohort and its quote is in the step it cites. Check that in code if you
+  can; the factory ships no quote checker. Never drop a finding because it fits
+  no category. When only the tool it names is wrong, take the tool from the
+  record or leave the field empty, and keep the finding if it still holds.
 - **A true quote can carry a false label.** Before you report a group, the
   director reads five of its findings in the trace. A label that is mostly
   wrong is dropped or counted again.
@@ -125,8 +126,12 @@ answer, or to the same answer with less waste?
   permission prompt.
 - **Name and count second.** The director names groups from the findings. Fresh
   readers then check every readable trace in the cohort for each group, without
-  being told how common it should be. Report X of N read, beside the coverage,
-  with the runs that show the opposite.
+  being told how common it should be. Report X of N read, with the runs that
+  show the opposite.
+- **Count what nobody read.** A reader can fail halfway and its trace still
+  looks read. For each pass, list the traces that qualified, were picked, were
+  read in full and were read in part, with the steps no reader answered for.
+  Say how you picked them. Only traces read in full count in N.
 - **Measure what the readers missed.** The director reads a few raw stretches,
   chosen at random, and reports what the readers left out there.
 
