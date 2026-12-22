@@ -115,7 +115,14 @@ answer, or to the same answer with less waste?
   faults or open issues.
 - **Check the evidence, not the label.** Compare each quote with the step it
   cites, in code if you can, and drop the finding when it is not there. Never
-  drop one because it fits no category. The factory ships no quote checker.
+  drop one because it fits no category or names the wrong tool; correct that
+  field. The factory ships no quote checker.
+- **A true quote can carry a false label.** Before you report a group, the
+  director reads five of its findings in the trace. A label that is mostly
+  wrong is dropped or counted again.
+- **Readers answer; a script saves.** Have each reader return its findings as
+  its reply. A reader that writes its own file can stop the whole run at a
+  permission prompt.
 - **Name and count second.** The director names groups from the findings. Fresh
   readers then check every readable trace in the cohort for each group, without
   being told how common it should be. Report X of N read, beside the coverage,
