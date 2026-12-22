@@ -48,9 +48,9 @@ empty prompt until another thread noticed. The Router is where stuck-mail alerts
 so no alert could name the Router.
 Another thread took a notice every ten minutes for ten hours and left 60 messages
 unread; its idle prompt made it look healthy.
-**Rule.** Log every refusal with its reason. A block nobody is using ends by itself.
-Measure whether mail is read, not whether the notice was typed. The part that
-receives the alerts needs another way to be reported.
+**Rule.** Log every refusal with its reason. A scroll nobody is reading ends by
+itself. Measure whether mail is read, not whether the notice was typed. The part
+that receives the alerts needs another way to be reported.
 **Check.** `factory watch` returns a scrolled pane to its live view once no terminal
 on it was touched for 30 minutes, logs `NUDGE-REFUSED`, and tells the owner when the
 Router's own mail is stuck.

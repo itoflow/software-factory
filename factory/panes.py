@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -109,7 +110,9 @@ def leave_stale_scroll(target: str, idle_s: float, now: float | None = None) -> 
     touched = [int(at) for wid, at in (ln.split() for ln in clients.stdout.splitlines()) if wid == window]
     if any(now - at < idle_s for at in touched):
         return False
-    return ask("copy-mode", "-q", "-t", target).returncode == 0
+    # tmux checks the mode again as it acts, so a picker opened a moment ago stays.
+    ask("if-shell", "-F", "-t", target, "#{==:#{pane_mode},copy-mode}", f"copy-mode -q -t {shlex.quote(target)}")
+    return in_copy_mode(target) is False
 
 
 def type_line(target: str, text: str) -> None:

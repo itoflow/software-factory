@@ -127,11 +127,20 @@ class Watcher:
         self.log.append(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock())) + " " + line)
 
     # ---- 1. mail
+    def unscroll(self, target: str, after: int) -> None:
+        """Leave a scroll first seen `after` seconds ago. Its viewer may have just detached, so a missing terminal proves nothing."""
+        key, now = f"scroll:{target}", self.clock()
+        if not self.copy_mode(target):
+            self.state.pop(key, None)
+        elif now - self.state.setdefault(key, now) >= after and self.leave_scroll(target, after):
+            del self.state[key]
+            self.say(f"LEFT-SCROLL {target}")
+
     def nudge(self, target: str, line: str, after: int = 0) -> str | None:
         """Type one line into an idle pane, first leaving a scroll untouched for `after` seconds. Returns why it could not."""
         try:
-            if after and self.copy_mode(target) and self.leave_scroll(target, after):
-                self.say(f"LEFT-SCROLL {target}")
+            if after:
+                self.unscroll(target, after)
             fresh = self.capture(target)   # the pane may have changed since the pass looked: a draft, a new turn
             if panes.state(fresh) != "idle":
                 return "its pane is no longer idle"
@@ -176,12 +185,13 @@ class Watcher:
             if now - self.state.get(f"stuck:{name}", 0) < b["stuck_alert_cooldown_s"]:
                 continue
             self.say(f"STUCK-MAIL {name}: {reason}")
-            if name == self.cfg["router"]["name"]:   # mail to the Router about the Router would sit in the same box
+            is_router = name == self.cfg["router"]["name"].lower()   # the bus keeps names in lower case
+            if is_router:   # mail to the Router about the Router would sit in the same box
                 if not self.dry and self.notify("Router not reading", f"{g['unread']} unread for {int(age // 60)} min; {reason}.") is False:
                     self.say("NOTIFY-FAILED owner: the Router's stuck mail; trying again next pass")
                     continue
             self.state[f"stuck:{name}"] = now
-            if not self.dry and name != self.cfg["router"]["name"]:
+            if not self.dry and not is_router:
                 bus.send(self.cfg.db, self.cfg["router"]["name"],
                          f"Mail stuck: {name} has {g['unread']} unread for {int(age // 60)} min; {reason}. "
                          "Look for a draft in its input box, a dialog, or a closed window.", sender=WHO)

@@ -28,7 +28,7 @@ def make(cfg, panes_by_window, clock, sent, killed=None):
 
 @pytest.mark.parametrize("walked_away", [True, False])
 def test_a_scrolled_pane_gets_its_nudge_only_once_nobody_is_reading_it(setup, walked_away):
-    cfg, sent, scrolled = setup, [], [True]
+    cfg, sent, scrolled, t0 = setup, [], [True], bus.now_s().timestamp()
     bus.send(cfg.db, "builder", "please rebase", sender="router")
 
     def leave(target, idle_s):
@@ -36,17 +36,22 @@ def test_a_scrolled_pane_gets_its_nudge_only_once_nobody_is_reading_it(setup, wa
         scrolled[0] = not walked_away
         return walked_away
 
-    w = Watcher(cfg, capture_fn=lambda t: IDLE_CLAUDE, windows_fn=lambda: ["builder", "router"], mode_fn=lambda t: scrolled[0],
-                send_fn=lambda t, x: sent.append((t, x)), notify_fn=lambda *a: None, clock=Clock(bus.now_s().timestamp() + 200),
-                leave_scroll_fn=leave)
-    w.run()
+    def run(at):
+        w = Watcher(cfg, capture_fn=lambda t: IDLE_CLAUDE, windows_fn=lambda: ["builder", "router"], mode_fn=lambda t: scrolled[0],
+                    send_fn=lambda t, x: sent.append((t, x)), notify_fn=lambda *a: None, clock=Clock(t0 + at), leave_scroll_fn=leave)
+        w.run()
+        return "\n".join(w.log)
+
+    assert "NUDGE-REFUSED builder: its pane is scrolled back" in run(200) and sent == []   # just seen: the reader may only have detached
+    assert "NUDGE-REFUSED builder" in run(1900) and sent == []
+    assert ("LEFT-SCROLL factory:builder" in run(2000)) is walked_away
     assert sent == ([("factory:builder", nudge_line("builder"))] if walked_away else [])
-    assert any("NUDGE-REFUSED builder: its pane is scrolled back or shows a tmux picker" in ln for ln in w.log) is not walked_away
-    assert ("nudge:builder" in w.state) is walked_away   # a refused nudge is tried again on the next pass
 
 
+@pytest.mark.parametrize("name", ["router", "Router"])
 @pytest.mark.parametrize("scrolled,why", [(True, "its pane is scrolled back or shows a tmux picker"), (False, "it gets the notices but has not read them")])
-def test_the_routers_own_stuck_mail_reaches_the_owner_once(setup, scrolled, why):
+def test_the_routers_own_stuck_mail_reaches_the_owner_once(setup, scrolled, why, name):
+    setup["router"]["name"] = name
     cfg, told, works, t0 = setup, [], [False], bus.now_s().timestamp()
     bus.send(cfg.db, "router", "merge ask", sender="builder")
 

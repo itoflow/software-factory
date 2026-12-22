@@ -115,11 +115,12 @@ def test_only_a_plain_scroll_nobody_is_reading_is_left(monkeypatch, mode, client
 
     def fake_run(cmd, **_):
         calls.append(cmd[1])
-        return panes.subprocess.CompletedProcess(cmd, 0, {"display-message": f"@1 {mode}\n", "list-clients": clients}.get(cmd[1], ""), "")
+        shown = ("0\n" if "if-shell" in calls else "1\n") if cmd[-1] == "#{pane_in_mode}" else f"@1 {mode}\n"
+        return panes.subprocess.CompletedProcess(cmd, 0, {"display-message": shown, "list-clients": clients}.get(cmd[1], ""), "")
 
     monkeypatch.setattr(panes.subprocess, "run", fake_run)
     assert panes.leave_stale_scroll("s:w", 1800, now=10_000) is left
-    assert ("copy-mode" in calls) is left and "send-keys" not in calls
+    assert ("if-shell" in calls) is left and "send-keys" not in calls
 
 
 @pytest.mark.parametrize("count,held", [("0", False), ("1", True), ("2", True)])

@@ -66,7 +66,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `traces.days` | `7` | The cohort window; the week before is the comparison. |
 | `watch.dialog_after_s` | `180` | A pane on a dialog this long goes on the owner's view, and the Router gets one alert that names the pane and the kind of dialog (and the fixed title of a picker such as "Select model"), never text from the request. |
 | `watch.dialog_realert_s` | `900` | A dialog still open this long after its alert gets another, worded "STILL BLOCKED", and the same again each interval. `0` turns the repeat off. A different dialog in the same pane (another question or other options) starts a new episode instead. |
-| `watch.leave_scroll_after_s` | `1800` | A pane left scrolled back takes no messages. Once no terminal showing it has been touched for this long, the watcher returns it to the live view and sends the nudge. A tmux picker is left alone. `0`: never. |
+| `watch.leave_scroll_after_s` | `1800` | A pane left scrolled back takes no messages. Once the watcher has seen the scroll for this long, and no terminal showing it was touched in that time, the watcher returns it to the live view and sends the nudge. A tmux picker is left alone. `0`: never. |
 | `watch.run_idle_s` | `1200` | A run window unchanged this long, without `last.md`, gets a fallback. |
 | `watch.close_read_runs`, `watch.close_quiet_s` | `true`, `600` | The watcher closes a finished run's window once its owner marked the run-done row done and the window's text has not changed for `close_quiet_s`. Text decides, not the terminal's activity time, which an idle agent interface keeps fresh. |
 | `watch.notify` | `true` | macOS notifications for blocked panes and finished runs. |
