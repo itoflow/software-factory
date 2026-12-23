@@ -89,6 +89,10 @@ def send_area(db_path, area: str, members: dict[str, list[str]], text: str, send
     return [(to[0], first)] + [(m, send(db_path, m, body, sender, None, max_chars)) for m in to[1:]]
 
 
+def _mark(con: sqlite3.Connection, ids: list[int]) -> None:
+    con.executemany("UPDATE messages SET read_at=? WHERE id=? AND read_at IS NULL", [(fmt_s(now_s()), i) for i in ids])
+
+
 def inbox(db_path, name: str, peek: bool = False) -> list[dict]:
     name = (name or "").strip().lower()
     if not name:
@@ -100,8 +104,7 @@ def inbox(db_path, name: str, peek: bool = False) -> list[dict]:
         rows = [dict(r) for r in con.execute(
             "SELECT * FROM messages WHERE recipient=? AND read_at IS NULL ORDER BY id", (name,))]
         if rows and not peek:
-            con.execute(f"UPDATE messages SET read_at=? WHERE id IN ({','.join('?' * len(rows))})",
-                        [fmt_s(now_s()), *[r["id"] for r in rows]])
+            _mark(con, [r["id"] for r in rows])
         con.execute("COMMIT")
         return rows
     finally:
@@ -113,7 +116,7 @@ def mark_read(db_path, ids: list[int]) -> None:
     con = connect(db_path)
     try:
         with con:
-            con.executemany("UPDATE messages SET read_at=? WHERE id=? AND read_at IS NULL", [(fmt_s(now_s()), i) for i in ids])
+            _mark(con, ids)
     finally:
         con.close()
 

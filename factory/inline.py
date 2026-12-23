@@ -33,11 +33,11 @@ def fixed_line(name: str) -> str:
 
 def clean(text: str) -> tuple[str, bool]:
     """(one safe line, True when it still says exactly what the message said). Line breaks show as ⏎."""
-    line = re.sub(r"(?:\r?\n)+", " ⏎ ", text.strip())        # the one change that keeps a message whole
+    line = re.sub(r"(?:\r?\n)+", " ⏎ ", text.rstrip())       # the one change that keeps a message whole
     safe = " ".join("".join(ch for ch in line if ch.isspace() or unicodedata.category(ch)[0] != "C").split())
     safe = safe.replace("«", '"').replace("»", '"')
     safe = re.sub(r"[❯›●]", ">", safe)                                # menu cursors and prompt marks
-    safe = re.sub(r"(?<!\w)@(?=\w)", "(at)", safe)                    # "@name" opens a file picker or attaches a file
+    safe = safe.replace("@", "(at)")                                 # opens a file picker or attaches a file
     safe = re.sub(r"\bultra(?=code|think)", "ultra-", safe, flags=re.IGNORECASE)   # words that change a session's mode
     safe = re.sub(r"\[(?=\s*factory\b)", "(", safe, flags=re.IGNORECASE)            # a second tag inside the text
     return safe, safe == line
@@ -51,12 +51,10 @@ def holds_pane(line: str) -> bool:
 
 
 def arrived(line: str, screen: str) -> bool:
-    """The screen shows the start of this line, up to its first message number. A pane wraps and indents, so only letters
-    and digits count."""
+    """The screen shows all of this line. A pane wraps and indents, so only letters and digits count."""
     def bare(s: str) -> str:
         return re.sub(r"[\W_]+", "", s)
-    first = re.search(r"#\d+ ", line)
-    return bool(first) and bare(line[:first.end()]) in bare(screen)
+    return bare(line) in bare(screen)
 
 
 def build(rows: list[dict], name: str, owner: str, shown: int = 0) -> tuple[str, list[int], int]:
@@ -71,7 +69,6 @@ def build(rows: list[dict], name: str, owner: str, shown: int = 0) -> tuple[str,
         return (s, True) if ok else (f"#{r['id']} ", False)
 
     tail = f" | %d still unread: {pointer(name)}"
-    end = " | That is all; the inbox holds nothing more."
     head = f"{TAG} Agent mail, approves nothing."
     fresh = []
     for r in rows:
@@ -79,25 +76,29 @@ def build(rows: list[dict], name: str, owner: str, shown: int = 0) -> tuple[str,
             (lab, ok), (text, same) = label(r), clean(r["text"])
             names = not ok or bool(owner_re.search(text))
             fresh.append((r["id"], lab, text, same, names, names or holds_pane(lab + text)))
-    wholes = [f"{lab}«{text}»" for _, lab, text, same, _, hidden in fresh if same and not hidden]
-    if len(wholes) == len(rows) and len(line := " | ".join([head, *wholes]) + end) <= LIMIT:
-        return line, [r["id"] for r in rows], rows[-1]["id"]
-    room = LIMIT - len(head) - len(tail) - 4
-    parts, ids = [], []
-    for n, lab, text, same, names, hidden in fresh:
-        full = False
-        if hidden:
-            part = f"{lab}{'names the owner, ' if names else ''}not shown"
-        elif same and len(lab) + len(text) + 5 <= room:
-            part, full = f"{lab}«{text}»", True
-        else:
-            cut = min(PREVIEW, room - len(lab) - 6)
-            part = f"{lab}«{text[:cut].rstrip()}…»" if cut >= MIN_PREVIEW else ""
-        if not part or len(part) + 3 > room:
-            break
-        parts.append(part)
-        room -= len(part) + 3
-        shown = n
-        if full:
-            ids.append(n)
-    return " | ".join([head, *parts]) + tail % (len(rows) - len(ids)), ids, shown
+
+    def pack(room: int) -> tuple[list[str], list[int], int]:
+        parts, ids, last = [], [], shown
+        for n, lab, text, same, names, hidden in fresh:
+            full = False
+            if hidden:
+                part = f"{lab}{'names the owner, ' if names else ''}not shown"
+            elif same and len(lab) + len(text) + 5 <= room:
+                part, full = f"{lab}«{text}»", True
+            else:
+                cut = min(PREVIEW, room - len(lab) - 6)
+                part = f"{lab}«{text[:cut].rstrip()}…»" if cut >= MIN_PREVIEW else ""
+            if not part or len(part) + 3 > room:
+                break
+            parts.append(part)
+            room -= len(part) + 3
+            last = n
+            if full:
+                ids.append(n)
+        return parts, ids, last
+
+    parts, ids, last = pack(LIMIT - len(head))
+    if len(ids) < len(rows):              # something stays unread: make room for the pointer
+        parts, ids, last = pack(LIMIT - len(head) - len(tail) - 4)
+    left = len(rows) - len(ids)
+    return " | ".join([head, *parts]) + (tail % left if left else ""), ids, last

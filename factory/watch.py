@@ -162,15 +162,15 @@ class Watcher:
         return inline.build(rows, name, self.cfg["owner"]["name"], shown)
 
     def took(self, target: str, line: str) -> bool:
-        """The pane shows the line as a sent turn: the line is on the screen and no longer in the input box. Any doubt is a
-        no, and then the mail stays unread."""
+        """The pane shows the line as a sent turn: all of it is on the screen and the input box is empty. Any doubt is a no:
+        the mail stays unread and the next nudge shows it again."""
         for w in TOOK_WAITS:
             time.sleep(w)
             try:
                 screen = self.capture(target) or ""
             except (OSError, subprocess.SubprocessError):
                 continue
-            if panes.state(screen) in ("idle", "busy") and inline.arrived(line, panes.ANSI_RE.sub("", screen)):
+            if panes.state(screen) in ("idle", "busy") and panes.empty_box(screen) and inline.arrived(line, panes.ANSI_RE.sub("", screen)):
                 return True
         return False
 
@@ -200,12 +200,14 @@ class Watcher:
                             self.say(f"NUDGE-REFUSED {name}: {reason}")
                         else:
                             self.state[f"nudge:{name}"] = now
-                            if newest:
+                            seen = bool(newest) and not self.dry and self.took(target, line)
+                            if seen:
                                 self.state[f"shown:{name}"] = newest
-                            read = bool(whole) and not self.dry and self.took(target, line)
-                            if read:
                                 bus.mark_read(self.cfg.db, whole)
-                            self.say(f"NUDGE {name} unread={g['unread']}" + (f" delivered={len(whole) if read else 0}" if whole else ""))
+                            self.say(f"NUDGE {name} unread={g['unread']}" + (f" delivered={len(whole) if seen else 0}" if whole else "")
+                                     + ("" if seen or not newest else " NOT-SEEN"))
+                            if seen and len(whole) == g["unread"]:
+                                continue   # nothing is left to call stuck
                 else:
                     reason = f"its pane is {st}"
             if age < b["stuck_alert_s"]:

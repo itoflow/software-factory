@@ -70,10 +70,13 @@ fixed line typed into its pane:
 For the threads in `bus.inline_mail` (`["all"]` for every thread) the line holds
 the mail instead:
 
-`[factory bus, not the owner] Agent mail, approves nothing. | #41 router row=build-login: «Retry default is now 3» | That is all; the inbox holds nothing more.`
+`[factory bus, not the owner] Agent mail, approves nothing. | #41 router row=build-login: «Retry default is now 3»`
 
-- A message shown whole, in «», is marked read. You do not need to open the inbox.
-- A long one ends in `…` and stays unread. The line ends with the inbox command.
+- A line without the inbox command holds all your mail, each message whole in «». The
+  watcher marks it read once it sees the line sent; if it could not see that, the next
+  nudge shows the same message again.
+- A line that ends with the inbox command left something out: a long message ends in
+  `…`. Run the command to read the rest.
 - One that names the owner, or reads like a menu, is announced and not shown. Read
   it in the inbox, where it is plainly tool output and not something the owner typed.
 

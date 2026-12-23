@@ -173,14 +173,15 @@ def state(text: str | None) -> str:
         return "limit"
     if BUSY_RE.search(joined):
         return "busy"
-    prompts = []
-    for ln in raw:
-        m = PROMPT_RE.match(ANSI_RE.sub("", strip_dim(ln)))
-        if m:
-            prompts.append((m.group(1), m.group(2).strip()))
-    if prompts and prompts[-1][1].lower() in EMPTY and (prompts[-1][0] != ">" or TUI_RE.search(joined)):
-        return "idle"
-    return "unknown"
+    return "idle" if empty_box(text) else "unknown"
+
+
+def empty_box(text: str) -> bool:
+    """The input box, the last prompt line on the screen, holds no typed text."""
+    plain, raw = _tail(text)
+    prompts = [m for ln in raw if (m := PROMPT_RE.match(ANSI_RE.sub("", strip_dim(ln))))]
+    return bool(prompts) and prompts[-1].group(2).strip().lower() in EMPTY and (
+        prompts[-1].group(1) != ">" or bool(TUI_RE.search("\n".join(plain))))
 
 
 # What a dialog asks, by the fixed words of its question, which may wrap at any word. The bottom-most one names the
