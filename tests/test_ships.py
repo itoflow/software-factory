@@ -293,6 +293,27 @@ def test_stalled_names_blocked_quiet_prs_and_quiet_drafts_and_tells_router_and_o
     assert got == ["builder", cfg["router"]["name"]]
 
 
+def test_a_thread_that_waits_on_a_pull_request_is_not_its_owner(cfg):
+    from factory import bus
+
+    con = ships.connect(cfg.db)
+    tracker.add(con, "page", "test", "build for #1", owner="builder")
+    tracker.add(con, "merge-5", "test", "Merge #8 and #5", tier=1, owner="builder")
+    tracker.add(con, "waits", "test", "follow-up after #2", owner="reviewer", notes="starts after #1, #3 and #5 land")
+    con.commit()
+    bus.send(cfg.db, "router", "MERGE ASK: #2 is clean; land #1 first", "tester")
+    bus.send(cfg.db, "router", "my branch follows after #2 lands", "reviewer")
+    bus.send(cfg.db, "router", "READY: #55", "tester")
+    bus.send(cfg.db, "router", "READY: #5", "tester")
+    bus.send(cfg.db, "router", "NOT READY: #2 still fails a check", "reviewer")
+    host = FakeHost([_detail(n, threads=1) for n in (1, 2, 3, 4, 5)])
+    out = ships.stalled(con, host, cfg, notify=True)
+    assert [x.rsplit("owner=", 1)[1] for x in out] == ["builder", "tester", "reviewer", "unknown", "builder"]
+    told = dict(con.execute("SELECT recipient, text FROM messages WHERE text LIKE 'STALLED, yours%'").fetchall())
+    assert {k: [n for n in "12345" if f"#{n} (" in v] for k, v in told.items()} == {
+        "builder": ["1", "5"], "tester": ["2"], "reviewer": ["3"]}
+
+
 def test_the_check_does_not_hold_the_write_lock_across_code_host_calls(cfg):
     import sqlite3
 

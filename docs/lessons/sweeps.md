@@ -114,3 +114,13 @@
 **What happened.** The product sent a priority client an email whose headline gave a share of capital and a share of risk. The lane that sweeps client care reported the day as quiet: it read errors, escalations and broken runs, not what was sent. The owner saw the email first and expected the lane to have checked its numbers.
 **Rule.** A care sweep reads what was delivered to priority users (emails, notifications, reports) since the last sweep. It re-computes each headline number from the source data and says verified, wrong (with the right number) or could not check (why). A wrong number already sent goes to the Router at once. Without this, the sweep is not quiet.
 **Check.** Prompt rule in the care lane's charter.
+
+### A waiting thread was told the pull request was its own
+**What happened.** The sweep that finds stalled pull requests named as owner whichever thread had mentioned the number last. A thread that wrote "mine follows after that one lands" got told to fix it, and the real owner heard nothing. On 73 open pull requests, five had the wrong owner.
+**Rule.** The owner is the thread that asks for the merge. A thread that only mentions the number counts when nobody has asked.
+**Check.** `factory ship stalled` (`ships.pr_owners`), with a test.
+
+### A platform fault would have counted as the agent's mistake
+**What happened.** We planned a random draw of agent runs to read for faults. Before the draw, two agents turned out to have run without their instructions, because of a fault in our own storage. Dropping those runs would have bent the draw; reading them as they stood would have blamed the agent.
+**Rule.** Leave the draw as it is. Keep a list of known platform faults with their start and end, and mark each drawn run that falls inside one. Save the list when the fault is found: once it is fixed, the query that found it returns nothing.
+**Check.** Prompt rule.

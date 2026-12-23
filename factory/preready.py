@@ -159,6 +159,18 @@ def ci_gates(wf: dict, job: str, prefix: str) -> list[tuple]:
     return gates
 
 
+def jobs_with_gates(wf: dict, prefix: str) -> list[str]:
+    """The jobs ci_gates could run instead, for the hint. One it cannot read (an inline {...}) is not suggested."""
+    out = []
+    for name in wf.get("jobs") or {}:
+        try:
+            if ci_gates(wf, name, prefix):
+                out.append(name)
+        except AttributeError:
+            continue
+    return out
+
+
 def hook_gates(conf: dict, skip_words: list[str]) -> list[tuple]:
     default, gates = conf.get("default_stages"), []
     for repo in conf.get("repos") or []:
@@ -189,13 +201,16 @@ def read_gates(cfg, wt: Path) -> tuple[list[tuple], list[str]]:
 
     if c["job"]:
         try:
-            found = ci_gates(load_yaml(at(c["workflow"]).read_text()) or {}, c["job"], c["step_prefix"])
+            wf = load_yaml(at(c["workflow"]).read_text()) or {}
+            found = ci_gates(wf, c["job"], c["step_prefix"])
         except (OSError, AttributeError, ValueError) as e:
             found = []
             problems.append(f"could not read {c['workflow']} ({type(e).__name__})")
         else:
             if not found:
-                problems.append(f"no step in job {c['job']!r} of {c['workflow']} starts with {c['step_prefix']!r}")
+                moved = jobs_with_gates(wf, c["step_prefix"])
+                problems.append(f"no step in job {c['job']!r} of {c['workflow']} starts with {c['step_prefix']!r}"
+                                + (f"; job {', '.join(map(repr, moved))} has some: set preready.job" if moved else ""))
         gates += found
     pc = at(c["precommit"])
     if pc.is_file():

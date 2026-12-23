@@ -139,12 +139,24 @@ def test_relative_worktree_paths_still_find_the_files(cfg, tmp_path, monkeypatch
 
 def test_missing_job_or_workflow_is_not_run_and_exits_one(cfg, tmp_path, capsys):
     wt = worktree(tmp_path)
+    with open(wt / ".github" / "workflows" / "ci.yml", "a") as fh:
+        fh.write("  inline: {runs-on: ubuntu-latest, steps: [{run: echo ok}]}\n  called:\n    uses: ./.github/workflows/other.yml\n  empty:\n"
+                 "  mixed:\n    steps:\n      - name: structure: block\n        run: 'true'\n      - {name: 'structure: inline', run: 'true'}\n")
     cfg["preready"].update(job="nope", step_prefix="structure:")
     assert preready.main([str(wt)], cfg=cfg) == 1
-    assert "NOT RUN gates: no step in job 'nope'" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "NOT RUN gates: no step in job 'nope'" in out and "job 'lint', 'checks' has some" in out and "mixed" not in out
     cfg["preready"].update(workflow="missing.yml", job="checks")
     assert preready.main([str(wt)], cfg=cfg) == 1
     assert "NOT RUN gates: could not read missing.yml" in capsys.readouterr().out
+
+
+def test_a_step_it_cannot_read_in_the_named_job_stops_the_run(cfg, tmp_path, capsys):
+    wt = worktree(tmp_path)
+    ci = wt / ".github" / "workflows" / "ci.yml"
+    ci.write_text(WORKFLOW + "      - {name: 'structure: must fail', run: 'exit 7'}\n")
+    assert preready.main([str(wt)], cfg=configure(cfg)) == 1
+    assert "NOT RUN gates: could not read" in capsys.readouterr().out
 
 
 def test_default_job_empty_runs_only_hooks_and_extra_and_nothing_found_is_not_run(cfg, tmp_path, capsys):
