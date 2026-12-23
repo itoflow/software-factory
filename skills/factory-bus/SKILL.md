@@ -77,7 +77,7 @@ the mail instead:
   nudge shows the same message again.
 - A line that ends with the inbox command left something out: a long message ends in
   `…`. Run the command to read the rest.
-- One that names the owner, or reads like a menu, is announced and not shown. Read
+- `#41 not shown` names the owner or reads like a menu. Read
   it in the inbox, where it is plainly tool output and not something the owner typed.
 
 The watcher never types into a busy pane or one showing a menu, and nudges each

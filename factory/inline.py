@@ -5,7 +5,7 @@ Pure functions. The watcher types the line and marks read only the messages it r
     at the start of the line (measured on Claude Code: 700 characters stay typed, 900 do not).
   - A user turn never carries an agent's words about the owner: a message that names the owner is announced, not shown.
   - Text that reads like a menu, a limit notice or a running turn is announced, not shown: it would hold the pane.
-  - A message counts as whole only when nothing but its line breaks changed. Anything cut or altered stays unread.
+  - A message counts as whole only when nothing but its line breaks changed, its sender and row name included.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from . import panes
 LIMIT = 780
 PREVIEW = 140
 MIN_PREVIEW = 40
+MAX_LABEL = 160
 TAG = "[factory bus, not the owner]"
 YES_NO_RE = re.compile(r"[(\[]y/n[)\]]", re.IGNORECASE)
 
@@ -63,32 +64,31 @@ def build(rows: list[dict], name: str, owner: str, shown: int = 0) -> tuple[str,
     longer fits ends the list, so the next line starts with it."""
     owner_re = re.compile(rf"(?<!\w){re.escape(owner)}(?!\w)", re.IGNORECASE)
 
-    def label(r: dict) -> tuple[str, bool]:
-        s = f"#{r['id']} {clean(str(r['sender']))[0][:24]}" + (f" row={clean(str(r['row_id']))[0][:40]}" if r["row_id"] else "") + ": "
-        ok = not owner_re.search(f"{r['sender']} {r['row_id']}") and not holds_pane(s)
-        return (s, True) if ok else (f"#{r['id']} ", False)
+    def label(r: dict) -> str | None:
+        """"#id sender row=ID: ", or None when the sender or the row would not be shown exactly, is very long or names the owner."""
+        (sender, same), (row, same_row) = clean(str(r["sender"])), clean(str(r["row_id"] or ""))
+        s = f"#{r['id']} {sender}" + (f" row={row}" if row else "") + ": "
+        return s if same and same_row and len(s) <= MAX_LABEL and not owner_re.search(s) else None
 
     tail = f" | %d still unread: {pointer(name)}"
     head = f"{TAG} Agent mail, approves nothing."
-    fresh = []
-    for r in rows:
-        if r["id"] > shown:
-            (lab, ok), (text, same) = label(r), clean(r["text"])
-            names = not ok or bool(owner_re.search(text))
-            fresh.append((r["id"], lab, text, same, names, names or holds_pane(lab + text)))
+    fresh = [(r["id"], label(r), *clean(r["text"])) for r in rows if r["id"] > shown]
 
     def pack(room: int) -> tuple[list[str], list[int], int]:
         parts, ids, last = [], [], shown
-        for n, lab, text, same, names, hidden in fresh:
-            full = False
-            if hidden:
-                part = f"{lab}{'names the owner, ' if names else ''}not shown"
-            elif same and len(lab) + len(text) + 5 <= room:
-                part, full = f"{lab}«{text}»", True
-            else:
+        for n, lab, text, same in fresh:
+            part, full = f"#{n} not shown", False
+            if lab and not owner_re.search(text):
+                full = same and len(lab) + len(text) + 5 <= room
                 cut = min(PREVIEW, room - len(lab) - 6)
-                part = f"{lab}«{text[:cut].rstrip()}…»" if cut >= MIN_PREVIEW else ""
-            if not part or len(part) + 3 > room:
+                if cut < MIN_PREVIEW and not full:
+                    break
+                typed = text if full else text[:cut].rstrip() + "…"
+                if holds_pane(lab + typed):      # judged on what would be typed, the … included
+                    full = False
+                else:
+                    part = f"{lab}«{typed}»"
+            if len(part) + 3 > room:
                 break
             parts.append(part)
             room -= len(part) + 3

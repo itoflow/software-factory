@@ -49,7 +49,19 @@ def test_a_burst_never_passes_the_length_where_a_terminal_hides_the_tag():
 ])
 def test_text_that_speaks_for_the_owner_or_reads_like_a_menu_is_announced_not_shown(bad):
     line, ids = build(row(1, bad))
-    assert ids == [] and bad not in line and "#1 alice: " in line and POINTER in line
+    assert ids == [] and bad not in line and "#1 not shown" in line and POINTER in line
+
+
+def test_a_preview_whose_added_dots_read_like_a_running_turn_is_announced_not_shown():
+    line, ids = build(row(1, "w " * 64 + "· " + "r" * 900))      # cut to "· rrrrrrrrrr…", a spinner line
+    assert ids == [] and "#1 not shown" in line and POINTER in line
+
+
+@pytest.mark.parametrize("row_id,whole", [("ship-" + "a" * 60, True), ("ship-" + "a" * 300, False), ("ship@12", False)])
+def test_mail_counts_as_whole_only_with_its_full_row_name(row_id, whole):
+    line, ids = build(row(1, "done", row_id=row_id))
+    assert ids == ([1] if whole else []) and (f"row={row_id}: «done»" in line) is whole
+    assert whole or "#1 not shown" in line and POINTER in line
 
 
 def test_a_sender_who_uses_the_owners_name_is_not_shown():
