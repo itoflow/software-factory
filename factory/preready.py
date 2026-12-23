@@ -146,10 +146,9 @@ def load_yaml(text: str):
 # ---- the gates: (mode, name, command, working folder inside the worktree) ----
 
 def ci_gates(wf: dict, job: str, prefix: str) -> list[tuple]:
-    spec = (wf.get("jobs") or {}).get(job)
-    steps = (spec.get("steps") or []) if isinstance(spec, dict) else []   # an inline {...} job reads as text here
+    steps = ((wf.get("jobs") or {}).get(job) or {}).get("steps") or []
     gates = []
-    for s in (x for x in steps if isinstance(x, dict)):
+    for s in steps:
         name, run = str(s.get("name") or ""), s.get("run")
         if not (run and name.startswith(prefix)):
             continue
@@ -158,6 +157,15 @@ def ci_gates(wf: dict, job: str, prefix: str) -> list[tuple]:
         else:
             gates.append(("RUN", name, str(run), str(s.get("working-directory") or "")))
     return gates
+
+
+def jobs_with_gates(wf: dict, prefix: str) -> list[str]:
+    """The jobs that have such steps, for the hint only: a job or step this reader cannot read (an inline {...}) is
+    passed over here, but in the job the config names it stops the run."""
+    def steps(job) -> list:
+        return [s for s in (job.get("steps") or [] if isinstance(job, dict) else []) if isinstance(s, dict)]
+    return [name for name, job in (wf.get("jobs") or {}).items()
+            if any(s.get("run") and str(s.get("name") or "").startswith(prefix) for s in steps(job))]
 
 
 def hook_gates(conf: dict, skip_words: list[str]) -> list[tuple]:
@@ -197,7 +205,7 @@ def read_gates(cfg, wt: Path) -> tuple[list[tuple], list[str]]:
             problems.append(f"could not read {c['workflow']} ({type(e).__name__})")
         else:
             if not found:
-                moved = [j for j in wf.get("jobs") or {} if ci_gates(wf, j, c["step_prefix"])]
+                moved = jobs_with_gates(wf, c["step_prefix"])
                 problems.append(f"no step in job {c['job']!r} of {c['workflow']} starts with {c['step_prefix']!r}"
                                 + (f"; job {', '.join(map(repr, moved))} has some: set preready.job" if moved else ""))
         gates += found

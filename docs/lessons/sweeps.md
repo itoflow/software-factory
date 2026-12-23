@@ -117,7 +117,7 @@
 
 ### A waiting thread was told the pull request was its own
 **What happened.** The sweep that finds stalled pull requests named as owner whichever thread had mentioned the number last. A thread that wrote "mine follows after that one lands" got told to fix it, and the real owner heard nothing. On 73 open pull requests, five had the wrong owner.
-**Rule.** The owner is the thread that asks for the merge, not one that mentions the number.
+**Rule.** The owner is the thread that asks for the merge. A thread that only mentions the number counts when nobody has asked.
 **Check.** `factory ship stalled` (`ships.pr_owners`), with a test.
 
 ### A platform fault would have counted as the agent's mistake

@@ -554,7 +554,7 @@ def _stall(p: dict, at, ready_h: float, draft_h: float) -> tuple[str, int] | Non
 
 def pr_owners(con, at: dt.datetime):
     """A function from a pull request number to its owner, over one read of the rows and the bus. In order: the owner of
-    the newest open row that asks for its merge (the first number in it); the last thread that sent "MERGE ASK ... #n" or "READY ... #n" in 7
+    the newest open row that asks for its merge; the last thread whose message began "MERGE ASK" or "READY" in 7
     days, #n being the first number after those words; the owner of the newest open row whose title, then whose notes,
     name it. A thread that only waits for a pull request names it too, so a mention is the weakest sign."""
     rows = con.execute("SELECT * FROM items WHERE state IN ('open','waiting') AND owner IS NOT NULL "
@@ -563,11 +563,11 @@ def pr_owners(con, at: dt.datetime):
     if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages'").fetchone():
         sent = con.execute("SELECT sender, text FROM messages WHERE at_utc >= ? AND sender != ? ORDER BY id DESC",
                            (fmt_s(at - dt.timedelta(days=7)), WHO)).fetchall()
-    asks = [(s, m.group(1)) for s, text in sent if (m := re.search(r"(?:MERGE ASK|READY)\b[^#\n]{0,60}#(\d+)", text))]
+    asks = [(s, m.group(1)) for s, text in sent if (m := re.match(r"\s*(?:MERGE ASK|READY)\b[^#\n]{0,60}#(\d+)", text))]
 
     def owner(n: str) -> str | None:
         names = re.compile(rf"#{n}\b")
-        return next((r["owner"] for r in rows if (r["tier"] or 0) > 0 and merge_prs(r)[:1] == [n]), None) \
+        return next((r["owner"] for r in rows if (r["tier"] or 0) > 0 and n in merge_prs(r)), None) \
             or next((s for s, asked in asks if asked == n), None) \
             or next((r["owner"] for r in rows if names.search(f"{r['title']} {r['ask'] or ''}")), None) \
             or next((r["owner"] for r in rows if names.search(r["notes"] or "")), None)

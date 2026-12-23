@@ -150,6 +150,14 @@ def test_missing_job_or_workflow_is_not_run_and_exits_one(cfg, tmp_path, capsys)
     assert "NOT RUN gates: could not read missing.yml" in capsys.readouterr().out
 
 
+def test_a_step_it_cannot_read_in_the_named_job_stops_the_run(cfg, tmp_path, capsys):
+    wt = worktree(tmp_path)
+    ci = wt / ".github" / "workflows" / "ci.yml"
+    ci.write_text(WORKFLOW + "      - {name: 'structure: must fail', run: 'exit 7'}\n")
+    assert preready.main([str(wt)], cfg=configure(cfg)) == 1
+    assert "NOT RUN gates: could not read" in capsys.readouterr().out
+
+
 def test_default_job_empty_runs_only_hooks_and_extra_and_nothing_found_is_not_run(cfg, tmp_path, capsys):
     wt = worktree(tmp_path)
     cfg["preready"]["extra"] = [{"name": "extra check", "run": "echo extra"}]

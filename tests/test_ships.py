@@ -298,12 +298,14 @@ def test_a_thread_that_waits_on_a_pull_request_is_not_its_owner(cfg):
 
     con = ships.connect(cfg.db)
     tracker.add(con, "page", "test", "build for #1", owner="builder")
-    tracker.add(con, "merge-5", "test", "Merge #5", tier=1, owner="builder")
+    tracker.add(con, "merge-5", "test", "Merge #8 and #5", tier=1, owner="builder")
     tracker.add(con, "waits", "test", "follow-up after #2", owner="reviewer", notes="starts after #1, #3 and #5 land")
     con.commit()
     bus.send(cfg.db, "router", "MERGE ASK: #2 is clean; land #1 first", "tester")
     bus.send(cfg.db, "router", "my branch follows after #2 lands", "reviewer")
     bus.send(cfg.db, "router", "READY: #55", "tester")
+    bus.send(cfg.db, "router", "READY: #5", "tester")
+    bus.send(cfg.db, "router", "NOT READY: #2 still fails a check", "reviewer")
     host = FakeHost([_detail(n, threads=1) for n in (1, 2, 3, 4, 5)])
     out = ships.stalled(con, host, cfg, notify=True)
     assert [x.rsplit("owner=", 1)[1] for x in out] == ["builder", "tester", "reviewer", "unknown", "builder"]
