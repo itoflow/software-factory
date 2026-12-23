@@ -128,14 +128,18 @@ def test_only_mail_left_unread_by_the_nudge_can_be_called_stuck(cfg, factory, lo
     bus.send(cfg.db, "builder", "the build is green", sender="alice")
     left = []
     if long_age:
-        left = [bus.send(cfg.db, "builder", "z" * 900, sender="alice")]
-        con = bus.connect(cfg.db)
-        with con:
-            con.execute("UPDATE messages SET at_utc=? WHERE id=?", (bus.fmt_s(bus.now_s() + timedelta(seconds=4000 - long_age)), left[0]))
-        con.close()
+        left = [bus.send(cfg.db, "builder", "z" * 900, sender="alice", at=bus.now_s() + timedelta(seconds=4000 - long_age))]
     factory.nudge(4000)
     assert factory.unread() == left
     assert [m["text"].split(";")[0] for m in bus.inbox(cfg.db, "router")] == alerts
+
+
+def test_mail_its_reader_opened_while_the_watcher_looked_is_not_called_stuck(cfg, factory):
+    bus.send(cfg.db, "builder", "z" * 900, sender="alice")
+    sent = factory.after
+    factory.after = lambda line: bus.inbox(cfg.db, "builder") and sent(line)
+    factory.nudge(4000)
+    assert factory.unread() == [] and bus.inbox(cfg.db, "router") == []
 
 
 def test_a_second_nudge_shows_only_what_is_new(cfg, factory):
