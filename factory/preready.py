@@ -160,12 +160,15 @@ def ci_gates(wf: dict, job: str, prefix: str) -> list[tuple]:
 
 
 def jobs_with_gates(wf: dict, prefix: str) -> list[str]:
-    """The jobs that have such steps, for the hint only: a job or step this reader cannot read (an inline {...}) is
-    passed over here, but in the job the config names it stops the run."""
-    def steps(job) -> list:
-        return [s for s in (job.get("steps") or [] if isinstance(job, dict) else []) if isinstance(s, dict)]
-    return [name for name, job in (wf.get("jobs") or {}).items()
-            if any(s.get("run") and str(s.get("name") or "").startswith(prefix) for s in steps(job))]
+    """The jobs ci_gates could run instead, for the hint. One it cannot read (an inline {...}) is not suggested."""
+    out = []
+    for name in wf.get("jobs") or {}:
+        try:
+            if ci_gates(wf, name, prefix):
+                out.append(name)
+        except AttributeError:
+            continue
+    return out
 
 
 def hook_gates(conf: dict, skip_words: list[str]) -> list[tuple]:
