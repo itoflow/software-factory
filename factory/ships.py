@@ -42,7 +42,7 @@ import time
 from . import agenttext, inherited, proof, size, terms, tracker
 from . import config as cfgmod
 from .proof import local_only
-from .timeutil import fmt, now, parse_ts, parse_when
+from .timeutil import fmt, fmt_s, now, parse_ts, parse_when
 
 WHO = "ship-check"
 SCHEMA = """CREATE TABLE IF NOT EXISTS ships (
@@ -552,21 +552,26 @@ def _stall(p: dict, at, ready_h: float, draft_h: float) -> tuple[str, int] | Non
     return (", ".join(why), quiet) if why and quiet >= ready_h else None
 
 
-def pr_owner(con, n: str, at: dt.datetime) -> str | None:
-    """Whose pull request #n is. In order: the owner of the newest open row whose title or ask names it, the last thread
-    that sent "MERGE ASK ... #n" or "READY ... #n" on the bus in 7 days, the owner of the newest open row whose notes
-    name it. Every thread a pull request holds up names it too, so a mention alone is the weakest sign."""
-    names = re.compile(rf"#{n}\b")
-    asks = re.compile(rf"(?:MERGE ASK|READY)\b[^\n]{{0,60}}#{n}\b")
-    rows = con.execute("SELECT owner, title || ' ' || coalesce(ask,''), coalesce(notes,'') FROM items "
-                       "WHERE state IN ('open','waiting') AND owner IS NOT NULL ORDER BY updated_utc DESC").fetchall()
+def pr_owners(con, at: dt.datetime):
+    """A function from a pull request number to its owner, over one read of the rows and the bus. In order: the owner of
+    the newest open row that asks for its merge (the first number in it); the last thread that sent "MERGE ASK ... #n" or "READY ... #n" in 7
+    days, #n being the first number after those words; the owner of the newest open row whose title, then whose notes,
+    name it. A thread that only waits for a pull request names it too, so a mention is the weakest sign."""
+    rows = con.execute("SELECT * FROM items WHERE state IN ('open','waiting') AND owner IS NOT NULL "
+                       "ORDER BY updated_utc DESC").fetchall()
     sent = []
     if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages'").fetchone():
         sent = con.execute("SELECT sender, text FROM messages WHERE at_utc >= ? AND sender != ? ORDER BY id DESC",
-                           (f"{at - dt.timedelta(days=7):%Y-%m-%dT%H:%M:%SZ}", WHO)).fetchall()
-    return next((o for o, head, _ in rows if names.search(head)), None) \
-        or next((s for s, text in sent if asks.search(text)), None) \
-        or next((o for o, _, notes in rows if names.search(notes)), None)
+                           (fmt_s(at - dt.timedelta(days=7)), WHO)).fetchall()
+    asks = [(s, m.group(1)) for s, text in sent if (m := re.search(r"(?:MERGE ASK|READY)\b[^#\n]{0,60}#(\d+)", text))]
+
+    def owner(n: str) -> str | None:
+        names = re.compile(rf"#{n}\b")
+        return next((r["owner"] for r in rows if (r["tier"] or 0) > 0 and merge_prs(r)[:1] == [n]), None) \
+            or next((s for s, asked in asks if asked == n), None) \
+            or next((r["owner"] for r in rows if names.search(f"{r['title']} {r['ask'] or ''}")), None) \
+            or next((r["owner"] for r in rows if names.search(r["notes"] or "")), None)
+    return owner
 
 
 def stalled(con, git, cfg, notify: bool = False) -> list[str]:
@@ -574,7 +579,7 @@ def stalled(con, git, cfg, notify: bool = False) -> list[str]:
     conflict) with no commit for ships.stalled_ready_hours, or a draft with none for ships.stalled_draft_hours. The
     merge-ready sweep saw only clean ones, so a blocked pull request dropped off every list until the owner asked
     about it. Hand-offs and pull requests carrying ships.parked_label are left out. With notify the Router gets one
-    digest and each owner (see pr_owner) one line, once per pull request head a day."""
+    digest and each owner (see pr_owners) one line, once per pull request head a day."""
     s = cfg["ships"]
     prs = git.open_prs_detail(s.get("author") or "@me")
     if prs is None:
@@ -593,10 +598,11 @@ def stalled(con, git, cfg, notify: bool = False) -> list[str]:
     if not found:
         return ["none: no open pull request of ours is blocked and quiet, and no draft is quiet"]
     con.execute("CREATE TABLE IF NOT EXISTS stalled_seen (key TEXT PRIMARY KEY)")
+    owner = pr_owners(con, at)
     out, fresh, day = [], {}, f"{at:%Y-%m-%d}"
     for p, why, quiet in found:
         n = str(p["number"])
-        who = pr_owner(con, n, at)
+        who = owner(n)
         line = f"#{n} ({why}, quiet {quiet}h)"
         out.append(f"!! STALLED {line}: {p.get('title', '')[:80]} owner={who or 'unknown'}")
         key = f"{n}:{(p.get('headRefOid') or '')[:11]}:{day}"

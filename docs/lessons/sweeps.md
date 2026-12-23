@@ -118,9 +118,9 @@
 ### A waiting thread was told the pull request was its own
 **What happened.** The sweep that finds stalled pull requests named as owner whichever thread had mentioned the number last. A thread that wrote "mine follows after that one lands" got told to fix it, and the real owner heard nothing. On 73 open pull requests, five had the wrong owner.
 **Rule.** The owner is the thread that asks for the merge, not one that mentions the number.
-**Check.** `factory ship stalled` (`ships.pr_owner`), with a test.
+**Check.** `factory ship stalled` (`ships.pr_owners`), with a test.
 
 ### A platform fault would have counted as the agent's mistake
 **What happened.** We planned a random draw of agent runs to read for faults. Before the draw, two agents turned out to have run without their instructions, because of a fault in our own storage. Dropping those runs would have bent the draw; reading them as they stood would have blamed the agent.
 **Rule.** Leave the draw as it is. Keep a list of known platform faults with their start and end, and mark each drawn run that falls inside one. Save the list when the fault is found: once it is fixed, the query that found it returns nothing.
-**Check.** Prompt rule. Our draw script does this, with a test that the draw does not change.
+**Check.** Prompt rule.

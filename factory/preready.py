@@ -146,9 +146,10 @@ def load_yaml(text: str):
 # ---- the gates: (mode, name, command, working folder inside the worktree) ----
 
 def ci_gates(wf: dict, job: str, prefix: str) -> list[tuple]:
-    steps = ((wf.get("jobs") or {}).get(job) or {}).get("steps") or []
+    spec = (wf.get("jobs") or {}).get(job)
+    steps = (spec.get("steps") or []) if isinstance(spec, dict) else []   # an inline {...} job reads as text here
     gates = []
-    for s in steps:
+    for s in (x for x in steps if isinstance(x, dict)):
         name, run = str(s.get("name") or ""), s.get("run")
         if not (run and name.startswith(prefix)):
             continue

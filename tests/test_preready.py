@@ -139,6 +139,8 @@ def test_relative_worktree_paths_still_find_the_files(cfg, tmp_path, monkeypatch
 
 def test_missing_job_or_workflow_is_not_run_and_exits_one(cfg, tmp_path, capsys):
     wt = worktree(tmp_path)
+    with open(wt / ".github" / "workflows" / "ci.yml", "a") as fh:
+        fh.write("  inline: {runs-on: ubuntu-latest, steps: [{run: echo ok}]}\n  called:\n    uses: ./.github/workflows/other.yml\n  empty:\n")
     cfg["preready"].update(job="nope", step_prefix="structure:")
     assert preready.main([str(wt)], cfg=cfg) == 1
     out = capsys.readouterr().out

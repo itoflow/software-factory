@@ -128,4 +128,4 @@
 ### An update deleted files that git had stopped tracking
 **What happened.** A shared checkout is brought up to date every hour by a script. One change took ten generated files out of git and left each checkout to build them. The next update deleted them, and every script that imported them failed, production reads among them.
 **Rule.** A script that updates a shared checkout also runs the repo's own generate step when a generated file is missing or its source changed, and says so in its log when that step fails.
-**Check.** Prompt rule. Our update script does this, with a test.
+**Check.** Prompt rule.

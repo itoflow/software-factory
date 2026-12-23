@@ -283,4 +283,4 @@
 ### A whole-repo check blamed every branch for the base branch
 **What happened.** We added a local gate that compares the whole repo's lint findings with their recorded counts. Three lines already failed on the base branch, so run as it stood the gate would have failed every branch for them.
 **Rule.** Run a whole-repo gate on the branch and on the commit it started from. Fail on what the branch adds, and name what was there before.
-**Check.** Prompt rule for local gates; `factory ship ready` does the same for CI checks (`factory/inherited.py`).
+**Check.** Prompt rule.
