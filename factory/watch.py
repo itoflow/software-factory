@@ -203,11 +203,15 @@ class Watcher:
                             seen = bool(newest) and not self.dry and self.took(target, line)
                             if seen:
                                 self.state[f"shown:{name}"] = newest
-                                bus.mark_read(self.cfg.db, whole)
+                                if whole:
+                                    bus.mark_read(self.cfg.db, whole)
                             self.say(f"NUDGE {name} unread={g['unread']}" + (f" delivered={len(whole) if seen else 0}" if whole else "")
                                      + ("" if seen or not newest else " NOT-SEEN"))
-                            if seen and len(whole) == g["unread"]:
-                                continue   # nothing is left to call stuck
+                            if seen and whole:   # only what is still unread can be stuck
+                                g = next((x for x in bus.unread_by_recipient(self.cfg.db) if x["recipient"] == name), None)
+                                if g is None:
+                                    continue
+                                age = now - parse_ts(g["oldest_utc"]).timestamp()
                 else:
                     reason = f"its pane is {st}"
             if age < b["stuck_alert_s"]:

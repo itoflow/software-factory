@@ -1,5 +1,6 @@
 """The nudge carries the mail: what is typed, what stays unread, and what never reaches a prompt."""
 import textwrap
+from datetime import timedelta
 
 import pytest
 
@@ -14,8 +15,7 @@ def row(i, text, sender="alice", row_id=None):
 
 
 def build(*rows, **kw):
-    line, ids, build.newest = inline.build(list(rows), "builder", "owner", **kw)
-    return line, ids
+    return inline.build(list(rows), "builder", "owner", **kw)[:2]
 
 
 def test_short_mail_is_typed_whole_and_needs_no_command(cfg):
@@ -35,11 +35,11 @@ def test_long_mail_gets_a_preview_and_stays_unread_beside_a_whole_one():
 
 def test_a_burst_never_passes_the_length_where_a_terminal_hides_the_tag():
     rows = [row(i, f"message {i} " + "y" * 200) for i in range(1, 30)]
-    line, ids = build(*rows)
+    line, ids, newest = inline.build(rows, "builder", "owner")
     assert len(line) <= inline.LIMIT
     assert ids and ids == list(range(1, len(ids) + 1))
     assert f"{len(rows) - len(ids)} still unread" in line
-    assert f"#{build.newest} " in line and f"#{build.newest + 1} " not in line   # the next line starts where this one stopped
+    assert f"#{newest} " in line and f"#{newest + 1} " not in line   # the next line starts where this one stopped
 
 
 @pytest.mark.parametrize("bad", [
@@ -123,10 +123,19 @@ def test_a_reminder_of_a_long_message_is_the_short_fixed_line(cfg, factory):
     assert factory.nudge(1000) == [watch.nudge_line("builder")] and factory.unread() == [n]
 
 
-def test_old_mail_that_was_just_delivered_is_not_reported_as_stuck(cfg, factory):
+@pytest.mark.parametrize("long_age,alerts", [(None, []), (300, []), (3900, ["Mail stuck: builder has 1 unread for 65 min"])])
+def test_only_mail_left_unread_by_the_nudge_can_be_called_stuck(cfg, factory, long_age, alerts):
     bus.send(cfg.db, "builder", "the build is green", sender="alice")
+    left = []
+    if long_age:
+        left = [bus.send(cfg.db, "builder", "z" * 900, sender="alice")]
+        con = bus.connect(cfg.db)
+        with con:
+            con.execute("UPDATE messages SET at_utc=? WHERE id=?", (bus.fmt_s(bus.now_s() + timedelta(seconds=4000 - long_age)), left[0]))
+        con.close()
     factory.nudge(4000)
-    assert factory.unread() == [] and bus.inbox(cfg.db, "router") == []
+    assert factory.unread() == left
+    assert [m["text"].split(";")[0] for m in bus.inbox(cfg.db, "router")] == alerts
 
 
 def test_a_second_nudge_shows_only_what_is_new(cfg, factory):

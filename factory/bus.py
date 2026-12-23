@@ -90,7 +90,8 @@ def send_area(db_path, area: str, members: dict[str, list[str]], text: str, send
 
 
 def _mark(con: sqlite3.Connection, ids: list[int]) -> None:
-    con.executemany("UPDATE messages SET read_at=? WHERE id=? AND read_at IS NULL", [(fmt_s(now_s()), i) for i in ids])
+    at = fmt_s(now_s())
+    con.executemany("UPDATE messages SET read_at=? WHERE id=? AND read_at IS NULL", [(at, i) for i in ids])
 
 
 def inbox(db_path, name: str, peek: bool = False) -> list[dict]:

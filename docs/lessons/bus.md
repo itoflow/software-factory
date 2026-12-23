@@ -75,7 +75,7 @@ in one day.
 
 ### A thread read its mail by a side door
 **What happened.** A thread read its messages with its own database query. That query marked nothing as read, so the watcher typed the same nudge into its window every ten minutes: 124 extra turns in three days, each ending in "nothing new".
-**Rule.** Read mail only with the inbox command. A query of your own never marks a message read. When one thread keeps getting the same nudge, look at how it reads before you change the watcher.
+**Rule.** Never read mail with a query of your own: it marks nothing as read. When one thread keeps getting the same nudge, look at how it reads before you change the watcher.
 **Check.** Prompt rule. `factory bus who` shows it: a thread that says it has read its mail still has unread messages there.
 
 ### Every nudge said the same thing and cost a turn
