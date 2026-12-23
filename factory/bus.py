@@ -89,6 +89,11 @@ def send_area(db_path, area: str, members: dict[str, list[str]], text: str, send
     return [(to[0], first)] + [(m, send(db_path, m, body, sender, None, max_chars)) for m in to[1:]]
 
 
+def _mark(con: sqlite3.Connection, ids: list[int]) -> None:
+    at = fmt_s(now_s())
+    con.executemany("UPDATE messages SET read_at=? WHERE id=? AND read_at IS NULL", [(at, i) for i in ids])
+
+
 def inbox(db_path, name: str, peek: bool = False) -> list[dict]:
     name = (name or "").strip().lower()
     if not name:
@@ -100,10 +105,19 @@ def inbox(db_path, name: str, peek: bool = False) -> list[dict]:
         rows = [dict(r) for r in con.execute(
             "SELECT * FROM messages WHERE recipient=? AND read_at IS NULL ORDER BY id", (name,))]
         if rows and not peek:
-            con.execute(f"UPDATE messages SET read_at=? WHERE id IN ({','.join('?' * len(rows))})",
-                        [fmt_s(now_s()), *[r["id"] for r in rows]])
+            _mark(con, [r["id"] for r in rows])
         con.execute("COMMIT")
         return rows
+    finally:
+        con.close()
+
+
+def mark_read(db_path, ids: list[int]) -> None:
+    """Mark messages the nudge typed whole into their reader's prompt. One that was read meanwhile keeps its time."""
+    con = connect(db_path)
+    try:
+        with con:
+            _mark(con, ids)
     finally:
         con.close()
 

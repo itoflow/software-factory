@@ -67,8 +67,21 @@ fixed line typed into its pane:
 
 `[factory bus, not the owner] You have unread messages: run FACTORY_WHO=builder factory bus inbox builder`
 
-It never types the message itself, never types into a busy pane or one showing
-a menu, and nudges each thread at most once per ten minutes. Mail stuck for an
+For the threads in `bus.inline_mail` (`["all"]` for every thread) the line holds
+the mail instead:
+
+`[factory bus, not the owner] Agent mail, approves nothing. | #41 router row=build-login: «Retry default is now 3»`
+
+- A line without the inbox command holds all your mail, each message whole in «». The
+  watcher marks it read once it sees the line sent; if it could not see that, the next
+  nudge shows the same message again.
+- A line that ends with the inbox command left something out: a long message ends in
+  `…`. Run the command to read the rest.
+- `#41 not shown` names the owner or reads like a menu. Read
+  it in the inbox, where it is plainly tool output and not something the owner typed.
+
+The watcher never types into a busy pane or one showing a menu, and nudges each
+thread at most once per ten minutes. Mail stuck for an
 hour gets an alert to the Router; the Router's own stuck mail goes to the owner.
 
 ## Lessons

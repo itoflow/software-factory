@@ -35,7 +35,7 @@ that found nothing.
 
 | Sees | Does |
 | --- | --- |
-| Unread mail older than 2 min, pane idle | Types one fixed notice line, at most once per 10 min per thread |
+| Unread mail older than 2 min, pane idle | Types one notice line, at most once per 10 min per thread. [factory-bus](../factory-bus/SKILL.md#delivery) says when it holds the mail itself |
 | Unread mail, pane seen scrolled back for 30 min with no terminal on it touched in that time | Returns the pane to the live view, then the notice line. While someone is reading, it only logs the refusal |
 | Unread mail stuck for an hour | Bus alert to the Router. If it is the Router's own mail, a notification to the owner |
 | Pane on a permission menu or dialog for 3 min | Tier-1 row on the owner's view and one Router alert naming the pane and the kind of dialog; the alert repeats every 15 min while it stays open, and the row closes when the pane clears |

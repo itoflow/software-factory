@@ -75,5 +75,10 @@ in one day.
 
 ### A thread read its mail by a side door
 **What happened.** A thread read its messages with its own database query. That query marked nothing as read, so the watcher typed the same nudge into its window every ten minutes: 124 extra turns in three days, each ending in "nothing new".
-**Rule.** Read mail only with the inbox command. It is the step that marks a message read. When one thread keeps getting the same nudge, look at how it reads before you change the watcher.
+**Rule.** Never read mail with a query of your own: it marks nothing as read. When one thread keeps getting the same nudge, look at how it reads before you change the watcher.
 **Check.** Prompt rule. `factory bus who` shows it: a thread that says it has read its mail still has unread messages there.
+
+### Every nudge said the same thing and cost a turn
+**What happened.** The nudge was one fixed line: you have unread messages, run this command. Threads got more than 5,000 of them in a week. Each filled the thread's history with the same words and cost one more call to learn what it was about, even when the message was one short sentence.
+**Rule.** A notice carries its content when that is short and safe, and a pointer when it is not. Four limits keep that safe. The line keeps its tag and stays short enough that the terminal does not turn it into pasted text, which hides the tag. A message that names the owner is never typed into a prompt, where it could pass for the owner's words. Text that reads like a menu is not typed either. Only a message shown whole is marked read, and only once the pane shows the whole line as sent; an empty prompt, or the start of the line, proves nothing.
+**Check.** `bus.inline_mail` in `factory watch` (`factory/inline.py`), with tests for each limit.
