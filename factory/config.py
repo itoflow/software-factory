@@ -28,6 +28,8 @@ DEFAULTS: dict = {
         "max_chars": 4000,
         "nudge_after_s": 120,
         "nudge_cooldown_s": 600,
+        # Threads whose nudge holds their short messages themselves; ["all"] for every thread. See factory/inline.py.
+        "inline_mail": [],
         "stuck_alert_s": 3600,
         "stuck_alert_cooldown_s": 21600,
         # Mailboxes that are not threads but are read (a script that polls its inbox, say).

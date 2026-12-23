@@ -47,6 +47,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `tracker.quiet_hours`, `tracker.stall_hours` | `24`, `48` | For `quiet`, `doctor` and objective rows. |
 | `bus.max_chars` | `4000` | Longer messages are refused: send a file path. |
 | `bus.nudge_after_s`, `bus.nudge_cooldown_s` | `120`, `600` | When and how often the watcher nudges. |
+| `bus.inline_mail` | `[]` | Threads whose nudge holds their short messages themselves, marked read on delivery; `["all"]` for every thread. The others get a fixed line that names the inbox command. |
 | `bus.stuck_alert_s` | `3600` | Unread this long: alert the Router, also when the pane is idle and gets the notices. The Router's own stuck mail goes to the owner as a notification instead (needs `watch.notify`). |
 | `bus.extra_names` | `[]` | Mailboxes that are not threads but are read, such as a script that polls its inbox. Other names are refused. |
 | `promise.overdue_list_hours` | `24` | `promise` lists rows this late for the Router. |

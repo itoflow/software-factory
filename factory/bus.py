@@ -108,6 +108,16 @@ def inbox(db_path, name: str, peek: bool = False) -> list[dict]:
         con.close()
 
 
+def mark_read(db_path, ids: list[int]) -> None:
+    """Mark messages the nudge typed whole into their reader's prompt. One that was read meanwhile keeps its time."""
+    con = connect(db_path)
+    try:
+        with con:
+            con.executemany("UPDATE messages SET read_at=? WHERE id=? AND read_at IS NULL", [(fmt_s(now_s()), i) for i in ids])
+    finally:
+        con.close()
+
+
 def unread_by_recipient(db_path) -> list[dict]:
     con = connect(db_path)
     try:

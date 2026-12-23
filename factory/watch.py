@@ -2,8 +2,10 @@
 
 Each pass:
   1. Mail: a thread with unread bus mail older than nudge_after_s and an idle
-     pane gets one fixed line typed in, never the message itself. At most one
-     nudge per thread per nudge_cooldown_s. Mail stuck longer than
+     pane gets one line typed in: a fixed one, or, for a thread that
+     bus.inline_mail names, its short messages themselves (factory/inline.py),
+     marked read once the pane has taken the line. At most one nudge per thread
+     per nudge_cooldown_s. Mail stuck longer than
      stuck_alert_s gets a bus alert to the Router; the Router's own stuck mail
      goes to the owner as a notification. A pane left scrolled back takes no
      keys: once nobody has touched it for leave_scroll_after_s, it returns to
@@ -47,7 +49,7 @@ import subprocess
 import sys
 import time
 
-from . import board, bus, panes, tracker
+from . import board, bus, inline, panes, tracker
 from . import config as cfgmod
 from .threads import _tmux, load_threads, windows
 from .timeutil import parse_ts
@@ -69,18 +71,15 @@ def summarize_report(path, limit: int = 200) -> str:
         return ""
 
 
-NUDGE_PREFIX = "[factory bus, not the owner]"
+NUDGE_PREFIX = inline.TAG
+nudge_line = inline.fixed_line
+TOOK_WAITS = (1.5, 3.0)   # seconds to look at the pane again after typing mail into it
 
 
 def board_line(lane: str, n: int) -> str:
     q = shlex.quote(lane)
     return (f"{NUDGE_PREFIX} {n} task{'s' if n != 1 else ''} ready for {lane} on the board: "
             f"run factory board claim --lane {q}")
-
-
-def nudge_line(name: str) -> str:
-    q = shlex.quote(name)
-    return f"{NUDGE_PREFIX} You have unread messages: run FACTORY_WHO={q} factory bus inbox {q}"
 
 
 def notify(title: str, text: str) -> bool:
@@ -153,6 +152,28 @@ class Watcher:
             return f"typing failed ({type(e).__name__})"
         return None
 
+    def mail_line(self, name: str) -> tuple[str, list[int], int]:
+        """(line to type, ids it holds whole, newest id it mentions or 0)."""
+        shown = self.state.get(f"shown:{name}", 0)
+        on = {n.lower() for n in self.cfg["bus"]["inline_mail"]} & {name, "all"}
+        rows = bus.inbox(self.cfg.db, name, peek=True) if on else []
+        if not rows or rows[-1]["id"] <= shown:
+            return nudge_line(name), [], 0
+        return inline.build(rows, name, self.cfg["owner"]["name"], shown)
+
+    def took(self, target: str, line: str) -> bool:
+        """The pane shows the line as a sent turn: the line is on the screen and no longer in the input box. Any doubt is a
+        no, and then the mail stays unread."""
+        for w in TOOK_WAITS:
+            time.sleep(w)
+            try:
+                screen = self.capture(target) or ""
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if panes.state(screen) in ("idle", "busy") and inline.arrived(line, panes.ANSI_RE.sub("", screen)):
+                return True
+        return False
+
     def mail(self, threads, live) -> None:
         b = self.cfg["bus"]
         now = self.clock()
@@ -172,14 +193,19 @@ class Watcher:
                 if st == "idle":
                     reason = "it gets the notices but has not read them"
                     if now - self.state.get(f"nudge:{name}", 0) >= b["nudge_cooldown_s"]:
-                        refused = None if self.dry else self.nudge(f"{self.cfg.session}:{t.window}", nudge_line(name),
-                                                                   self.cfg["watch"]["leave_scroll_after_s"])
+                        target, (line, whole, newest) = f"{self.cfg.session}:{t.window}", self.mail_line(name)
+                        refused = None if self.dry else self.nudge(target, line, self.cfg["watch"]["leave_scroll_after_s"])
                         if refused:
                             reason = refused
                             self.say(f"NUDGE-REFUSED {name}: {reason}")
                         else:
                             self.state[f"nudge:{name}"] = now
-                            self.say(f"NUDGE {name} unread={g['unread']}")
+                            if newest:
+                                self.state[f"shown:{name}"] = newest
+                            read = bool(whole) and not self.dry and self.took(target, line)
+                            if read:
+                                bus.mark_read(self.cfg.db, whole)
+                            self.say(f"NUDGE {name} unread={g['unread']}" + (f" delivered={len(whole) if read else 0}" if whole else ""))
                 else:
                     reason = f"its pane is {st}"
             if age < b["stuck_alert_s"]:
