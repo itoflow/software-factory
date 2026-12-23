@@ -47,8 +47,8 @@ once at the start. When a rule fails, rewrite it; don't append a clause.
 
 - **Restart brief**: what a reboot wiped, what survived, never re-run a
   production write, report once. See [factory-threads](../factory-threads/SKILL.md).
-- **Switch brief** (model changed): context is intact, timers stopped, the
-  standing rules in five lines, "continue where you were".
+- **Switch brief** (model changed): context is intact, background jobs
+  stopped, list your timers and set only the missing ones, the standing rules in five lines, "continue where you were".
 
 ## Lessons
 

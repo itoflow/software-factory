@@ -293,6 +293,19 @@ def test_stalled_names_blocked_quiet_prs_and_quiet_drafts_and_tells_router_and_o
     assert got == ["builder", cfg["router"]["name"]]
 
 
+def test_a_thread_that_waits_on_a_pull_request_is_not_its_owner(cfg):
+    from factory import bus
+
+    con = ships.connect(cfg.db)
+    tracker.add(con, "page", "test", "the page, #1", owner="builder")
+    tracker.add(con, "waits", "test", "the report", owner="reviewer", notes="starts after #1, #2 and #3 land")
+    con.commit()
+    bus.send(cfg.db, "router", "MERGE ASK: #2 is clean", "tester")
+    bus.send(cfg.db, "router", "my branch follows after #2 lands", "reviewer")
+    owners = {n: ships.pr_owner(con, n, ships.now()) for n in ("1", "2", "3", "4", "12")}
+    assert owners == {"1": "builder", "2": "tester", "3": "reviewer", "4": None, "12": None}
+
+
 def test_the_check_does_not_hold_the_write_lock_across_code_host_calls(cfg):
     import sqlite3
 

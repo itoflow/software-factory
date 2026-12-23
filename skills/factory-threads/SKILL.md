@@ -92,8 +92,9 @@ argument: any process of your user can read a command line.
    owner reopened by hand, say) is skipped, since two processes on one session
    overwrite each other.
 2. The restart brief says what a reboot wipes (temp folders, background jobs,
-   timers, local servers, runs in progress) and what survives (repos, commits,
-   the tracker, the factory home). It ends: never re-run a production write;
+   local servers, runs in progress) and what survives (repos, commits,
+   the tracker, the factory home). A resumed session can bring its timers back, so
+   each thread lists them before it sets any. It ends: never re-run a production write;
    read its log first and tell the Router. Template: [templates/restart-brief.md](templates/restart-brief.md).
 3. Each thread sends the Router one message: what it lost and what it does next.
 

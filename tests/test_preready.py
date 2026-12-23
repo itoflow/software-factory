@@ -141,7 +141,8 @@ def test_missing_job_or_workflow_is_not_run_and_exits_one(cfg, tmp_path, capsys)
     wt = worktree(tmp_path)
     cfg["preready"].update(job="nope", step_prefix="structure:")
     assert preready.main([str(wt)], cfg=cfg) == 1
-    assert "NOT RUN gates: no step in job 'nope'" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "NOT RUN gates: no step in job 'nope'" in out and "job 'lint', 'checks' has some" in out
     cfg["preready"].update(workflow="missing.yml", job="checks")
     assert preready.main([str(wt)], cfg=cfg) == 1
     assert "NOT RUN gates: could not read missing.yml" in capsys.readouterr().out

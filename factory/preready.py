@@ -189,13 +189,16 @@ def read_gates(cfg, wt: Path) -> tuple[list[tuple], list[str]]:
 
     if c["job"]:
         try:
-            found = ci_gates(load_yaml(at(c["workflow"]).read_text()) or {}, c["job"], c["step_prefix"])
+            wf = load_yaml(at(c["workflow"]).read_text()) or {}
+            found = ci_gates(wf, c["job"], c["step_prefix"])
         except (OSError, AttributeError, ValueError) as e:
             found = []
             problems.append(f"could not read {c['workflow']} ({type(e).__name__})")
         else:
             if not found:
-                problems.append(f"no step in job {c['job']!r} of {c['workflow']} starts with {c['step_prefix']!r}")
+                moved = [j for j in wf.get("jobs") or {} if ci_gates(wf, j, c["step_prefix"])]
+                problems.append(f"no step in job {c['job']!r} of {c['workflow']} starts with {c['step_prefix']!r}"
+                                + (f"; job {', '.join(map(repr, moved))} has some: set preready.job" if moved else ""))
         gates += found
     pc = at(c["precommit"])
     if pc.is_file():

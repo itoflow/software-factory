@@ -274,3 +274,13 @@
 **What happened.** Agents told to write plain English and avoid jargon wrote an investment report full of phrases they had coined, with figures given in "points against the benchmark". Its readers are investment professionals; the first one to read it could not tell what the terms meant and expected the field's own words: active weight, active return, return contribution, and figures in percent or basis points.
 **Rule.** Plain English cuts filler and vague prose. It keeps the standard terms of the reader's field, and where none fits, it shows the formula ("holding weight - benchmark weight") rather than coining a word.
 **Check.** The review bar template's "Standard terms"; `ship ready` notes added lines that match `ships.terms`. It skips code comments, which only developers read: on the first real pull request they were most of the notes. Headings in prose files still count.
+
+### The gates moved to another CI job
+**What happened.** The check run before every push read its gates from one named CI job. A change to the repo moved those steps to a new job. The check found none, ran the rest and printed ALL PASS for seven hours.
+**Rule.** A check that reads its work from another file fails when it finds none. An empty list is a fault, not a pass.
+**Check.** `factory pre-ready` reports NOT RUN and exits 1 when the job has no matching step, and names the job that has them now.
+
+### A whole-repo check blamed every branch for the base branch
+**What happened.** We added a local gate that compares the whole repo's lint findings with their recorded counts. Three lines already failed on the base branch, so run as it stood the gate would have failed every branch for them.
+**Rule.** Run a whole-repo gate on the branch and on the commit it started from. Fail on what the branch adds, and name what was there before.
+**Check.** Prompt rule for local gates; `factory ship ready` does the same for CI checks (`factory/inherited.py`).

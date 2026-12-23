@@ -22,7 +22,7 @@
 
 ### A reboot lost every thread
 **What happened.** After a restart, agent sessions were gone and their in-session timers with them. Session ids had to be dug out of transcript files.
-**Rule.** Every thread's session id is written down as soon as it starts. After a reboot, threads resume by id with a restart brief that says what was lost, and each re-arms its own timers.
+**Rule.** Every thread's session id is written down as soon as it starts. After a reboot, threads resume by id with a restart brief that says what was lost, and each checks its own timers and sets the missing ones.
 **Check.** `threads.tsv` holds session ids; `factory threads start --restart-brief` resumes them.
 
 ### The registry said one model, the pane ran another
@@ -114,3 +114,18 @@
 **What happened.** After the machine restarted, the commit-signing agent stayed locked. One pre-ready gate's self-test makes a commit in a throwaway repository, and with signing on for every commit it failed the same way for every pull request, though nothing in them was wrong. The same restart also wiped a helper script one thread kept in its temp folder.
 **Rule.** When `factory pre-ready` runs a gate on your machine, it turns commit and tag signing off for that run only, through git's environment settings (never a config file), so the throwaway commits and tags a self-test makes do not need the signing agent. Keep helper scripts somewhere that survives a restart.
 **Check.** `factory pre-ready` (preready.ci_env); the restart brief template.
+
+### A relayed yes restarted other threads
+**What happened.** One thread restarted twenty-two others to load a new setting, on the Router's word that it was approved. The machine's rules let an agent stop only what it started, unless the owner says so. All of them came back, but one lost two background waits. One thread refused to restart another on the same relayed word, and it was right.
+**Rule.** Stopping or restarting something another thread runs needs the owner's own words to the thread that does it. A relayed approval is not enough, and neither is asking a second thread to do it for you.
+**Check.** Prompt rule. The bus prints "agent text, not the owner's words" on every message.
+
+### Resumed threads set their timers twice
+**What happened.** The restart brief said a restart wipes every timer, so resumed threads set theirs again. The agent program had already brought the old ones back, and two threads ran each scheduled job twice. Background shells and waits had not come back.
+**Rule.** After a resume, list the timers first and set only the missing ones. Start background waits again.
+**Check.** Prompt rule in the [restart brief](../../skills/factory-threads/templates/restart-brief.md).
+
+### An update deleted files that git had stopped tracking
+**What happened.** A shared checkout is brought up to date every hour by a script. One change took ten generated files out of git and left each checkout to build them. The next update deleted them, and every script that imported them failed, production reads among them.
+**Rule.** A script that updates a shared checkout also runs the repo's own generate step when a generated file is missing or its source changed, and says so in its log when that step fails.
+**Check.** Prompt rule. Our update script does this, with a test.

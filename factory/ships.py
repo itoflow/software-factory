@@ -552,12 +552,29 @@ def _stall(p: dict, at, ready_h: float, draft_h: float) -> tuple[str, int] | Non
     return (", ".join(why), quiet) if why and quiet >= ready_h else None
 
 
+def pr_owner(con, n: str, at: dt.datetime) -> str | None:
+    """Whose pull request #n is. In order: the owner of the newest open row whose title or ask names it, the last thread
+    that sent "MERGE ASK ... #n" or "READY ... #n" on the bus in 7 days, the owner of the newest open row whose notes
+    name it. Every thread a pull request holds up names it too, so a mention alone is the weakest sign."""
+    names = re.compile(rf"#{n}\b")
+    asks = re.compile(rf"(?:MERGE ASK|READY)\b[^\n]{{0,60}}#{n}\b")
+    rows = con.execute("SELECT owner, title || ' ' || coalesce(ask,''), coalesce(notes,'') FROM items "
+                       "WHERE state IN ('open','waiting') AND owner IS NOT NULL ORDER BY updated_utc DESC").fetchall()
+    sent = []
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages'").fetchone():
+        sent = con.execute("SELECT sender, text FROM messages WHERE at_utc >= ? AND sender != ? ORDER BY id DESC",
+                           (f"{at - dt.timedelta(days=7):%Y-%m-%dT%H:%M:%SZ}", WHO)).fetchall()
+    return next((o for o, head, _ in rows if names.search(head)), None) \
+        or next((s for s, text in sent if asks.search(text)), None) \
+        or next((o for o, _, notes in rows if names.search(notes)), None)
+
+
 def stalled(con, git, cfg, notify: bool = False) -> list[str]:
     """Our open pull requests that went quiet: out of draft and blocked (a failing check, an open review thread or a
     conflict) with no commit for ships.stalled_ready_hours, or a draft with none for ships.stalled_draft_hours. The
     merge-ready sweep saw only clean ones, so a blocked pull request dropped off every list until the owner asked
     about it. Hand-offs and pull requests carrying ships.parked_label are left out. With notify the Router gets one
-    digest and each owner (the owner of the newest open row naming "#N") one line, once per pull request head a day."""
+    digest and each owner (see pr_owner) one line, once per pull request head a day."""
     s = cfg["ships"]
     prs = git.open_prs_detail(s.get("author") or "@me")
     if prs is None:
@@ -576,12 +593,10 @@ def stalled(con, git, cfg, notify: bool = False) -> list[str]:
     if not found:
         return ["none: no open pull request of ours is blocked and quiet, and no draft is quiet"]
     con.execute("CREATE TABLE IF NOT EXISTS stalled_seen (key TEXT PRIMARY KEY)")
-    rows = con.execute("SELECT owner, title || ' ' || coalesce(ask,'') || ' ' || coalesce(notes,'') FROM items "
-                       "WHERE state IN ('open','waiting') AND owner IS NOT NULL ORDER BY updated_utc DESC").fetchall()
     out, fresh, day = [], {}, f"{at:%Y-%m-%d}"
     for p, why, quiet in found:
         n = str(p["number"])
-        who = next((o for o, text in rows if re.search(rf"#{n}\b", text or "")), None)
+        who = pr_owner(con, n, at)
         line = f"#{n} ({why}, quiet {quiet}h)"
         out.append(f"!! STALLED {line}: {p.get('title', '')[:80]} owner={who or 'unknown'}")
         key = f"{n}:{(p.get('headRefOid') or '')[:11]}:{day}"
