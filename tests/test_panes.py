@@ -163,3 +163,21 @@ def test_safe_send_refuses_a_missing_pane():
 ])
 def test_strip_dim_reads_color_codes_right(line, want):
     assert panes.ANSI_RE.sub("", panes.strip_dim(line)) == want
+
+
+# An agent with its list of conversations open beside the chat: the input box is empty, but letters are now commands.
+LIST_OPEN = """ Conversations          │ All tests pass.
+ ● Fix the export       │
+   Release notes        │ >
+   Old spike            │
+  ? all keys · n new    │ esc to cancel
+"""
+
+
+def test_an_open_conversation_list_holds_the_pane_like_a_dialog():
+    assert panes.state(LIST_OPEN) == "dialog" and panes.dialog(LIST_OPEN)[0] == "conversation list"
+    sent = []
+    with pytest.raises(panes.Refused):
+        panes.safe_send("s:w", "new task", capture_fn=lambda t: LIST_OPEN, mode_fn=lambda t: False, type_fn=lambda t, x: sent.append(x))
+    assert not sent
+    assert panes.state("● The footer says ? all keys while the list is open.\n❯ \n") == "idle"

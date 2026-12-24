@@ -45,7 +45,8 @@ DEFAULTS: dict = {
     "digest": {"planner": "planner", "min_messages": 3, "skip_senders": ["watch", "ship-check", "promise", "digest", "lanes", "liveness"], "prs": False},
     # factory traces: agent runs over a waste threshold, added to the digest. See factory/traces.py.
     "traces": {"days": 7, "sources": [], "counters": {}, "spread": ["minutes", "tokens", "turns"], "shares": {}, "splits": {}, "cuts": []},
-    "watch": {"dialog_after_s": 180, "dialog_realert_s": 900, "run_idle_s": 1200, "leave_scroll_after_s": 1800, "notify": True, "close_read_runs": True, "close_quiet_s": 600},
+    "watch": {"dialog_after_s": 180, "dialog_realert_s": 900, "run_idle_s": 1200, "leave_scroll_after_s": 1800, "notify": True, "close_read_runs": True, "close_quiet_s": 600,
+              "router_unreached_minutes": 0, "router_unreached_tell": []},
     "disk": {"path": "/", "min_free_gb": 20, "alert_cooldown_s": 21600, "recover_margin_gb": 5},
     # factory reap: worktrees with no open PR and no commits younger than this are candidates.
     "reap": {"repos": [], "min_age_days": 7},
@@ -121,6 +122,7 @@ DEFAULTS: dict = {
               "agent_text_paths": [], "tool_description_files": [], "agent_text_recipes": False, "agent_text_allow": [], "known_base_failures": {},
               "ui_paths": [], "user_paths": [], "interface_paths": [], "activity_paths": [], "activity_view": "", "flag_excuse": False, "this_pr_proof": False, "own_screenshots": False, "call_heading": "Real call proof", "local_paths": [], "ask_waits_for_spec": False, "size": {}, "staging": True, "staging_since": "", "image_hosts": "", "walk_heading": "Local stack walk", "walk_lines": [], "terms": [],
               "author": "@me", "handed_off": {},
+              "open_unasked_after_hours": 0, "hold_days": 3, "try_merge": False, "try_merge_command": "", "required_checks_ran": False,
               "stalled_ready_hours": 6, "stalled_draft_hours": 24, "parked_label": "parked"},
     # factory shots: screenshots go to one branch that holds images only; tags point at the commit.
     "shots": {"worktree": "", "branch": "pr-screenshots", "dir": "pr-shots", "slug": ""},
