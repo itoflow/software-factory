@@ -610,7 +610,7 @@ def test_shared_window_renews_exact_owner_and_suppresses_work_on_other_alias(cfg
 @pytest.mark.parametrize("pane, minutes, hears", [(BUSY, 15, True), (MENU, 15, True), (None, 15, True), (IDLE_CLAUDE, 15, False), (MENU, 0, False)])
 def test_named_threads_hear_once_an_hour_that_nothing_reaches_the_router(setup, pane, minutes, hears):
     cfg, t0 = setup, bus.now_s().timestamp()
-    cfg["watch"].update({"router_unreached_minutes": minutes, "router_unreached_tell": ["planner", "router"]})
+    cfg["watch"].update({"router_unreached_minutes": minutes, "router_unreached_tell": ["", "planner", "router"]})   # one bad name
     bus.send(cfg.db, "router", "merge ask", sender="builder")
     panes_now = {"builder": IDLE_CLAUDE, **({"router": pane} if pane else {})}
 
@@ -650,14 +650,3 @@ def test_mail_read_between_two_passes_starts_the_minutes_again(setup):
     run(900)
     run(1110)
     assert bus.inbox(cfg.db, "planner", peek=True) == []
-
-
-def test_mail_typed_into_a_frozen_router_and_never_shown_counts_as_not_reaching_it(setup, monkeypatch):
-    monkeypatch.setattr(watch, "TOOK_WAITS", (0,))
-    cfg, t0 = setup, bus.now_s().timestamp()
-    cfg["bus"]["inline_mail"] = ["router"]
-    cfg["watch"].update({"router_unreached_minutes": 15, "router_unreached_tell": ["", "planner"]})   # one bad name
-    bus.send(cfg.db, "router", "merge ask", sender="builder")
-    for at_min in (0, 8, 16):
-        make(cfg, {"router": IDLE_CLAUDE}, Clock(t0 + 200 + at_min * 60), []).run()
-    assert "did not show there" in bus.inbox(cfg.db, "planner")[0]["text"]

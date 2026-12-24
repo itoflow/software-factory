@@ -184,7 +184,6 @@ class Watcher:
         unread = bus.unread_by_recipient(self.cfg.db)
         if router not in {g["recipient"] for g in unread}:
             self.state.pop("unreached", None)   # nothing waits for it
-            self.state.pop(f"unseen:{router}", None)
         for g in unread:
             name, age = g["recipient"], now - parse_ts(g["oldest_utc"]).timestamp()
             if age < b["nudge_after_s"]:
@@ -214,10 +213,6 @@ class Watcher:
                                     bus.mark_read(self.cfg.db, whole)
                             self.say(f"NUDGE {name} unread={g['unread']}" + (f" delivered={len(whole) if seen else 0}" if whole else "")
                                      + ("" if seen or not newest else " NOT-SEEN"))
-                            if newest:   # the mail itself was typed: the pane shows it, or it never arrived
-                                self.state[f"unseen:{name}"] = not seen
-                    if reached and self.state.get(f"unseen:{name}"):
-                        reason, reached = "what was typed into its pane did not show there", False
                 else:
                     reason = f"its pane is {st}"
             if name == router:

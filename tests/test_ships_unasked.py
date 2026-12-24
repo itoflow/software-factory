@@ -174,6 +174,15 @@ def test_the_clock_starts_at_the_first_ask_after_the_newest_hold(on):
     assert "OPENED" in ships.unasked(con, Host(1), cfg, notify=True, at=T0 + 13 * HOUR)[0]
 
 
+@pytest.mark.parametrize("again", ["MERGE ASK #1: hold lifted, staging passed", "MERGE ASK #1: fixed what you sent back"])
+def test_an_ask_that_speaks_of_the_ended_hold_is_no_hold(on, again):
+    cfg, con = on
+    say(cfg, "builder", "MERGE ASK #1", T0 + HOUR)
+    say(cfg, "router", "hold #1: wait for staging", T0 + 2 * HOUR, to="builder")
+    say(cfg, "builder", again, T0 + 3 * HOUR)
+    assert "OPENED" in ships.unasked(con, Host(1), cfg, notify=True, at=T0 + 10 * HOUR)[0]
+
+
 def test_a_pull_request_new_to_the_undecided_is_told_at_once(on):
     cfg, con = on
     host = Host(1)

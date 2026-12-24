@@ -726,7 +726,8 @@ def _after_hold(con, number: str, asks: list[tuple], router: str, said: list) ->
             return [], f"held before: {held['why'][:80]}"
     name = rf"(?:#|/pull/){number}\b"
     near = re.compile(rf"{name}.{{0,{NEAR}}}{HOLD_WORDS}|{HOLD_WORDS}.{{0,{NEAR}}}{name}", re.IGNORECASE | re.DOTALL)
-    word = next((m for m in reversed(said) if m["sender"].lower() in names and near.search(m["text"])), None)
+    own = {a[0] for a in asks}   # an ask may speak of the hold that ended
+    word = next((m for m in reversed(said) if m["id"] not in own and m["sender"].lower() in names and near.search(m["text"])), None)
     if word:
         asks = [a for a in asks if a[0] > word["id"]]
     return asks, None if asks else f"message {word['id']} from {word['sender']} speaks of a hold"
