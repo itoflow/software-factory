@@ -1,3 +1,5 @@
+import datetime as dt
+
 import pytest
 
 from factory import bus, panes, tracker, watch
@@ -627,3 +629,35 @@ def test_the_minutes_start_again_once_the_router_can_be_typed_to(setup):
     for at_min, pane in ((0, BUSY), (10, IDLE_CLAUDE), (16, BUSY), (26, BUSY)):
         make(cfg, {"router": pane}, Clock(t0 + 200 + at_min * 60), []).run()
     assert bus.inbox(cfg.db, "planner", peek=True) == []
+    make(cfg, {"router": BUSY}, Clock(t0 + 200 + 32 * 60), []).run()
+    assert len(bus.inbox(cfg.db, "planner", peek=True)) == 1
+
+
+def test_mail_read_between_two_passes_starts_the_minutes_again(setup):
+    cfg, t0 = setup, bus.now_s()
+    cfg["watch"].update({"router_unreached_minutes": 15, "router_unreached_tell": ["planner"]})
+
+    def send(text, at_s):
+        bus.send(cfg.db, "router", text, sender="builder", at=t0 + dt.timedelta(seconds=at_s))
+
+    def run(at_s):
+        make(cfg, {"router": BUSY}, Clock((t0 + dt.timedelta(seconds=at_s)).timestamp()), []).run()
+
+    send("one", 0)
+    run(200)
+    bus.inbox(cfg.db, "router")
+    send("two", 810)
+    run(900)
+    run(1110)
+    assert bus.inbox(cfg.db, "planner", peek=True) == []
+
+
+def test_mail_typed_into_a_frozen_router_and_never_shown_counts_as_not_reaching_it(setup, monkeypatch):
+    monkeypatch.setattr(watch, "TOOK_WAITS", (0,))
+    cfg, t0 = setup, bus.now_s().timestamp()
+    cfg["bus"]["inline_mail"] = ["router"]
+    cfg["watch"].update({"router_unreached_minutes": 15, "router_unreached_tell": ["", "planner"]})   # one bad name
+    bus.send(cfg.db, "router", "merge ask", sender="builder")
+    for at_min in (0, 8, 16):
+        make(cfg, {"router": IDLE_CLAUDE}, Clock(t0 + 200 + at_min * 60), []).run()
+    assert "did not show there" in bus.inbox(cfg.db, "planner")[0]["text"]

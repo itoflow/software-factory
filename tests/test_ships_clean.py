@@ -1,4 +1,5 @@
 """'ship ready' on a pull request the code host calls clean: checks that did not run, and today's base."""
+import json
 import subprocess
 
 import pytest
@@ -19,6 +20,7 @@ def run(name, bucket):
     ([run("test", "pass"), run("lint", "cancel")], "lint (cancel)"),
     ([run("test", "pass"), run("lint", "pass"), run("extra", "cancel")], "extra (cancel)"),
     ([run("test", "pass"), run("test", "skipping"), run("lint", "pass"), run("extra", "skipping")], None),
+    ([run("test", "pass"), run("test", "cancel"), run("lint", "pass")], None),
 ])
 def test_a_required_check_that_did_not_run_is_not_clean(runs, missed):
     lines, ok = ships.ready_report("1", {**CLEAN, "runs": runs, "required": {"test", "lint"}})
@@ -36,21 +38,26 @@ def test_unread_or_unnamed_required_checks_are_reported_as_not_checked():
     assert ships.ready_report("1", {**CLEAN, "draft": True, "required": {"test"}})[0][1:] == ["BLOCK: still a draft"]
 
 
+class Gh(ships.Git):
+    """The real Git, with the code host's command line answered from here."""
+
+    def __init__(self):
+        super().__init__(".", "origin/main")
+
+    def _run(self, *args):
+        pr = {"state": "OPEN", "mergeable": "MERGEABLE", "headRefOid": "a" * 40, "baseRefName": "main", "isDraft": False,
+              "mergeStateStatus": "CLEAN", "reviewThreads": {"nodes": []}}
+        said = {("repo", "view"): "o/r", ("api", "graphql"): json.dumps({"data": {"repository": {"pullRequest": pr}}}),
+                ("pr", "checks"): json.dumps([run("test", "skipping")]), ("pr", "view"): "{}", ("api", "--paginate"): "",
+                ("api", "repos/o/r/rules/branches/main"): "test"}
+        return 0, said[args[1:3]]
+
+
 @pytest.mark.parametrize("on", [False, True])
 def test_ready_judges_required_checks_only_when_switched_on(cfg, capsys, on):
-    class Host:
-        def ready(self, n, patches=False, known=None):
-            return {**CLEAN, "runs": [run("test", "skipping")]}
-
-        def slug(self):
-            return "o/r"
-
-        def required(self, repo, branch):
-            return {"test"}
-
     cfg["ships"]["required_checks_ran"] = on
-    assert ships.main(["ready", "1"], cfg=cfg, git=Host()) == int(on)
-    assert ("did not run" in capsys.readouterr().out) is on
+    assert ships.main(["ready", "1"], cfg=cfg, git=Gh()) == int(on)
+    assert ("did not run on this head: test (skipping)" in capsys.readouterr().out) is on
 
 
 def git(cwd, *args):
@@ -109,11 +116,34 @@ def test_a_folder_that_is_no_repository_is_not_checked(tmp_path):
         assert ships.Git(str(repo), "origin/main").try_merge("1", "main", "")[0].startswith("NOTE: not checked")
 
 
-@pytest.mark.parametrize("number, on, code", [("2", True, 1), ("2", False, 0), ("4", True, 0)])
-def test_ready_blocks_only_on_a_merge_that_does_not_fit(cfg, clone, number, on, code):
+@pytest.mark.parametrize("number, on, code, said", [
+    ("2", True, 1, "BLOCK: conflicts"), ("2", False, 0, "#2 "), ("4", True, 0, "NOTE: not checked")])
+def test_ready_blocks_only_on_a_merge_that_does_not_fit(cfg, clone, capsys, number, on, code, said):
     class Host(ships.Git):
         def ready(self, n, patches=False, known=None):
             return dict(CLEAN)
 
     cfg["ships"].update({"try_merge": on, "try_merge_command": COMMAND})
     assert ships.main(["ready", number], cfg=cfg, git=Host(str(clone), "origin/main")) == code
+    assert said in capsys.readouterr().out
+
+
+def test_a_local_release_branch_with_a_slash_is_not_read_as_a_remote(clone):
+    assert ships.Git(str(clone), "release/next").try_merge("2", "main", "") == ["BLOCK: conflicts with today's main: shared.txt"]
+
+
+def test_the_command_gets_no_secrets(cfg, clone, monkeypatch, capsys):
+    class Host(ships.Git):
+        def ready(self, n, patches=False, known=None):
+            return dict(CLEAN)
+
+    monkeypatch.setenv("MY_TOKEN", "x")
+    cfg["ships"].update({"try_merge": True, "try_merge_command": 'test -z "$MY_TOKEN"'})
+    assert ships.main(["ready", "1"], cfg=cfg, git=Host(str(clone), "origin/main")) == 0
+    assert "BLOCK" not in capsys.readouterr().out
+
+
+def test_the_command_is_not_pointed_at_another_repository(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_DIR", "/elsewhere")
+    monkeypatch.setenv("GIT_WORK_TREE", "/elsewhere")
+    assert ships.run_in(str(tmp_path), 'test -z "$GIT_DIR$GIT_WORK_TREE"', str(tmp_path / "log"))[0] == 0

@@ -184,6 +184,7 @@ class Watcher:
         unread = bus.unread_by_recipient(self.cfg.db)
         if router not in {g["recipient"] for g in unread}:
             self.state.pop("unreached", None)   # nothing waits for it
+            self.state.pop(f"unseen:{router}", None)
         for g in unread:
             name, age = g["recipient"], now - parse_ts(g["oldest_utc"]).timestamp()
             if age < b["nudge_after_s"]:
@@ -213,10 +214,14 @@ class Watcher:
                                     bus.mark_read(self.cfg.db, whole)
                             self.say(f"NUDGE {name} unread={g['unread']}" + (f" delivered={len(whole) if seen else 0}" if whole else "")
                                      + ("" if seen or not newest else " NOT-SEEN"))
+                            if newest:   # the mail itself was typed: the pane shows it, or it never arrived
+                                self.state[f"unseen:{name}"] = not seen
+                    if reached and self.state.get(f"unseen:{name}"):
+                        reason, reached = "what was typed into its pane did not show there", False
                 else:
                     reason = f"its pane is {st}"
             if name == router:
-                self.router_unreached(reached, g["unread"], reason)
+                self.router_unreached(reached, g["unread"], reason, now - age)
             if age < b["stuck_alert_s"]:
                 continue
             if now - self.state.get(f"stuck:{name}", 0) < b["stuck_alert_cooldown_s"]:
@@ -239,7 +244,7 @@ class Watcher:
         for key in [k for k in self.state if k.startswith("scroll:") and k not in self._scrolls]:
             del self.state[key]
 
-    def router_unreached(self, reached: bool, unread: int, reason: str) -> None:
+    def router_unreached(self, reached: bool, unread: int, reason: str, oldest: float) -> None:
         """The Router's own mail cannot say that no mail reaches it, and a notification needs the owner at this machine.
         After watch.router_unreached_minutes with no way to type to it, tell watch.router_unreached_tell, once an hour."""
         w, now = self.cfg["watch"], self.clock()
@@ -247,18 +252,16 @@ class Watcher:
         if reached or not minutes or not tell:
             self.state.pop("unreached", None)
             return
-        stuck = int((now - self.state.setdefault("unreached", now)) // 60)
+        # Unread mail newer than the start means the Router read the older mail since: count from the newer one.
+        since = self.state["unreached"] = max(self.state.get("unreached", now), oldest)
+        stuck = int((now - since) // 60)
         if stuck < minutes or now - self.state.get("unreached_told", 0) < 3600:
             return
         self.state["unreached_told"] = now
         self.say(f"ROUTER-UNREACHED {stuck} min: {reason}")
-        if self.dry:
-            return
-        text = (f"THE ROUTER GETS NO MAIL: nothing could be typed to it for {stuck} min ({reason}); {unread} unread. Look at "
+        text = (f"THE ROUTER GETS NO MAIL: no mail reached it for {stuck} min ({reason}); {unread} unread. Look at "
                 f"its window without typing into it. A menu or a draft there is for the {self.cfg['owner']['name']} to answer.")
-        for name in tell:
-            if name.lower() != self.cfg["router"]["name"].lower():
-                bus.send(self.cfg.db, name, text, sender=WHO)
+        self._pending_mail += [(str(n), text) for n in tell if str(n).lower() != self.cfg["router"]["name"].lower()]
 
     # ---- 2. blocked panes
     def end_episode(self, con, kind: str, name: str, why: str) -> None:
@@ -512,6 +515,7 @@ class Watcher:
         con.close()
         self.flush_mail()
         self.mail(threads, live)
+        self.flush_mail()
         try:
             self.board(threads, live)
         except (sqlite3.Error, board.BoardError, bus.BusError) as e:   # the board must not stop the pass

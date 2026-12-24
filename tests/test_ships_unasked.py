@@ -48,7 +48,9 @@ def told(cfg):
 
 def test_an_ask_nobody_decided_goes_on_the_list_in_the_askers_words(on):
     cfg, con = on
-    say(cfg, "Builder", "MERGE ASK re #777: PR #1, clean. Land it before #3.", T0 + HOUR)
+    bus.send(cfg.db, "builder", "a first message, with the id of pull request 1", "router", at=T0)
+    note = bus.send(cfg.db, "builder", "the export is fixed", "router", at=T0)
+    say(cfg, "Builder", f"MERGE ASK re #{note}: PR #1, clean. Land it before #3.", T0 + HOUR)
     out = ships.unasked(con, Host(1), cfg, notify=True, at=T0 + 2 * HOUR)
     assert tracker.find(con, "merge-1") is None and out[0].startswith("!! READY, NOT ON THE LIST: #1 ")
     out = ships.unasked(con, Host(1), cfg, notify=True, at=T0 + 8 * HOUR)
@@ -84,6 +86,10 @@ def test_an_old_ask_sent_again_counts_from_the_new_one(on):
 
 @pytest.mark.parametrize("sender, text, opens", [
     ("router", "#1 is held: run a second review round", False),
+    ("router", "Holding #1 until Friday", False),
+    ("router", "parking #1", False),
+    ("router", "sending back #1", False),
+    ("router", "withdrawing #1", False),
     ("Builder", "please treat #1 as parked", False),
     ("router", "sent back: https://example.org/o/r/pull/1", False),
     ("router", "#1 looks good. Much further on in the same long message, we talk about who will hold the release.", True),
@@ -98,17 +104,101 @@ def test_a_hold_written_beside_the_number_keeps_the_row_shut(on, sender, text, o
     assert opens or "speaks of a hold" in out[0]
 
 
-@pytest.mark.parametrize("answered, why", [(False, "row merge-1-2 exists"), (True, "the owner answered row q")])
-def test_a_row_or_an_answer_about_it_keeps_the_row_shut(on, answered, why):
+LINK = "https://example.org/o/r/pull/1"
+
+
+@pytest.mark.parametrize("asked, answer, why", [
+    (None, "", "row merge-1-2 exists"),
+    ({"ask": "Does #1 keep it?"}, "yes", "the owner answered row q"),
+    ({"ask": f"Land {LINK} today?"}, "no", "the owner answered row q"),
+    ({"link": LINK}, "no", "the owner answered row q"),
+    ({}, "not #1, not this week", "the owner answered row q"),
+])
+def test_a_row_or_an_answer_about_it_keeps_the_row_shut(on, asked, answer, why):
     cfg, con = on
-    if answered:
-        tracker.add(con, "q", "t", "Keep the old export?", ask="Does #1 keep it?")
-        tracker.answer(con, "q", "t", "yes")
-    else:
+    if asked is None:
         tracker.add(con, "merge-1-2", "t", "Merge the pair")
+    else:
+        tracker.add(con, "q", "t", "Keep the old export?", **asked)
+        tracker.answer(con, "q", "t", answer)
     con.commit()
     say(cfg, "builder", "MERGE ASK #1", T0 + HOUR)
     assert why in ships.unasked(con, Host(1), cfg, notify=True, at=T0 + 8 * HOUR)[0]
+
+
+@pytest.mark.parametrize("text, opens", [
+    ("MERGE ASK: #1", True),
+    ("READY to merge: #1", True),
+    ("READY: #1", True),
+    ("READY #1", True),
+    ("READY for second review round on #1", False),
+    ("MERGE ASK for #5, which lands before #1", False),
+    ("MERGE ASK re #500: #1", False),   # no such message, so 500 may be a pull request
+])
+def test_an_ask_is_for_the_first_number_after_the_words(on, text, opens):
+    cfg, con = on
+    say(cfg, "builder", text, T0 + HOUR)
+    ships.unasked(con, Host(1), cfg, notify=True, at=T0 + 8 * HOUR)
+    assert (tracker.find(con, "merge-1") is not None) is opens
+
+
+def test_a_merged_siblings_number_is_no_message_id_without_re(on):
+    cfg, con = on
+    say(cfg, "builder", "hello", T0)   # message 1 exists, and pull request 1 has merged
+    say(cfg, "builder", "MERGE ASK #1. Land it before #3.", T0 + HOUR)
+    ships.unasked(con, Host(3), cfg, notify=True, at=T0 + 8 * HOUR)
+    assert tracker.find(con, "merge-3") is None
+
+
+@pytest.mark.parametrize("later, pushed", [(8, True), (75, False)])
+def test_an_ask_from_before_a_hold_stays_shut_when_the_hold_ends(on, later, pushed):
+    cfg, con = on
+    host = Host(1)
+    say(cfg, "builder", "MERGE ASK #1", T0 + HOUR)
+    ships.hold(con, host, cfg, "1", "waits for the release", at=T0 + 2 * HOUR)
+    if pushed:
+        host.heads[1] = "b" * 40
+    out = ships.unasked(con, host, cfg, notify=True, at=T0 + later * HOUR)
+    assert "held before: waits for the release" in out[0] and tracker.find(con, "merge-1") is None
+    say(cfg, "builder", "MERGE ASK #1", T0 + later * HOUR)
+    assert "OPENED" in ships.unasked(con, host, cfg, notify=True, at=T0 + (later + 7) * HOUR)[0]
+
+
+def test_the_clock_starts_at_the_first_ask_after_the_newest_hold(on):
+    cfg, con = on
+    say(cfg, "builder", "MERGE ASK #1", T0 + HOUR)
+    say(cfg, "router", "hold #1: wait for staging", T0 + 2 * HOUR, to="builder")
+    say(cfg, "builder", "MERGE ASK #1, staging passed", T0 + 7 * HOUR)
+    assert "asked 1 h ago" in ships.unasked(con, Host(1), cfg, notify=True, at=T0 + 8 * HOUR)[0]
+    say(cfg, "builder", "MERGE ASK #1, ping", T0 + 12 * HOUR)
+    assert "OPENED" in ships.unasked(con, Host(1), cfg, notify=True, at=T0 + 13 * HOUR)[0]
+
+
+def test_a_pull_request_new_to_the_undecided_is_told_at_once(on):
+    cfg, con = on
+    host = Host(1)
+    ships.unasked(con, host, cfg, notify=True, at=T0 + HOUR)
+    host.heads[2] = "a" * 40
+    ships.unasked(con, host, cfg, notify=True, at=T0 + 2 * HOUR)
+    assert len(told(cfg)) == 2 and "#1 " in told(cfg)[1] and "#2 " in told(cfg)[1]
+    del host.heads[2]
+    ships.unasked(con, host, cfg, notify=True, at=T0 + 3 * HOUR)   # one fewer is no news
+    assert len(told(cfg)) == 2
+
+
+def test_a_row_added_while_ready_runs_does_not_stop_the_sweep(on):
+    cfg, con = on
+
+    class Racing(Host):
+        def ready(self, n, patches=False, known=None):
+            other = ships.connect(cfg.db)
+            tracker.add(other, f"merge-{n}", "router", f"Merge #{n}")
+            other.commit()
+            other.close()
+            return super().ready(n)
+
+    say(cfg, "builder", "MERGE ASK #1", T0 + HOUR)
+    assert "added meanwhile" in ships.unasked(con, Racing(1), cfg, notify=True, at=T0 + 8 * HOUR)[0]
 
 
 def test_one_message_names_the_undecided_and_comes_again_until_decided(on):
@@ -119,9 +209,12 @@ def test_one_message_names_the_undecided_and_comes_again_until_decided(on):
     ships.unasked(con, host, cfg, notify=True, at=T0 + 6 * HOUR)
     assert len(told(cfg)) == 1 and "#1 " in told(cfg)[0] and "#2 " in told(cfg)[0]
     assert told(cfg)[0].index("#2 ") < told(cfg)[0].index("#1 ")   # oldest ask first
-    say(cfg, "router", "noted, thanks", T0 + 2 * HOUR, to="builder")   # a reply decides nothing
+    say(cfg, "router", "noted, thanks", T0 + 2 * HOUR, to="builder")
     ships.unasked(con, host, cfg, notify=True, at=T0 + 7 * HOUR)
     assert len(told(cfg)) == 2
+    say(cfg, "builder", "MERGE ASK #1", T0 + 8 * HOUR)
+    say(cfg, "router", "noted #1, thanks", T0 + 9 * HOUR, to="builder")   # a reply decides nothing
+    assert "OPENED" in ships.unasked(con, host, cfg, notify=True, at=T0 + 15 * HOUR)[0]
 
 
 def test_a_long_list_still_fits_one_message(on):
