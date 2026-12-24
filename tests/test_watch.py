@@ -1,3 +1,5 @@
+import datetime as dt
+
 import pytest
 
 from factory import bus, panes, tracker, watch
@@ -603,3 +605,48 @@ def test_shared_window_renews_exact_owner_and_suppresses_work_on_other_alias(cfg
     assert not any("BOARD-LAPSED" in x for x in log3 + log4)
     board.done(con, "planning", b3, "finished by hosting window", at=t1 + dt.timedelta(minutes=36))
     assert con.execute("SELECT state, claims FROM board WHERE id=?", (b3,)).fetchone()[:2] == ("done", 1)
+
+
+@pytest.mark.parametrize("pane, minutes, hears", [(BUSY, 15, True), (MENU, 15, True), (None, 15, True), (IDLE_CLAUDE, 15, False), (MENU, 0, False)])
+def test_named_threads_hear_once_an_hour_that_nothing_reaches_the_router(setup, pane, minutes, hears):
+    cfg, t0 = setup, bus.now_s().timestamp()
+    cfg["watch"].update({"router_unreached_minutes": minutes, "router_unreached_tell": ["", "planner", "router"]})   # one bad name
+    bus.send(cfg.db, "router", "merge ask", sender="builder")
+    panes_now = {"builder": IDLE_CLAUDE, **({"router": pane} if pane else {})}
+
+    def heard(at_min):
+        make(cfg, panes_now, Clock(t0 + 200 + at_min * 60), []).run()
+        return sum("THE ROUTER GETS NO MAIL" in m["text"] for m in bus.inbox(cfg.db, "planner", peek=True))
+
+    assert [heard(m) for m in (0, 14, 16, 40, 80)] == ([0, 0, 1, 1, 2] if hears else [0] * 5)
+    assert not any("GETS NO MAIL" in m["text"] for m in bus.inbox(cfg.db, "router", peek=True))
+
+
+def test_the_minutes_start_again_once_the_router_can_be_typed_to(setup):
+    cfg, t0 = setup, bus.now_s().timestamp()
+    cfg["watch"].update({"router_unreached_minutes": 15, "router_unreached_tell": ["planner"]})
+    bus.send(cfg.db, "router", "merge ask", sender="builder")
+    for at_min, pane in ((0, BUSY), (10, IDLE_CLAUDE), (16, BUSY), (26, BUSY)):
+        make(cfg, {"router": pane}, Clock(t0 + 200 + at_min * 60), []).run()
+    assert bus.inbox(cfg.db, "planner", peek=True) == []
+    make(cfg, {"router": BUSY}, Clock(t0 + 200 + 32 * 60), []).run()
+    assert len(bus.inbox(cfg.db, "planner", peek=True)) == 1
+
+
+def test_mail_read_between_two_passes_starts_the_minutes_again(setup):
+    cfg, t0 = setup, bus.now_s()
+    cfg["watch"].update({"router_unreached_minutes": 15, "router_unreached_tell": ["planner"]})
+
+    def send(text, at_s):
+        bus.send(cfg.db, "router", text, sender="builder", at=t0 + dt.timedelta(seconds=at_s))
+
+    def run(at_s):
+        make(cfg, {"router": BUSY}, Clock((t0 + dt.timedelta(seconds=at_s)).timestamp()), []).run()
+
+    send("one", 0)
+    run(200)
+    bus.inbox(cfg.db, "router")
+    send("two", 810)
+    run(900)
+    run(1110)
+    assert bus.inbox(cfg.db, "planner", peek=True) == []

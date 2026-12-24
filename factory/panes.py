@@ -27,11 +27,16 @@ import time
 LEAD = r"^[ \t\xa0│┃|▌▐>❯›•]*(?:\d+\.\s+)?"
 HINTS = r"(?:[^\"'`“”‘’·\n]{0,40}·\s*){0,3}"
 FORM_TITLE = r"MCP server [“\"][^”\"\n]{1,60}[”\"] requests your input"   # a tool server's question form
+# The footer of a list of conversations some agents open beside the chat. While it is open letters are commands: a
+# typed line is lost up to the first letter that starts a new conversation, and the rest becomes its first message.
+# The hint ends at the line's end, a middle dot or a box border: a sentence that goes on is not the footer.
+CONVERSATION_LIST = HINTS + r"\? all keys(?=[^\S\n]*(?:$|[·│┃|▌▐]))"
 DIALOG_RE = re.compile(
     LEAD + HINTS + r"(?:Enter to (?:confirm|save)|enter Confirm|Esc to cancel|Press enter to (?:confirm|continue))"
     r"|" + LEAD + r"[^\n\"'`“”]{0,60}\((?:Enter to confirm|Esc to cancel)\)\s*$"  # a title: "Select model (Esc to cancel)"
     r"|" + LEAD + FORM_TITLE + r"\s*$"
     r"|" + LEAD + HINTS + r"esc to answer later\s*$"
+    r"|" + LEAD + CONVERSATION_LIST +
     r"|" + LEAD + r"(?:Do you want to (?:proceed|make|allow|run)|Would you like to (?:run|make|allow|proceed)"
     r"|Run this command\?|Requesting permission|Allow (?:this|command|once)|Yes,? (?:and )?(?:always )?allow"
     r"|Approve\?|Paste the authorization code|Do you trust (?:the contents|the files in this folder)|Trust this folder\?"
@@ -195,6 +200,7 @@ KINDS = tuple((kind, re.compile(LEAD + "(?:" + rx.replace(" ", WRAP) + ")", re.M
     ("tool permission", r"Do you want to (?:proceed|make|allow|run)|Would you like to (?:run|make|allow|proceed)|Run this command\?"
                         r"|Requesting permission|Allow execution of:|Allow (?:this|command|once)|Approve\?"),
     ("question form", FORM_TITLE),
+    ("conversation list", CONVERSATION_LIST),
     ("sign-in", r"Paste the authorization code"),
     ("confirmation", r".{0,80}[(\[](?:y/n|Y/n|y/N)[)\]]\s*:?\s*$"),
 ))

@@ -12,6 +12,7 @@ production, publish docs), and that step is the one people forget.
 ```sh
 factory pre-ready ../app-builder
 factory ship ready 42
+factory ship hold 42 "waits for the release"
 factory ship add login --title "New login page" --prs 41,42 --owner builder \
   --after-release "turn on the login flag for everyone" --watch "sign-ins per day above last week's"
 factory ship check --rows
@@ -80,6 +81,12 @@ watching (the launch step was seen working), done.
   into the merge ask; never call that pull request green. `factory ship gate`
   takes an ask off the owner's list when `ready` stops passing or the line is
   missing.
+- A code host's "clean" is dated: it judged the head before the base moved.
+  With `ships.try_merge`, `ship ready` merges the head with today's base and
+  runs `ships.try_merge_command` there. A `not checked` note means the try
+  failed to run: it says nothing about the pull request. With
+  `ships.required_checks_ran`, a required check that was skipped, cancelled or
+  never started blocks too: run it again and wait.
 - After you mark a pull request ready, watch its CI in the same turn: one
   background command that waits on the checks and then runs `factory ship
   ready N`, not a sleep loop. The moment it passes, send the merge ask to the
@@ -95,6 +102,11 @@ watching (the launch step was seen working), done.
   of your own open pull requests that are out of draft and clean on the code
   host, with no merge ask and not already queued, catches any that slipped:
   `factory ship unasked --notify`.
+- A reply on the bus does not decide a merge ask. Put the ask on the owner's
+  list, or write why it waits: `factory ship hold N "why"` (that head,
+  `ships.hold_days` at most). With `ships.open_unasked_after_hours` set, the
+  sweep names each undecided pull request again until one of the two happens,
+  and opens a thread's old ask on the list in its own words.
 - Local development tooling that never ships to production (`ships.local_paths`:
   launchers, their tests) skips the spec: build it, prove it on a real local
   run, get a review from the other model family, mark it ready, and send the

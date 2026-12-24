@@ -21,12 +21,18 @@ the PR's line split and blocks a large one without a subtraction pass (see size.
   factory ship add ID --title T --prs 12,13 --owner NAME --after-release "turn on the flag" --watch "daily users > 0"
   factory ship set ID [--prs 12,14] [--after-release ..] [--watch ..] [--title ..] [--owner ..]
   factory ship ready N
+  factory ship hold N "why"   (a ready pull request waits: good for its head, ships.hold_days at most)
   factory ship staged ID --note "what ran on staging and what it showed"
   factory ship release-check
   factory ship launched ID [--watch-until +7d|YYYY-MM-DD]
   factory ship done ID | list | check [--rows]
   factory ship gate      (merge asks on the owner's list: pull the ones whose 'ready' no longer passes, close merged ones)
   factory ship unasked [--notify]   (clean, out-of-draft pull requests of ours that no merge ask covers)
+
+With ships.try_merge, 'ready' also merges the head with today's base and runs ships.try_merge_command there. With
+ships.required_checks_ran, it blocks a required check that was skipped, cancelled or never started. With
+ships.open_unasked_after_hours, 'unasked' keeps naming each pull request until a merge ask or a hold decides it, and
+puts a thread's unanswered ask on the owner's list itself.
 """
 from __future__ import annotations
 
@@ -35,16 +41,26 @@ import datetime as dt
 import json
 import os
 import re
+import secrets
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 from . import agenttext, inherited, proof, size, terms, tracker
 from . import config as cfgmod
+from .preready import findings
 from .proof import local_only
 from .timeutil import fmt, fmt_s, now, parse_ts, parse_when
 
 WHO = "ship-check"
+# How a thread's message that asks for a merge begins. A bare READY is a status word ("READY for review").
+ASK_WORDS = r"\s*(?:MERGE ASK\b|READY(?=\s+to\s+merge\b|:|\s*#\d))"
+PR_REF = re.compile(r"(?:#|/pull/)(\d+)\b")
+HOLD_WORDS = r"\b(?:hold(?:s|ing)?|held|park(?:ed|ing)?|(?:sent|send|sending) back|not yet|do not merge|don't merge|withdr(?:aw|awn|awing|ew))\b"
+NEAR = 60   # a hold word counts this close to the pull request's number; further off it is about something else
+TRY_TIMEOUT_S = 900
 SCHEMA = """CREATE TABLE IF NOT EXISTS ships (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, prs TEXT NOT NULL DEFAULT '',
   after_release TEXT NOT NULL DEFAULT '', watch TEXT NOT NULL DEFAULT '',
@@ -117,8 +133,55 @@ class Git:
         return {"head": pr["headRefOid"][:11], "patches": pages, "base": pr["baseRefName"], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
                 "state": pr.get("state", "OPEN"), "mergeable": pr.get("mergeable", ""),
                 "open_threads": sum(not t["isResolved"] for t in pr["reviewThreads"]["nodes"]),
-                "checks": json.loads(checks or "[]"), "inherited": found,
+                "checks": json.loads(checks or "[]"), "runs": cks, "inherited": found,
                 "files": file_list, "body": v.get("body") or ""}
+
+    def try_merge(self, number: str, base: str, command: str, strip: str = "") -> list[str]:
+        """Merge the pull request's head with today's base, apart from any checkout, and run command in the merged
+        tree. The code host judged the pull request before the base moved. Lines for 'ship ready': a BLOCK when the
+        two do not fit, a NOTE when that could not be tried, nothing when they fit. strip: see run_in."""
+        ns = f"refs/factory-try/{os.getpid()}-{secrets.token_hex(4)}"   # this run's own, so two runs never clash
+
+        def unchecked(why: str) -> list[str]:
+            return [f"NOTE: not checked against today's {base}: {why}"]
+
+        try:
+            with tempfile.TemporaryDirectory(prefix="factory-try-") as tmp:
+                tree = os.path.join(tmp, "merged")
+                try:
+                    first = self.ref.partition("/")[0]   # a remote's name, or the start of a local branch's
+                    remote = first if first in self._run("git", "remote")[1].split() else "origin"
+                    if self._run("git", "fetch", "-q", "--no-tags", remote, f"+refs/heads/{base}:{ns}/base",
+                                 f"+refs/pull/{number}/head:{ns}/head")[0]:
+                        return unchecked("git fetch failed")
+                    rc, out = self._run("git", "merge-tree", "--write-tree", "--name-only", "--no-messages",
+                                        f"{ns}/base", f"{ns}/head")
+                    if rc == 1 and out:
+                        files = out.splitlines()[1:]
+                        return [f"BLOCK: conflicts with today's {base}: {', '.join(files[:5])}"]
+                    if rc:
+                        return unchecked("git could not merge them")
+                    if not command:
+                        return []
+                    rc, commit = self._run("git", "-c", "user.name=factory", "-c", "user.email=factory@localhost",
+                                           "commit-tree", out, "-p", f"{ns}/base", "-m", "try the merge")
+                    if rc or self._run("git", "worktree", "add", "-q", "--detach", tree, commit)[0]:
+                        return unchecked("git could not check out the merged tree")
+                    rc, output = run_in(tree, command, os.path.join(tmp, "output"), strip)
+                    if rc == 0:
+                        return []
+                    shown = [f"  {ln}" for ln in findings(output)]
+                    if rc == 1:
+                        return [f"BLOCK: does not fit today's {base}: ships.try_merge_command failed on the merged tree", *shown]
+                    why = f"ran over {TRY_TIMEOUT_S} s" if rc is None else f"exited {rc}"
+                    return unchecked(f"ships.try_merge_command {why}") + shown
+                finally:
+                    if os.path.exists(tree):
+                        self._run("git", "worktree", "remove", "--force", tree)
+                    for ref in (f"{ns}/base", f"{ns}/head"):
+                        self._run("git", "update-ref", "-d", ref)
+        except (OSError, subprocess.SubprocessError) as e:
+            return unchecked(type(e).__name__)
 
     def open_prs(self, author: str) -> list[dict] | None:
         rc, out = self._run("gh", "pr", "list", "--state", "open", "--author", author, "--limit", "200", "--json",
@@ -208,6 +271,49 @@ class Git:
         return self._run("git", "merge-base", "--is-ancestor", sha, self.ref)[0] == 0
 
 
+def run_in(folder: str, command: str, log: str, strip: str = "") -> tuple[int | None, str]:
+    """(exit code, output) of a shell command run in folder; the code is None when it ran over the time limit. Its
+    whole process group ends with it, so nothing keeps running in a folder about to be removed. It does not get the
+    variables whose names match strip, nor those that point git at another repository."""
+    drop = re.compile(r"^GIT_(DIR|WORK_TREE|INDEX_FILE)$" + (f"|{strip}" if strip else ""))
+    env = {k: v for k, v in os.environ.items() if not drop.search(k)}
+    with open(log, "w+", encoding="utf-8", errors="replace") as out:
+        p = subprocess.Popen(["bash", "-c", command], cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=out,
+                             stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            rc = p.wait(TRY_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            rc = None
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass   # nothing of it is left
+            p.wait()
+        out.seek(0)
+        return rc, out.read()
+
+
+def not_run(runs: list[dict], required: set[str] | None, base: str) -> list[str]:
+    """Checks that did not run on this head: a required one that was skipped, cancelled or never started, and any
+    cancelled one that no other run of the same check passed. A push in the same moment as 'mark ready' can leave a pull request like this and still clean."""
+    if required is None:
+        return [f"BLOCK: not checked: {base}'s required checks could not be read; run again later"]
+    passed = {c["name"] for c in runs if c["bucket"] == "pass"}
+    missed = {f"{c['name']} (cancel)" for c in runs if c["bucket"] == "cancel" and c["name"] not in passed}
+    for name in required:
+        buckets = [c["bucket"] for c in runs if c["name"] == name] or ["never started"]
+        if all(b in ("skipping", "cancel", "never started") for b in buckets):
+            missed.add(f"{name} ({buckets[0]})")
+    lines = [] if required else [f"NOTE: not checked: no ruleset on {base} names a required check; only cancelled ones are judged"]
+    if required and not runs:   # an empty answer may also be a failed read, so do not say the checks were skipped
+        return [f"BLOCK: not checked: the code host reports no check on this head; {base} requires {', '.join(sorted(required))}"]
+    if missed:
+        lines.append(f"BLOCK: checks that did not run on this head: {', '.join(sorted(missed))}. Skipped is not passed: "
+                     "run them again and wait")
+    return lines
+
+
 def pair_blocks(d: dict, pairs: list[dict]) -> list[str]:
     """ships.pairs: a change to paths matching 'touch' must also change a path matching 'need',
     or say why not in a PR-body line starting with 'line' (for example "Runtime B:")."""
@@ -256,6 +362,9 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
         lines.append("BLOCK: conflicts with the base branch")
     if "UNKNOWN" in (d["merge"], d.get("mergeable")):
         lines.append("BLOCK: merge state unknown: GitHub has not computed mergeability; run again later")
+    if "required" in d and not d["draft"]:
+        lines += not_run(d.get("runs", []), d["required"], d.get("base") or "the base")
+    lines += d.get("try_merge", [])
     lines += pair_blocks(d, pairs or [])
     if proof_cfg:
         lines += (proof.check(d.get("files", []), d.get("body", ""), proof_cfg)
@@ -272,12 +381,17 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     return lines, not any(x.startswith("BLOCK") for x in lines)
 
 
-def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "") -> tuple[list[str], bool] | None:
+def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = "") -> tuple[list[str], bool] | None:
     """One shared ready check for both 'ship ready' and 'ship gate', so both make the same decision."""
     text_cfg = ships_cfg if ships_cfg.get("agent_text_paths") else None
     d = git.ready(number, patches=bool(text_cfg or ships_cfg.get("size") or ships_cfg.get("terms")), known=ships_cfg.get("known_base_failures", {}))
     if d is None:
         return None
+    if not d["draft"] and d.get("state", "OPEN") == "OPEN":
+        if ships_cfg.get("required_checks_ran"):
+            d["required"] = git.required(git.slug(), d["base"])
+        if ships_cfg.get("try_merge") and d["merge"] != "DIRTY" and d.get("mergeable") != "CONFLICTING":
+            d["try_merge"] = git.try_merge(number, d["base"], ships_cfg.get("try_merge_command", ""), strip)
     return ready_report(number, d, ships_cfg.get("pairs", []), ships_cfg.get("ci_bases", []), text_cfg, ships_cfg, shots_dir)
 
 
@@ -290,6 +404,8 @@ def connect(db):
     if "staged_utc" not in have:
         con.execute("ALTER TABLE ships ADD COLUMN staged_utc TEXT")
         con.execute("ALTER TABLE ships ADD COLUMN staged_note TEXT NOT NULL DEFAULT ''")
+    con.execute("CREATE TABLE IF NOT EXISTS ship_holds (pr TEXT PRIMARY KEY, head TEXT NOT NULL, at_utc TEXT NOT NULL, why TEXT NOT NULL)")
+    con.execute("CREATE TABLE IF NOT EXISTS ship_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     return con
 
 
@@ -463,7 +579,7 @@ def gate(con, git, cfg) -> list[str]:
             out.append(f"DONE {r['id']}: {merged} merged")
             continue
         for p in [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]:
-            res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""))
+            res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"])
             if res is None:
                 out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
                 continue
@@ -492,13 +608,47 @@ def gate(con, git, cfg) -> list[str]:
 
 
 
-def unasked(con, git, cfg, notify: bool = False) -> list[str]:
+def _state(con, key: str, value: str | None = None) -> str | None:
+    """One remembered fact of the sweep; with a value, it is stored first."""
+    if value is not None:
+        con.execute("INSERT OR REPLACE INTO ship_state (key, value) VALUES (?, ?)", (key, value))
+        con.commit()
+    row = con.execute("SELECT value FROM ship_state WHERE key=?", (key,)).fetchone()
+    return row and row[0]
+
+
+def hold(con, git, cfg, number: str, why: str, at: dt.datetime | None = None) -> tuple[int, str]:
+    """Write why a ready pull request waits. It counts for the head it has now, ships.hold_days at most."""
+    if not why.strip():
+        return 2, "hold: say why it waits"
+    prs = git.open_prs(cfg["ships"].get("author") or "@me")
+    if prs is None:
+        return 2, "not checked: could not list open pull requests with gh; nothing held"
+    head = next(((p.get("headRefOid") or "")[:11] for p in prs if str(p["number"]) == number), None)
+    if head is None:
+        return 1, f"no open pull request #{number} of ours"
+    con.execute("INSERT OR REPLACE INTO ship_holds (pr, head, at_utc, why) VALUES (?, ?, ?, ?)",
+                (number, head, fmt_s(at or dt.datetime.now(dt.UTC)), " ".join(why.split())))
+    con.commit()
+    return 0, f"held #{number} at head {head} for {cfg['ships'].get('hold_days', 3)} days at most"
+
+
+def _held(con, number: str, head: str, at: dt.datetime, days: float) -> str | None:
+    row = con.execute("SELECT head, at_utc, why FROM ship_holds WHERE pr=?", (number,)).fetchone()
+    return row["why"] if row and row["head"] == head and at - parse_ts(row["at_utc"]) < dt.timedelta(days=days) else None
+
+
+def unasked(con, git, cfg, notify: bool = False, at: dt.datetime | None = None) -> list[str]:
     """Our open pull requests that are out of draft and clean on the code host (mergeable, required checks passed),
     not set to merge or queued already, and named by no merge ask on the owner's list. A thread marked one ready and
     moved on, its checks passed minutes later, and nothing told the Router: the owner found it by asking. With
     notify, the Router hears once per pull request head, so a new push asks again. ships.handed_off lists pull
-    requests someone else now owns ({number = "why"})."""
+    requests someone else now owns ({number = "why"}); one with a 'ship hold' is listed as held. With
+    ships.open_unasked_after_hours set, see _decide."""
     s = cfg["ships"]
+    at = at or dt.datetime.now(dt.UTC)
+    after = s.get("open_unasked_after_hours") or 0
+    since = (_state(con, "unasked_since") or _state(con, "unasked_since", fmt_s(at))) if after else None
     prs = git.open_prs(s.get("author") or "@me")
     if prs is None:
         return ["?? could not list open pull requests with gh"]
@@ -510,9 +660,19 @@ def unasked(con, git, cfg, notify: bool = False) -> list[str]:
     found = [p for p in found if str(p["number"]) not in queued]
     if not found:
         return ["none: every clean, out-of-draft pull request of ours has a merge ask or is queued"]
+    held, rest = [], []
+    for p in found:
+        n = str(p["number"])
+        why = _held(con, n, (p.get("headRefOid") or "")[:11], at, s.get("hold_days", 3))
+        if why:
+            held.append(f"held: #{n} {p.get('title', '')[:60]}: {why[:160]}")
+        else:
+            rest.append(p)
+    if after:
+        return _decide(con, git, cfg, rest, {str(p["number"]) for p in prs}, parse_ts(since), notify, at) + held
     con.execute("CREATE TABLE IF NOT EXISTS unasked_seen (pr TEXT PRIMARY KEY, head TEXT NOT NULL)")
     out, notices = [], []
-    for p in found:
+    for p in rest:
         n, head = str(p["number"]), (p.get("headRefOid") or "")[:11]
         out.append(f"!! READY, NOT ASKED: #{n} {p.get('title', '')[:90]} (head {head})")
         seen = con.execute("SELECT head FROM unasked_seen WHERE pr=?", (n,)).fetchone()
@@ -531,6 +691,146 @@ def unasked(con, git, cfg, notify: bool = False) -> list[str]:
         db = con.execute("PRAGMA database_list").fetchone()[2]
         for text in notices:
             bus.send(db, cfg["router"]["name"], text, WHO)
+    return out + held
+
+
+def _thread_asks(con, router: str, ours: set[str], said: list) -> dict[str, list[tuple]]:
+    """Each pull request's merge asks in said, oldest first, as (message id, time, sender, text). An ask is a thread's
+    message to the Router that begins as ASK_WORDS says. It is for the first number after those words, and no other:
+    when that one is not an open pull request of ours, the message asks for nothing here."""
+    out: dict[str, list[tuple]] = {}
+    for m in said:
+        mid, sender, text = m["id"], m["sender"], m["text"]
+        words = re.match(ASK_WORDS, text)
+        if not words or m["recipient"] != router.lower() or sender.lower() == router.lower():
+            continue
+        for ref in PR_REF.finditer(text, words.end()):
+            n = ref[1]
+            if (n not in ours and int(n) < mid and re.search(r"\bre\s*$", text[:ref.start()], re.IGNORECASE)
+                    and con.execute("SELECT 1 FROM messages WHERE id=?", (int(n),)).fetchone()):
+                continue   # "re #12" names an earlier bus message
+            if n in ours:
+                out.setdefault(n, []).append((mid, parse_ts(m["at_utc"]), sender, text))
+            break
+    return out
+
+
+def _after_hold(con, number: str, asks: list[tuple], router: str, said: list) -> tuple[list[tuple], str | None]:
+    """The asks sent after the newest hold of the pull request: a 'ship hold', or a hold word beside its number from an
+    asking thread or the Router. With none left, also why."""
+    names = {router.lower(), *(a[2].lower() for a in asks)}
+    held = con.execute("SELECT at_utc, why FROM ship_holds WHERE pr=?", (number,)).fetchone()
+    if held:
+        asks = [a for a in asks if a[1] > parse_ts(held["at_utc"])]
+        if not asks:
+            return [], f"held before: {held['why'][:80]}"
+    name = rf"(?:#|/pull/){number}\b"
+    near = re.compile(rf"{name}.{{0,{NEAR}}}{HOLD_WORDS}|{HOLD_WORDS}.{{0,{NEAR}}}{name}", re.IGNORECASE | re.DOTALL)
+    own = {a[0] for a in asks}   # an ask may speak of the hold that ended
+    word = next((m for m in reversed(said) if m["id"] not in own and m["sender"].lower() in names and near.search(m["text"])), None)
+    if word:
+        asks = [a for a in asks if a[0] > word["id"]]
+    return asks, None if asks else f"message {word['id']} from {word['sender']} speaks of a hold"
+
+
+def _dealt_with(con, number: str) -> str | None:
+    """Why the tracker says a row must not open by itself, or None."""
+    for r in con.execute("SELECT * FROM items").fetchall():
+        if number in merge_prs(r) or (r["id"].startswith("merge-") and number in r["id"].split("-")):
+            return f"row {r['id']} exists and is not on the list"
+        if r["answered_utc"] and number in PR_REF.findall(" ".join(r[k] or "" for k in ("title", "ask", "link", "answer"))):
+            return f"the owner answered row {r['id']} about it"
+    return None
+
+
+def _open_ask(con, git, cfg, number: str, title: str, first: dt.datetime, sender: str, text: str) -> str | None:
+    """Put the merge ask on the owner's list in the asker's words. Returns why it did not."""
+    res = _ready(git, number, cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"])
+    if res is None:
+        return "not checked: could not read it with gh"
+    lines, ok = res
+    if not ok:
+        return "'ship ready' does not pass: " + next((x[7:] for x in lines if x.startswith("BLOCK: ")), "")[:120]
+
+    def alone(words: str) -> str:   # the merge gate takes every other #number in a merge row for one to check
+        return re.sub(rf"#(?!{number}\b)(?=\d)", "", " ".join(words.split()))
+
+    title = f"Merge #{number}: {alone(title)}"
+    carried = "".join(f" {x.split(' (')[0]}." for x in lines if x.startswith(inherited.PREFIX))   # the gate wants these
+    ask = (f"{title}. {sender} asked on {first:%Y-%m-%d %H:%M}Z; this row opened by itself after "
+           f"{cfg['ships']['open_unasked_after_hours']} h. In {sender}'s words: {alone(text)}{carried}")
+    try:
+        tracker.add(con, f"merge-{number}", WHO, title, kind="ask", tier=2, owner=sender.lower(), ask=ask,
+                    pick=f"Merge #{number}", waits_on=f"{cfg['owner']['name']}: merge #{number}")
+    except tracker.TrackerError:   # added while 'ship ready' ran
+        return f"row merge-{number} was added meanwhile"
+    con.commit()
+    return None
+
+
+def _fit(items: list[str], room: int) -> str:
+    """As many items as fit in room characters, then how many were left out."""
+    for k in range(len(items), -1, -1):
+        left = f"; and {len(items) - k} more (factory ship unasked)" if k < len(items) else ""
+        text = "; ".join(items[:k]) + left
+        if len(text) <= room:
+            break
+    return text
+
+
+def _decide(con, git, cfg, found: list[dict], ours: set[str], since: dt.datetime, notify: bool, at: dt.datetime) -> list[str]:
+    """What becomes of each ready pull request that is off the list and not held. A thread's merge ask that is
+    ships.open_unasked_after_hours old goes on the owner's list by itself, unless the pull request was held after it, a
+    row or an answer is about it, or the ask is older than the setting. The rest are named to the Router in one message,
+    at once when one joins them and again after that many hours, until a row or a hold decides each: a reply on the bus
+    decides nothing. Without notify nothing is opened or sent."""
+    from . import bus
+    con.executescript(bus.SCHEMA)
+    s, router = cfg["ships"], cfg["router"]["name"]
+    every = dt.timedelta(hours=s["open_unasked_after_hours"])
+    said = con.execute("SELECT * FROM messages WHERE at_utc >= ? AND sender != ? ORDER BY id",
+                       (fmt_s(at - dt.timedelta(days=14)), WHO)).fetchall()
+    asks = _thread_asks(con, router, ours, said)
+    opened, waiting = [], []
+    for p in found:
+        n = str(p["number"])
+        short = f"#{n} {p.get('title', '')[:70]}"
+        if local_only([f.get("path", "") for f in p.get("files") or []], s.get("local_paths") or []):
+            short += " (local-only, needs no spec)"
+        mine = asks.get(n)
+        if not mine:
+            waiting.append((at, n, f"{short} (no merge ask from a thread)"))
+            continue
+        recent = [a for a in mine if a[1] >= since]   # an old ask sent again counts from the new one
+        live, note = _after_hold(con, n, recent, router, said) if recent else ([], "asked before this was switched on")
+        first, (_, _, sender, text) = (live or recent or mine)[0][1], mine[-1]
+        hours = int((at - first).total_seconds() // 3600)
+        note = note or _dealt_with(con, n)
+        if note is None and at - first >= every and notify:
+            note = _open_ask(con, git, cfg, n, p.get("title", ""), first, sender, text)
+            if note is None:
+                opened.append(f"#{n} ({sender}, asked {hours} h ago)")
+                continue
+        waiting.append((first, n, f"{short} ({sender}, asked {hours} h ago{'; ' + note if note else ''})"))
+    waiting.sort(key=lambda w: w[0])
+    undecided = [n for _, n, _ in waiting]
+    waiting = [w for _, _, w in waiting]
+    out = [f"!! OPENED ON THE OWNER'S LIST: {x}" for x in opened] + [f"!! READY, NOT ON THE LIST: {w}" for w in waiting]
+    new = set(undecided) - set((_state(con, "unasked_named") or "").split())
+    if notify and (opened or (waiting and (new or at - parse_ts(_state(con, "unasked_told")) >= every))):
+        room = cfg["bus"]["max_chars"]
+        text = ""
+        if opened:
+            text = (f"PUT ON THE OWNER'S LIST, nobody had decided in {s['open_unasked_after_hours']} h. Read each ask and make it "
+                    f"plain, or take it off with a reason: {_fit(opened, room // 4)}. ")
+        if waiting:
+            text += (f"MERGE-READY AND NOT ON THE OWNER'S LIST ({len(waiting)}). A reply on the bus settles none. For each, run "
+                     "'factory ship ready N' and put its merge ask on the list, or write why it waits: "
+                     f"factory ship hold N \"why\" (for that head, {s.get('hold_days', 3)} days at most). Oldest ask first: ")
+            text += _fit(waiting, room - len(text))
+        bus.send(con.execute("PRAGMA database_list").fetchone()[2], router, text, WHO, max_chars=room)
+        _state(con, "unasked_told", fmt_s(at))
+        _state(con, "unasked_named", " ".join(undecided))
     return out
 
 
@@ -635,6 +935,8 @@ def main(argv=None, cfg=None, git=None) -> int:
     for flag in ("--title", "--prs", "--after-release", "--watch", "--owner"):
         s.add_argument(flag)
     s = sub.add_parser("ready"); s.add_argument("number")
+    s = sub.add_parser("hold", help="write why a ready pull request waits, for its head, ships.hold_days at most")
+    s.add_argument("number"); s.add_argument("why")
     s = sub.add_parser("staged", help="record the staging check after merge")
     s.add_argument("id"); s.add_argument("--note", required=True, help="what ran on staging and what it showed")
     sub.add_parser("release-check", help="exit 1 while a merged ship has no staging check")
@@ -677,13 +979,18 @@ def main(argv=None, cfg=None, git=None) -> int:
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
         print("\n".join(unasked(con, git, cfg, a.notify)))
         return 0
+    if a.cmd == "hold":
+        git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
+        code, said = hold(con, git, cfg, a.number.lstrip("#"), a.why)
+        print(said, file=sys.stderr if code else sys.stdout)
+        return code
     if a.cmd == "stalled":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
         print("\n".join(stalled(con, git, cfg, a.notify)))
         return 0
     if a.cmd == "ready":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
-        res = _ready(git, a.number.lstrip("#"), cfg["ships"], cfg.get("shots", {}).get("dir", ""))
+        res = _ready(git, a.number.lstrip("#"), cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"])
         if res is None:
             print(f"could not read pull request {a.number} with gh", file=sys.stderr)
             return 2

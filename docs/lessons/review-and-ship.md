@@ -8,7 +8,7 @@
 ### Skipped looked like passed
 **What happened.** Some CI setups skip jobs on draft pull requests, so a change can look green when its main checks never ran.
 **Rule.** Skipped is not passed. Say which jobs skipped and why.
-**Check.** Prompt rule.
+**Check.** `ships.required_checks_ran`: `factory ship ready` blocks a required check that was skipped, cancelled or never started.
 
 ### Ready on unit tests alone
 **What happened.** Fixes were called done on unit tests alone.
@@ -284,3 +284,18 @@
 **What happened.** We added a local gate that compares the whole repo's lint findings with their recorded counts. Three lines already failed on the base branch, so run as it stood the gate would have failed every branch for them.
 **Rule.** Run a whole-repo gate on the branch and on the commit it started from. Fail on what the branch adds, and name what was there before.
 **Check.** Prompt rule.
+
+### An answered message was not a decision
+**What happened.** Threads asked for merges on the bus. The Router replied to each message, and nothing recorded what became of the pull request. Ready work waited for days, off the owner's list.
+**Rule.** An ask stays open until it is on the owner's list or has a written reason to wait. A reply does neither.
+**Check.** `ships.open_unasked_after_hours`: `factory ship unasked --notify` names each undecided pull request again, and opens an old ask by itself. `factory ship hold` writes the reason, for one head and a few days.
+
+### "Clean" was dated
+**What happened.** The base branch gained new checks. Pull requests that broke them still showed as clean, because the code host had judged them before the base moved.
+**Rule.** "Clean" holds for the base it was judged against. Before a merge ask, try the merge with today's base.
+**Check.** `ships.try_merge` and `ships.try_merge_command`: `factory ship ready` blocks a head that no longer fits.
+
+### A broken tool gave a verdict
+**What happened.** A check ran a repo's own tool on a merged tree. When the tool itself failed, the result had to mean something, and "fails" would have blamed a sound change while "fits" would have passed an untested one.
+**Rule.** A tool that fails says "not checked". It never says "failed", and never "fine".
+**Check.** `factory ship ready` blocks on exit 1 of `ships.try_merge_command` only; any other failure prints `not checked`.

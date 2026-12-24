@@ -7,7 +7,9 @@ Each pass:
      marked read once the pane has taken the line. At most one nudge per thread
      per nudge_cooldown_s. Mail stuck longer than
      stuck_alert_s gets a bus alert to the Router; the Router's own stuck mail
-     goes to the owner as a notification. A pane left scrolled back takes no
+     goes to the owner as a notification. A Router that nothing can be typed to
+     for router_unreached_minutes is also told to the threads in
+     router_unreached_tell, once an hour. A pane left scrolled back takes no
      keys: once nobody has touched it for leave_scroll_after_s, it returns to
      the live view and gets the nudge.
   2. Blocked panes: a pane on a permission menu or dialog for dialog_after_s
@@ -178,12 +180,16 @@ class Watcher:
         b = self.cfg["bus"]
         now = self.clock()
         by_name = {t.name.lower(): t for t in threads}
-        for g in bus.unread_by_recipient(self.cfg.db):
+        router = self.cfg["router"]["name"].lower()   # the bus keeps names in lower case
+        unread = bus.unread_by_recipient(self.cfg.db)
+        if router not in {g["recipient"] for g in unread}:
+            self.state.pop("unreached", None)   # nothing waits for it
+        for g in unread:
             name, age = g["recipient"], now - parse_ts(g["oldest_utc"]).timestamp()
             if age < b["nudge_after_s"]:
                 continue
             t = by_name.get(name)
-            reason = None
+            reason, reached = None, False   # reached: something can be typed into its pane
             if t is None:
                 reason = "no thread of that name in threads.tsv"
             elif live is None or t.window not in live:
@@ -191,12 +197,12 @@ class Watcher:
             else:
                 st = panes.state(self.pane(t.window))
                 if st == "idle":
-                    reason = "it gets the notices but has not read them"
+                    reason, reached = "it gets the notices but has not read them", True
                     if now - self.state.get(f"nudge:{name}", 0) >= b["nudge_cooldown_s"]:
                         target, (line, whole, newest) = f"{self.cfg.session}:{t.window}", self.mail_line(name)
                         refused = None if self.dry else self.nudge(target, line, self.cfg["watch"]["leave_scroll_after_s"])
                         if refused:
-                            reason = refused
+                            reason, reached = refused, False
                             self.say(f"NUDGE-REFUSED {name}: {reason}")
                         else:
                             self.state[f"nudge:{name}"] = now
@@ -209,6 +215,8 @@ class Watcher:
                                      + ("" if seen or not newest else " NOT-SEEN"))
                 else:
                     reason = f"its pane is {st}"
+            if name == router:
+                self.router_unreached(reached, g["unread"], reason, now - age)
             if age < b["stuck_alert_s"]:
                 continue
             if now - self.state.get(f"stuck:{name}", 0) < b["stuck_alert_cooldown_s"]:
@@ -218,7 +226,7 @@ class Watcher:
             if g is None or (age := now - parse_ts(g["oldest_utc"]).timestamp()) < b["stuck_alert_s"]:
                 continue
             self.say(f"STUCK-MAIL {name}: {reason}")
-            is_router = name == self.cfg["router"]["name"].lower()   # the bus keeps names in lower case
+            is_router = name == router
             if is_router:   # mail to the Router about the Router would sit in the same box
                 if not self.dry and self.notify("Router not reading", f"{g['unread']} unread for {int(age // 60)} min; {reason}.") is False:
                     self.say("NOTIFY-FAILED owner: the Router's stuck mail; trying again next pass")
@@ -230,6 +238,25 @@ class Watcher:
                          "Look for a draft in its input box, a dialog, or a closed window.", sender=WHO)
         for key in [k for k in self.state if k.startswith("scroll:") and k not in self._scrolls]:
             del self.state[key]
+
+    def router_unreached(self, reached: bool, unread: int, reason: str, oldest: float) -> None:
+        """The Router's own mail cannot say that no mail reaches it, and a notification needs the owner at this machine.
+        After watch.router_unreached_minutes with no way to type to it, tell watch.router_unreached_tell, once an hour."""
+        w, now = self.cfg["watch"], self.clock()
+        minutes, tell = w.get("router_unreached_minutes") or 0, w.get("router_unreached_tell") or []
+        if reached or not minutes or not tell:
+            self.state.pop("unreached", None)
+            return
+        # Unread mail newer than the start means the Router read the older mail since: count from the newer one.
+        since = self.state["unreached"] = max(self.state.get("unreached", now), oldest)
+        stuck = int((now - since) // 60)
+        if stuck < minutes or now - self.state.get("unreached_told", 0) < 3600:
+            return
+        self.state["unreached_told"] = now
+        self.say(f"ROUTER-UNREACHED {stuck} min: {reason}")
+        text = (f"THE ROUTER GETS NO MAIL: no mail reached it for {stuck} min ({reason}); {unread} unread. Look at "
+                f"its window without typing into it. A menu or a draft there is for the {self.cfg['owner']['name']} to answer.")
+        self._pending_mail += [(str(n), text) for n in tell if str(n).lower() != self.cfg["router"]["name"].lower()]
 
     # ---- 2. blocked panes
     def end_episode(self, con, kind: str, name: str, why: str) -> None:
@@ -483,6 +510,7 @@ class Watcher:
         con.close()
         self.flush_mail()
         self.mail(threads, live)
+        self.flush_mail()
         try:
             self.board(threads, live)
         except (sqlite3.Error, board.BoardError, bus.BusError) as e:   # the board must not stop the pass

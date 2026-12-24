@@ -32,6 +32,8 @@ dialog_after_s = 180            # a pane on a permission menu this long goes on 
 dialog_realert_s = 900          # a dialog still open this long after its alert alerts again; 0 = never repeat
 run_idle_s = 1200               # a run window unchanged this long, with no last.md, gets a fallback report
 notify = true                   # macOS notification on blocked panes and finished runs
+router_unreached_minutes = 0    # nothing can be typed to the Router for this long: tell these threads, hourly. 0 = off
+router_unreached_tell = []      # example: ["planner"]
 
 [disk]
 path = "/"
@@ -125,6 +127,14 @@ staging = true                      # a merged ship owes a staging check ('ship 
 staging_since = ""                  # UTC; ships merged before this owe none (set it when you upgrade)
 author = "@me"                      # 'ship unasked': whose clean, out-of-draft PRs must have a merge ask
 handed_off = {}                     # example: {"123" = "the platform team owns the merge now"}
+# Above 0: a ready pull request stays an open question until a merge ask or 'ship hold' decides it, and a thread's ask
+# this many hours old goes on the owner's list by itself. 0 = off.
+open_unasked_after_hours = 0
+hold_days = 3                       # how long 'ship hold N "why"' lasts, for the same head
+try_merge = false                   # 'ship ready' merges the head with today's base and blocks a conflict
+try_merge_command = ""              # also run this in the merged tree: exit 0 fits, 1 does not, else not checked.
+                                    # It runs the pull request's code with your environment.
+required_checks_ran = false         # block a required check that was skipped, cancelled or never started
 # While work moves from one runtime to another, a change to the old one alone is half done.
 # 'ship ready' blocks a PR that touches 'touch' paths and no 'need' path, unless its body has a line starting with 'line'.
 # [[ships.pairs]]
