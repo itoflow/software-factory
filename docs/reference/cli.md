@@ -68,7 +68,7 @@ parked row whose `waits_on` names a `pause:NAME` that is not on.
 
 | Command | Does |
 | --- | --- |
-| `factory pauses start NAME --stops WHAT --ends WHEN --by T` | Record a pause: what it stops, what ends it, and when to look again (at most `pauses.max_days` ahead). |
+| `factory pauses start NAME --stops WHAT --ends WHEN --by T` | Record a pause: what it stops, what ends it, and when to look again (at most `pauses.max_days` ahead). A name has 40 characters at most. |
 | `factory pauses end NAME` | End it. Every waiting or parked row that names `pause:NAME` opens, due now, and its owner is told. If a message cannot be written, nothing changes and the pause stays on. `FACTORY_WHO` names who ended it on the rows. |
 | `factory pauses list` | Pauses still on, and parked rows past their date. |
 | `factory pauses tell [--dry-run]` | An owner is told when a parked row's date passes (once for each date). The Router gets, once a day, each pause past its date and the rows 3 days or more past theirs; a pause stays in that list until it is ended, as no command moves its `--by`. `factory sweep` runs it when `pauses.enforce` is on. |

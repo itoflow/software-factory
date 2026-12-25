@@ -1,5 +1,6 @@
 import datetime as dt
 import re
+import sqlite3
 import threading
 
 import pytest
@@ -151,7 +152,7 @@ def test_the_router_hears_once_a_day_of_late_rows_and_pauses(on):
     out = pauses.check(on, at=later)
     assert any("factory pauses end new-rules" in x for x in out)
     theirs = mail(on, "router")
-    assert any(t.startswith("[pauses:pause:new-rules]") and "the rules are agreed" in t for t in theirs)
+    assert any(t.startswith("[pauses:pause:new-rules]") and "Over? factory pauses end new-rules" in t for t in theirs)
 
 
 def test_a_second_pass_the_same_day_sends_the_router_nothing_new(on):
@@ -257,21 +258,38 @@ def test_a_pause_named_late_does_not_hide_behind_the_late_rows(on):
     parked(on, "old", days(-4))
     pauses.check(on, at=now() + dt.timedelta(days=2))
     theirs = mail(on, "router")
-    assert any("the pause late was to be looked at" in x for x in theirs)
+    assert any(x.startswith("[pauses:pause:late] to be looked at by") for x in theirs)
     assert any("3 days or more past their date: old (builder)" in x for x in theirs)
 
 
-def test_a_small_bus_limit_does_not_cut_the_key_and_repeat_the_reminder(on):
-    name = "a" * 30
-    pauses.start(on, name, "builds", "a ruling", "+1d")
-    on["bus"]["max_chars"] = 76
+def test_a_pause_with_a_very_long_condition_does_not_stop_the_other_reminders(on):
+    name = "a" * 40
+    pauses.start(on, name, "builds", "https://example.com/" + "x" * 5000, "+1d")
+    pauses.start(on, "short", "runs", "a ruling", "+1d")
+    parked(on, "due", days(1))
     later = now() + dt.timedelta(days=2)
     pauses.check(on, at=later)
-    first = mail(on, "router")
-    assert len(first) > 1 and all(x.startswith(f"[pauses:pause:{name}] ") for x in first)
+    assert [x.split("] ")[0] for x in mail(on, "router")] == [f"[pauses:pause:{name}", "[pauses:pause:short"]
+    assert "due" in mail(on, "builder")[0]
     pauses.check(on, at=later)
-    pauses.check(on, at=later)
-    assert mail(on, "router") == []
+    assert mail(on, "router") == [] and mail(on, "builder") == []
+
+
+def test_a_pause_cannot_end_between_the_check_and_the_write(on, monkeypatch):
+    pauses.start(on, "review-hold", "builds", "a ruling", "+1d")
+    row(on, "a")
+    checked = tracker.check_parked
+
+    def then_another_writer(*args):
+        checked(*args)
+        other = sqlite3.connect(on.db, timeout=0)
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            other.execute("BEGIN IMMEDIATE")
+        other.close()
+
+    monkeypatch.setattr(tracker, "check_parked", then_another_writer)
+    assert cli(on, "set", "a", "state=parked", "waits_on=pause:review-hold", "next=+1d") == 0
+    assert cli(on, "add", "b", "--title", "b", "--state", "parked", "--waits-on", "pause:review-hold", "--next", "+1d") == 0
 
 
 @pytest.mark.parametrize("note", [

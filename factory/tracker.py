@@ -513,7 +513,7 @@ def run_batch(a, con, cfg, parser) -> None:
     con.isolation_level = None
     buf, done_n, cur = io.StringIO(), 0, ""
     try:
-        con.execute("BEGIN")
+        con.execute("BEGIN IMMEDIATE")
         with contextlib.redirect_stdout(buf):
             for raw in sys.stdin:
                 cur = raw.strip()
@@ -546,6 +546,8 @@ def main(argv=None, cfg=None) -> int:
         else:
             a.who = _who(a)
             with con:
+                if a.cmd in WRITES:
+                    con.execute("BEGIN IMMEDIATE")   # what a write checks, such as a pause being on, holds until it is saved
                 dispatch(a, con, cfg)
     except TrackerError as exc:
         print(exc.message, file=sys.stderr)

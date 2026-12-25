@@ -51,9 +51,10 @@ def mailbox(cfg, owner: str | None) -> tuple[str, str]:
 
 
 def by_mailbox(cfg, rows) -> dict[tuple[str, str], list]:
+    boxes = {owner: mailbox(cfg, owner) for owner in {r["owner"] for r in rows}}
     out: dict[tuple[str, str], list] = {}
     for r in rows:
-        out.setdefault(mailbox(cfg, r["owner"]), []).append(r)
+        out.setdefault(boxes[r["owner"]], []).append(r)
     return out
 
 
@@ -73,8 +74,8 @@ def post(con, cfg, to: str, head: str, parts: list[str], sep: str, tail: str = "
 
 def start(cfg, name: str, stops: str, ends: str, by: str) -> str:
     """Record a pause. Returns the time to look at it again."""
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", name):
-        raise tracker.TrackerError("name a pause with letters, digits and dashes", 2)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,39}", name):
+        raise tracker.TrackerError("name a pause with letters, digits and dashes, 40 at most", 2)
     stops, ends = " ".join(stops.split()), " ".join(ends.split())
     if not stops or not ends:
         raise tracker.TrackerError("say what the pause stops (--stops) and what ends it (--ends)", 2)
@@ -141,20 +142,20 @@ def check(cfg, dry: bool = False, at: dt.datetime | None = None) -> list[str]:
                         tracker.log(con, r["id"], WHO, told(r))
                 out.append(f"{'WOULD TELL' if dry else 'TOLD'} {to}: {', '.join(ids)}")
 
-            # The Router's reminders, once a day for each key: (lead, parts, separator). A pause name has no colon,
-            # so no name makes a pause's key equal to the late rows' key.
-            daily = {f"[pauses:pause:{p['name']}]": ("", (
-                f"the pause {p['name']} was to be looked at by {p['by_utc']}; it ends when: {p['ends']}. "
-                f"If it is over: factory pauses end {p['name']}").split(), " ") for p in running(con) if parse_ts(p["by_utc"]) <= t}
+            # The Router's reminders, once a day for each key: (lead, parts). A pause name has no colon, so no name makes
+            # a pause's key equal to the late rows' key. What ends a pause can be long, so the list says it, not the mail.
+            daily = {f"[pauses:pause:{p['name']}]": ("", [
+                f"to be looked at by {p['by_utc']}. What ends it: factory pauses list. Over? factory pauses end {p['name']}"])
+                for p in running(con) if parse_ts(p["by_utc"]) <= t}
             late = [r for r in rows if t - parse_ts(r["next_check_utc"]) >= LATE]
             if late:
                 daily["[pauses:late]"] = (f"{len(late)} parked row(s) {LATE.days} days or more past their date: ",
-                                          [f"{r['id']} ({r['owner'] or '-'})" for r in late], "; ")
+                                          [f"{r['id']} ({r['owner'] or '-'})" for r in late])
             sent = [m[0] for m in con.execute("SELECT text FROM messages WHERE sender=? AND at_utc >= ?", (WHO, fmt(t)[:10]))]
-            for key, (lead, parts, sep) in daily.items():
+            for key, (lead, parts) in daily.items():
                 if not dry and not any(x.startswith(key) for x in sent):
-                    post(con, cfg, router, f"{key} {lead}", parts, sep, at=at)
-                out.append(f"!! {lead}{sep.join(parts)}")
+                    post(con, cfg, router, f"{key} {lead}", parts, "; ", at=at)
+                out.append(f"!! {key} {lead}{'; '.join(parts)}")
     finally:
         con.close()
     return out
