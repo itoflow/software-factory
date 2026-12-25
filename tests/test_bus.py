@@ -1,6 +1,8 @@
 import pytest
 
-from factory import bus, tracker
+from factory import bus, sweep, tracker
+from factory.watch import Watcher
+from tests.conftest import IDLE_CLAUDE, write_threads
 
 
 def test_send_and_read_marks_read(cfg):
@@ -80,3 +82,33 @@ def test_send_refuses_a_name_nobody_reads(cfg, capsys):
     assert bus.main(["send", "alpha", "hi", "--from", "router"], cfg=cfg) == 0
     assert bus.main(["send", "Router", "hi", "--from", "alpha"], cfg=cfg) == 0
     assert bus.main(["send", "some-script", "hi", "--from", "alpha", "--any"], cfg=cfg) == 0
+
+
+def test_script_lines_wait_for_the_sweep(cfg):
+    write_threads(cfg, [["router", "router"]])
+    cfg["tmux"]["session"] = "factory-no-such-session"   # the sweep's thread list must not read a real window
+    bus.send(cfg.db, "router", "STALLED: builder: the login change", sender="ship-check")
+    later = bus.now_s().timestamp() + cfg["bus"]["stuck_alert_s"] + 60
+
+    def watch_pass():
+        sent, told = [], []
+        Watcher(cfg, capture_fn=lambda t: IDLE_CLAUDE, windows_fn=lambda: ["router"], send_fn=lambda t, x: sent.append(x),
+                notify_fn=lambda *a: told.append(a), clock=lambda: later, mode_fn=lambda t: False, free_gb_fn=lambda: 500).run()
+        return len(sent), len(told)
+
+    def swept():
+        return [x for x in sweep.run(cfg, ships=False, cost=False)[0] if "STALLED" in x or "held from scripts" in x]
+
+    assert watch_pass() == (1, 1) and swept() == []   # off by default: nudged, and the owner hears it sits unread
+    cfg["bus"]["hold"] = [{"from": "ship-check", "starts": "STALLED:"}]
+    cfg.path("watch_state.json").unlink()
+    assert watch_pass() == (0, 0)
+    got = swept()
+    assert len(got) == 2 and got[0].startswith("== lines held from scripts since the last sweep: 1")
+    assert got[1].endswith("ship-check: STALLED: builder: the login change")
+    assert swept() == [] and bus.inbox(cfg.db, "router") == []
+    # Another start from the same sender, and the same words from a thread, are not held.
+    bus.send(cfg.db, "router", "RELEASED: the login change", sender="ship-check")
+    bus.send(cfg.db, "router", "STALLED: on a key", sender="builder")
+    assert watch_pass()[0] == 1 and swept() == []
+    assert len(bus.inbox(cfg.db, "router")) == 2

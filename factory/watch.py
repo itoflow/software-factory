@@ -14,7 +14,8 @@ Each pass:
      the live view and gets the nudge.
   2. Blocked panes: a pane on a permission menu or dialog for dialog_after_s
      gets a tier-1 row on the owner's attention view (only the owner answers
-     permission prompts) and the Router one bus alert, again after dialog_realert_s while it stays blocked. The
+     permission prompts) and the Router one bus alert, again while it stays blocked, after each gap in
+     dialog_realert_s in turn (the last one repeats). The
      row, alert and notification name the pane and the kind of dialog, never text from the request. A pane at a usage limit gets a row and one bus alert
      for the Router, once per episode. Rows close when the pane clears or its
      window closes, and that ends the episode: the next dialog or limit in the
@@ -181,7 +182,7 @@ class Watcher:
         now = self.clock()
         by_name = {t.name.lower(): t for t in threads}
         router = self.cfg["router"]["name"].lower()   # the bus keeps names in lower case
-        unread = bus.unread_by_recipient(self.cfg.db)
+        unread = bus.waiting(self.cfg)
         if router not in {g["recipient"] for g in unread}:
             self.state.pop("unreached", None)   # nothing waits for it
         for g in unread:
@@ -222,7 +223,7 @@ class Watcher:
             if now - self.state.get(f"stuck:{name}", 0) < b["stuck_alert_cooldown_s"]:
                 continue
             # The nudge above, or the reader, may have read some of it since this pass began.
-            g = next((x for x in bus.unread_by_recipient(self.cfg.db) if x["recipient"] == name), None)
+            g = next((x for x in bus.waiting(self.cfg) if x["recipient"] == name), None)
             if g is None or (age := now - parse_ts(g["oldest_utc"]).timestamp()) < b["stuck_alert_s"]:
                 continue
             self.say(f"STUCK-MAIL {name}: {reason}")
@@ -271,6 +272,7 @@ class Watcher:
         del self.state[key]
         self.state.pop(key + ":raised", None)
         self.state.pop(key + ":fp", None)
+        self.state.pop(key + ":told", None)
         if not self.dry:
             tracker.ensure_closed(con, rid, WHO, why)
         self.say(f"CLEAR {rid}")
@@ -278,6 +280,7 @@ class Watcher:
     def blockers(self, con, threads, live) -> None:
         now = self.clock()
         after, again = self.cfg["watch"]["dialog_after_s"], self.cfg["watch"]["dialog_realert_s"]
+        gaps = [g for g in (again if isinstance(again, list) else [again]) if g]   # one number: the same gap each time
         owner, router = self.cfg["owner"]["name"], self.cfg["router"]["name"]
         for t in threads:
             if live is None:
@@ -300,9 +303,11 @@ class Watcher:
                 last = self.state.get(key + ":raised")
                 if last is True:   # a state file from before the repeat stored a flag, not a time
                     last = self.state[key + ":raised"] = now
-                if now - first < after or (last and not (kind == "dialog" and again and now - last >= again)):
+                told = self.state.get(key + ":told", 1)   # alerts sent in this episode, once there is a last one
+                repeat = kind == "dialog" and last and gaps and now - last >= gaps[min(told, len(gaps)) - 1]
+                if now - first < after or (last and not repeat):
                     continue
-                self.state[key + ":raised"] = now
+                self.state[key + ":raised"], self.state[key + ":told"] = now, told + 1 if last else 1
                 self.say(f"{'REALERT' if last else 'RAISE'} {rid}")
                 if self.dry:
                     continue
@@ -443,7 +448,7 @@ class Watcher:
             busy = {x.lower() for x in board.busy_lanes(con, at)}
         finally:
             con.close()
-        unread = {g["recipient"] for g in bus.unread_by_recipient(self.cfg.db)}
+        unread = {g["recipient"] for g in bus.waiting(self.cfg)}
         # by window, not name: two names sharing a window share both mail priority and live-lease suppression
         unread_windows = {t.window for t in threads if t.name.lower() in unread}
         busy_windows = {t.window for t in threads if t.name.lower() in busy}

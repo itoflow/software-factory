@@ -21,7 +21,7 @@ Every hour (a cron line or your own timer types "run the scan" into your pane):
 
 1. **Mechanical half, no thinking needed.** Run `factory sweep`. It prints disk,
    due rows, quiet rows, open asks, each thread's pane state, unread mail,
-   finished runs, ships owed and the cost line. It stamps the scan time. The
+   finished runs, ships owed, the cost line and the script lines `bus.hold` kept back. It stamps the scan time. The
    owner's view turns yellow when that stamp is over two hours old, so a skipped
    scan shows.
 2. **Due rows.** For each due row: chase its owner, then record what you

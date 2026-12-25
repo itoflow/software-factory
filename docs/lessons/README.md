@@ -20,6 +20,7 @@ the ones most likely to lapse again. When one does, turn it into a check
 | The owner | [owner-mode.md](owner-mode.md) |
 | Models and cost | [models-and-cost.md](models-and-cost.md) |
 | Review, CI and shipping | [review-and-ship.md](review-and-ship.md) |
+| Reading the real product | [fresh-reader.md](fresh-reader.md) |
 | Safety and secrets | [safety.md](safety.md) |
 
 These came from the corrections we recorded while running the factory

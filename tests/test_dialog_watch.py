@@ -213,8 +213,7 @@ def test_the_model_picker_alert_names_select_model_and_not_the_cursor_line(setup
 
 def test_a_redrawn_dialog_is_one_episode_and_realerts_at_the_interval(setup):
     cfg, clock = setup, Clock(1_000_000)
-    again = cfg["watch"]["dialog_realert_s"]
-    assert again == 900
+    again = cfg["watch"]["dialog_realert_s"] = 900   # one number: the same gap each time
     blocked_since(cfg, clock, MENU)
     raised = clock.t
     assert len(alerts(cfg)) == 1 and "STILL" not in alerts(cfg)[0]
@@ -232,6 +231,24 @@ def test_a_redrawn_dialog_is_one_episode_and_realerts_at_the_interval(setup):
     assert "REALERT" not in run(cfg, MENU, clock)
     clock.t += 1
     assert "REALERT" in run(cfg, MENU, clock) and len(alerts(cfg)) == 3
+
+
+def test_a_dialog_left_waiting_is_repeated_ever_less_often(setup):
+    cfg, clock = setup, Clock(1_000_000)
+    blocked_since(cfg, clock, MENU)
+    for n, gap in enumerate([900, 3600, 4 * 3600, 12 * 3600, 12 * 3600], start=2):   # the last gap repeats
+        clock.t += gap - 1
+        run(cfg, MENU, clock)
+        assert len(alerts(cfg)) == n - 1
+        clock.t += 1
+        run(cfg, MENU, clock)
+        assert len(alerts(cfg)) == n
+    run(cfg, IDLE_CLAUDE, clock)          # answered
+    blocked_since(cfg, clock, MENU)       # the next dialog starts again at the first gap
+    before = len(alerts(cfg))
+    clock.t += 900
+    run(cfg, MENU, clock)
+    assert len(alerts(cfg)) == before + 1
 
 
 def test_realert_zero_turns_the_repeat_off(setup):

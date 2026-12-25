@@ -30,6 +30,8 @@ DEFAULTS: dict = {
         "nudge_cooldown_s": 600,
         # Threads whose nudge holds their short messages themselves; ["all"] for every thread. See factory/inline.py.
         "inline_mail": [],
+        # Script lines to the Router that wait for 'factory sweep': [{from = "sender", starts = "text"}]. See factory/bus.py.
+        "hold": [],
         "stuck_alert_s": 3600,
         "stuck_alert_cooldown_s": 21600,
         # Mailboxes that are not threads but are read (a script that polls its inbox, say).
@@ -45,7 +47,7 @@ DEFAULTS: dict = {
     "digest": {"planner": "planner", "min_messages": 3, "skip_senders": ["watch", "ship-check", "promise", "digest", "lanes", "liveness"], "prs": False},
     # factory traces: agent runs over a waste threshold, added to the digest. See factory/traces.py.
     "traces": {"days": 7, "sources": [], "counters": {}, "spread": ["minutes", "tokens", "turns"], "shares": {}, "splits": {}, "cuts": []},
-    "watch": {"dialog_after_s": 180, "dialog_realert_s": 900, "run_idle_s": 1200, "leave_scroll_after_s": 1800, "notify": True, "close_read_runs": True, "close_quiet_s": 600,
+    "watch": {"dialog_after_s": 180, "dialog_realert_s": [900, 3600, 14400, 43200], "run_idle_s": 1200, "leave_scroll_after_s": 1800, "notify": True, "close_read_runs": True, "close_quiet_s": 600,
               "router_unreached_minutes": 0, "router_unreached_tell": []},
     "disk": {"path": "/", "min_free_gb": 20, "alert_cooldown_s": 21600, "recover_margin_gb": 5},
     # factory reap: worktrees with no open PR and no commits younger than this are candidates.
