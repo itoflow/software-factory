@@ -52,12 +52,14 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `bus.stuck_alert_s` | `3600` | Unread this long: alert the Router, also when the pane is idle and gets the notices. The Router's own stuck mail goes to the owner as a notification instead (needs `watch.notify`). |
 | `bus.extra_names` | `[]` | Mailboxes that are not threads but are read, such as a script that polls its inbox. Other names are refused. |
 | `promise.overdue_list_hours` | `24` | `promise` lists rows this late for the Router. |
+| `pauses.enforce` | `false` | `true`: the tracker refuses a parked row without a reason (`waits_on`) and a next check ahead, or one naming a pause that is not on, and `sweep` tells owners and the Router when a date passes (`pauses tell`). |
+| `pauses.max_days` | `31` | The furthest ahead a parked row's date, or a pause's `--by`, may be. |
 | `lanes.weekday_hours`, `lanes.weekend_hours` | `24`, `48` | How long an objective's owner may go without reporting on it before `lanes` asks. |
 | `watches` | `[]` | `[[watches]]` entries for `liveness`: `name`, `owner`, `log`, `match` (text in the command line), optional `until` (UTC), `quiet_min` (default 45; 0 judges the process only) and `done` (a regex for a line meaning it finished). |
 | `tracker.ask_words` | `60` | The attention view shows this many words of an ask, then where to read the rest. |
 | `digest.planner` | `planner` | Who gets the digest line. |
 | `digest.min_messages` | `3` | Fewer new messages (and no new pull requests): wait for the next pass. |
-| `digest.skip_senders` | watch, ship-check, promise, digest | Machine senders left out of the digest. |
+| `digest.skip_senders` | watch, ship-check, promise, digest, lanes, liveness, pauses | Machine senders left out of the digest. |
 | `digest.prs` | `false` | Also list pull requests opened since the last pass (`gh pr list` in `ships.repo`). |
 | `traces.sources` | none | Read-only commands, `{name, command}`, that print one JSON array of the runs started in the last 2 x `{days}` days: `run`, `kind`, optional `runtime`, `week` (`this` or `prior`), and `traced: 1` on the runs whose trace the source could read and one number per counter or spread column. Optional: `aliases` (the run's other ids, such as a restarted segment's), `stale_copy: 1` (a row from an older copy, dropped when a newer row of the run exists), `group` (the machine or session that ran it) and `started` (epoch seconds). |
 | `traces.counters` | none | `NAME = {bad_at, by_source, caught_by, since}`: the section counts runs at or above `bad_at` (or the value in `by_source` for `source:kind`, then for `source`). A line with 3 or more hits from rows that carry `group` and `started` adds `top group-day X/N`. `caught_by` is `owner` or `digest`. |
@@ -145,6 +147,7 @@ must be unique; they are the bus name and the tracker owner name.
 - `items`: one row per tracked thing. Columns as in the CLI fields list, plus `created_utc`, `updated_utc`.
 - `events`: `n, item_id, at_utc, who, text`. Every change logs one.
 - `messages`: `id, at_utc, sender, recipient, row_id, text, read_at`.
+- `pauses`: `n, name, since_utc, stops, ends, by_utc, ended_utc`. An ended pause stays, with the time it ended.
 - `ships`: `id, title, prs, after_release, watch, stage, merged_utc, released_utc, launched_utc, watch_until`.
 - `ship_holds`: `pr, head, at_utc, why`, the latest `ship hold` per pull request.
 - `ship_state`: `key, value`, when `ship unasked` first ran with its setting on and when it last told the Router.

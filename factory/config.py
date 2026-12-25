@@ -39,12 +39,15 @@ DEFAULTS: dict = {
     },
     # factory promise: a dated row past due gets one bus line a day to its owner.
     "promise": {"overdue_list_hours": 24},
+    # factory pauses. enforce: the tracker refuses a parked row without a reason (waits_on) and a date ahead, at most
+    # max_days away, and 'factory sweep' tells owners and the Router when a date passes.
+    "pauses": {"enforce": False, "max_days": 31},
     # factory lanes: an objective whose owner has not reported on it for this long gets one bus line a day.
     "lanes": {"weekday_hours": 24, "weekend_hours": 48},
     # factory liveness: overnight watch scripts, [[watches]] with name, owner, log, match, until, quiet_min, done.
     "watches": [],
     # factory digest: hand new bus traffic (and new pull requests) to the Planner thread.
-    "digest": {"planner": "planner", "min_messages": 3, "skip_senders": ["watch", "ship-check", "promise", "digest", "lanes", "liveness"], "prs": False},
+    "digest": {"planner": "planner", "min_messages": 3, "skip_senders": ["watch", "ship-check", "promise", "digest", "lanes", "liveness", "pauses"], "prs": False},
     # factory traces: agent runs over a waste threshold, added to the digest. See factory/traces.py.
     "traces": {"days": 7, "sources": [], "counters": {}, "spread": ["minutes", "tokens", "turns"], "shares": {}, "splits": {}, "cuts": []},
     "watch": {"dialog_after_s": 180, "dialog_realert_s": [900, 3600, 14400, 43200], "run_idle_s": 1200, "leave_scroll_after_s": 1800, "notify": True, "close_read_runs": True, "close_quiet_s": 600,

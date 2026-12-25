@@ -89,6 +89,15 @@ searched.
 **Rule.** A row whose result goes to the owner or outside is a promise: it has a due time and an owner. Deliver it on time, or re-date it with a reason.
 **Check.** `factory promise`: a row past due tells its owner once a day, rows a day late show in the Router's scan, and a `promise` row with no due time is listed.
 
+### A pause outlived its reason
+**What happened.** A decision lifted a pause, and nobody recorded that. The work
+stayed stopped for a day, until the person who had paused it noticed.
+**Rule.** Write down the end of a pause when it starts: what ends it, and when to
+look again.
+**Check.** With `pauses.enforce` on, the tracker refuses a parked row without a
+reason and a date. `factory pauses end` opens the rows that waited, and the sweep
+says when a date has passed.
+
 ### The Router blocked on worker chores and hidden subagents
 **What happened.** The Router ran multi-step sweeps, polled run panes, and launched opaque subagents in its own session, leaving the owner waiting when they typed into the Router's pane and hiding worker output from view.
 **Rule.** The Router stays lean and non-blocking: route real work to standing tmux threads on the bus or to visible `factory run` windows and yield. Never poll run panes — rely on the watcher's push `RUN-DONE` bus wake.

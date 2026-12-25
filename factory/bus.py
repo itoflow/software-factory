@@ -52,8 +52,9 @@ def connect(db_path) -> sqlite3.Connection:
     return con
 
 
-def send(db_path, to: str, text: str, sender: str | None, row: str | None = None,
+def post(con, to: str, text: str, sender: str | None, row: str | None = None,
          max_chars: int = 4000, at: dt.datetime | None = None) -> int:
+    """Check and write one message on the caller's connection, inside the caller's transaction."""
     to = (to or "").strip().lower()
     who = (sender or os.environ.get("FACTORY_WHO") or "").strip()
     if not to:
@@ -64,14 +65,19 @@ def send(db_path, to: str, text: str, sender: str | None, row: str | None = None
         raise BusError("message text must not be empty", 2)
     if len(text) > max_chars:
         raise BusError(f"message is {len(text)} characters; the limit is {max_chars}. Put details in a file and send its path.", 2)
+    if row:
+        tracker.heard(con, row.strip(), who, f"[bus -> {to}] {text}")
+    cur = con.execute("INSERT INTO messages(at_utc, sender, recipient, row_id, text) VALUES (?,?,?,?,?)",
+                      (fmt_s(at or now_s()), who, to, row, text))
+    return int(cur.lastrowid)
+
+
+def send(db_path, to: str, text: str, sender: str | None, row: str | None = None,
+         max_chars: int = 4000, at: dt.datetime | None = None) -> int:
     con = connect(db_path)
     try:
         with con:
-            if row:
-                tracker.heard(con, row.strip(), who, f"[bus -> {to}] {text}")
-            cur = con.execute("INSERT INTO messages(at_utc, sender, recipient, row_id, text) VALUES (?,?,?,?,?)",
-                              (fmt_s(at or now_s()), who, to, row, text))
-            return int(cur.lastrowid)
+            return post(con, to, text, sender, row, max_chars, at)
     except tracker.TrackerError as e:
         raise BusError(f"not sent: {e.message}", e.code) from None
     finally:
