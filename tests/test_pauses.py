@@ -1,4 +1,5 @@
 import datetime as dt
+import io
 import re
 import sqlite3
 import threading
@@ -88,7 +89,6 @@ def test_an_old_parked_row_takes_other_edits(on):
 
 
 def test_batch_refuses_too(on, monkeypatch):
-    import io
     monkeypatch.setattr("sys.stdin", io.StringIO("add a --title A\nset a state=parked\n"))
     assert cli(on, "batch") == 2
     assert tracker.find(tracker.connect(on.db), "a") is None
@@ -273,6 +273,26 @@ def test_a_pause_with_a_very_long_condition_does_not_stop_the_other_reminders(on
     assert "due" in mail(on, "builder")[0]
     pauses.check(on, at=later)
     assert mail(on, "router") == [] and mail(on, "builder") == []
+
+
+def test_a_batch_still_waiting_for_its_input_does_not_hold_the_lock(cfg, monkeypatch):
+    row(cfg, "a")
+
+    def slowly():
+        other = sqlite3.connect(cfg.db, timeout=0)
+        other.execute("BEGIN IMMEDIATE")   # raises "locked" if the batch already holds it
+        other.close()
+        yield "set a notes=done\n"
+
+    class Stdin(io.TextIOBase):
+        lines = slowly()
+
+        def readline(self, *_):
+            return next(self.lines, "")
+
+    monkeypatch.setattr("sys.stdin", Stdin())
+    assert cli(cfg, "batch") == 0
+    assert get(cfg, "a")["notes"] == "done"
 
 
 def test_a_pause_cannot_end_between_the_check_and_the_write(on, monkeypatch):

@@ -73,7 +73,7 @@ parked row whose `waits_on` names a `pause:NAME` that is not on.
 | `factory pauses list` | Pauses still on, and parked rows past their date. |
 | `factory pauses tell [--dry-run]` | An owner is told when a parked row's date passes (once for each date). The Router gets, once a day, each pause past its date and the rows 3 days or more past theirs; a pause stays in that list until it is ended, as no command moves its `--by`. `factory sweep` runs it when `pauses.enforce` is on. |
 
-A message too long for `bus.max_chars` goes out as several, with every row id whole.
+A list too long for `bus.max_chars` goes out as several messages, with every row id whole.
 
 ## Threads and panes
 

@@ -513,9 +513,10 @@ def run_batch(a, con, cfg, parser) -> None:
     con.isolation_level = None
     buf, done_n, cur = io.StringIO(), 0, ""
     try:
+        lines = sys.stdin.readlines()   # all of it first: nobody else can write while this holds the lock
         con.execute("BEGIN IMMEDIATE")
         with contextlib.redirect_stdout(buf):
-            for raw in sys.stdin:
+            for raw in lines:
                 cur = raw.strip()
                 if not cur or cur.startswith("#"):
                     continue
