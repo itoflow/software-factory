@@ -21,9 +21,9 @@
 **Check.** Prompt rule.
 
 ### A rating question held a lead's mail
-**What happened.** An agent program asked its user to rate it. The question took the place of the input box in a lead's window, so nobody could type to it, and the lead's mail waited half an hour. The alert called it a permission dialog, which nobody but the owner may answer.
-**Rule.** Turn such questions off where threads start, with a setting that holds for that session only, and leave the owner's settings file alone. Name the kind of dialog in every alert, so a rating question never reads as a permission prompt. If a script presses Skip for a session already open, it does so only when that question is the one thing waiting, word for word, and only with a key that no permission prompt takes as an answer.
-**Check.** `factory watch` names it "rating survey" and `factory pane-send` refuses; a test covers both. Turning it off belongs in the start command in `[agents]`.
+**What happened.** An agent program asked its user to rate it. The question took the place of the input box in a lead's window, so nobody could type to it, and the lead's mail waited 35 minutes. The alert called it a permission dialog, which nobody but the owner may answer.
+**Rule.** Turn such questions off where threads start, with a setting that holds for that session only, and leave the owner's settings file alone. Name the kind of dialog in every alert, so a rating question never reads as a permission prompt.
+**Check.** `factory watch` names it "rating survey" and `factory pane-send` refuses; a test covers both. Turning it off belongs in the agent's `start` and `resume` commands under `[agents]`.
 
 ### A reboot lost every thread
 **What happened.** After a restart, agent sessions were gone and their in-session timers with them. Session ids had to be dug out of transcript files.

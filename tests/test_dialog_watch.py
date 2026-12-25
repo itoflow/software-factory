@@ -74,17 +74,27 @@ BARE_NARROW = " Do you want to proceed?\n ❯ 1. Yes\n   2. No, and tell Claude 
     (NARROW_MENU, "tool permission"), (CODEX_NO_ROW, "tool permission"), (PICKER, "picker"),
     ("Continue? [y/N]\n", "confirmation"), (GEMINI_PICKER, "other"),
     (" Allow execution of: 'ls'?\n ● 1. Yes, allow once\n   2. No (esc)\n", "tool permission"),
-    (SURVEY, "rating survey"), (SURVEY_NARROW, "rating survey"), (SURVEY + COMMAND, "tool permission"),
+    (SURVEY, "rating survey"), (SURVEY_NARROW, "rating survey"),
+    (SURVEY.replace("? for shortcuts", "esc to cancel"), "rating survey"), (SURVEY + COMMAND, "tool permission"),
 ])
 def test_dialog_shapes_are_blocked_and_named_by_kind(text, kind):
     assert panes.state(text) == "dialog"
     assert panes.dialog(text)[0] == kind
 
 
-def test_nothing_is_typed_at_a_rating_question_and_a_quote_of_it_is_no_dialog():
+def test_nothing_is_typed_at_a_rating_question():
     with pytest.raises(panes.Refused):
         test_panes._send(SURVEY)
-    assert panes.state("  It asks \"How's the CLI experience so far?\" and waits.\n" + IDLE_CLAUDE) == "idle"
+
+
+@pytest.mark.parametrize("part", [SURVEY, SURVEY_NARROW, SURVEY.splitlines()[0], SURVEY.splitlines()[1]])
+def test_a_rating_question_above_an_input_box_or_a_menu_is_old_text(part):
+    assert panes.state(part + "\n" + IDLE_CLAUDE) == "idle"
+    assert panes.dialog(part + "\n Approve this edit\n Enter to confirm · Esc to cancel\n")[0] == "other"
+
+
+def test_a_rating_question_is_one_dialog_at_any_width():
+    assert panes.dialog(SURVEY)[2] == panes.dialog(SURVEY_NARROW)[2]
 
 
 @pytest.mark.parametrize("text", [
