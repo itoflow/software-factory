@@ -119,7 +119,22 @@ def check_value(field: str, value):
     return field, value or None
 
 
-def add(con, item_id: str, who: str, title: str, **fields) -> None:
+def check_parked(state: str, waits_on: str | None, next_check: str | None, max_days: int | None) -> None:
+    """With pauses.enforce on, a parked row says what ends the pause and has a date ahead. max_days None: no check."""
+    if max_days is None or state != "parked":
+        return
+    t = now()
+    if (waits_on or "").strip() and next_check and t < parse_ts(next_check) <= t + dt.timedelta(days=max_days):
+        return
+    raise TrackerError(f'a parked row says what ends the pause and when to look again: waits_on="what has to happen" '
+                       f"next=<a date ahead, at most {max_days} days>. Nothing to wait for? Leave it open, or drop it.", 2)
+
+
+def park_days(cfg) -> int | None:
+    return cfg["pauses"]["max_days"] if cfg["pauses"]["enforce"] else None
+
+
+def add(con, item_id: str, who: str, title: str, *, max_park_days: int | None = None, **fields) -> None:
     if find(con, item_id):
         raise TrackerError(f"{item_id} exists; use set")
     t = fmt(now())
@@ -128,6 +143,8 @@ def add(con, item_id: str, who: str, title: str, **fields) -> None:
         if v is not None:
             f, val = check_value(k, v)
             vals[f] = val
+    # Before the default below: a parked row's date has to be chosen.
+    check_parked(vals["state"], vals.get("waits_on"), vals.get("next_check_utc"), max_park_days)
     vals.setdefault("next_check_utc", fmt(now() + dt.timedelta(hours=24)))
     vals.setdefault("last_heard_utc", t)
     cols = ["id", *vals, "created_utc", "updated_utc"]
@@ -136,9 +153,12 @@ def add(con, item_id: str, who: str, title: str, **fields) -> None:
     log(con, item_id, who, f"added: {title}")
 
 
-def set_fields(con, item_id: str, who: str, changes: dict, note: str | None = None) -> str:
-    get(con, item_id)
+def set_fields(con, item_id: str, who: str, changes: dict, note: str | None = None, max_park_days: int | None = None) -> str:
+    row = get(con, item_id)
     clean = dict(check_value(k, v) for k, v in changes.items())
+    if clean.keys() & {"state", "waits_on", "next_check_utc"}:   # other edits of an old parked row pass
+        after = {**dict(row), **clean}
+        check_parked(after["state"], after["waits_on"], after["next_check_utc"], max_park_days)
     if clean:
         sets = ", ".join(f"{f}=?" for f in clean)
         con.execute(f"UPDATE items SET {sets}, updated_utc=? WHERE id=?", [*clean.values(), fmt(now()), item_id])
@@ -149,12 +169,14 @@ def set_fields(con, item_id: str, who: str, changes: dict, note: str | None = No
     return text
 
 
-def heard(con, item_id: str, who: str, text: str, next_check: str | None = None) -> str:
+def heard(con, item_id: str, who: str, text: str, next_check: str | None = None, max_park_days: int | None = None) -> str:
     row = get(con, item_id)
     t = fmt(now())
     nxt = parse_when(next_check) if next_check else row["next_check_utc"]
     if not next_check and nxt and nxt <= t:
         nxt = fmt(now() + dt.timedelta(hours=24))
+    if next_check:
+        check_parked(row["state"], row["waits_on"], nxt, max_park_days)
     con.execute("UPDATE items SET last_heard_utc=?, next_check_utc=?, updated_utc=? WHERE id=?", (t, nxt, t, item_id))
     log(con, item_id, who, text)
     return nxt
@@ -414,7 +436,7 @@ def dispatch(a, con, cfg) -> None:
     if c == "add":
         fields = {k: getattr(a, k) for k in ("kind", "state", "owner", "waits_on", "link", "flag", "ask", "pick", "rank", "notes")}
         fields.update(due_utc=a.due, next_check_utc=a.next, tier=a.tier)
-        add(con, a.id, a.who, a.title, **fields)
+        add(con, a.id, a.who, a.title, max_park_days=park_days(cfg), **fields)
         print(f"added {a.id}")
     elif c == "set":
         pairs = {}
@@ -423,9 +445,9 @@ def dispatch(a, con, cfg) -> None:
                 raise TrackerError(f"expected field=value, got {pair!r}", 2)
             k, v = pair.split("=", 1)
             pairs[k] = v
-        print(f"set {a.id}: {set_fields(con, a.id, a.who, pairs, a.note)}")
+        print(f"set {a.id}: {set_fields(con, a.id, a.who, pairs, a.note, park_days(cfg))}")
     elif c == "heard":
-        print(f"heard {a.id}; next check {heard(con, a.id, a.who, a.text, a.next)}")
+        print(f"heard {a.id}; next check {heard(con, a.id, a.who, a.text, a.next, park_days(cfg))}")
     elif c == "checked":
         checked(con, a.id, a.who, a.note)
         print(f"checked {a.id}")

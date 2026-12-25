@@ -16,6 +16,7 @@
   factory shots PR IMG...  upload screenshots to the images-only branch and print the tags for the PR body
   factory pre-ready [DIR]  run the gates a draft pull request skips (CI steps, pre-push hooks) before 'gh pr ready'
   factory promise          dated rows past due: one line a day to the owner of each
+  factory pauses ...       a pause names what ends it: start, end, list, tell
   factory lanes            objectives whose owner has not reported on them: one line a day
   factory liveness         overnight watch scripts whose log went quiet or whose process is gone
   factory digest           hand new bus traffic and pull requests to the Planner
@@ -125,6 +126,8 @@ def main(argv=None) -> int:
         from .shots import main as m
     elif cmd == "promise":
         from .promise import main as m
+    elif cmd == "pauses":
+        from .pauses import main as m
     elif cmd == "lanes":
         from .lanes import main as m
     elif cmd == "liveness":

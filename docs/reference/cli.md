@@ -58,6 +58,20 @@ thread whose run is still working.
 | `factory board done ID TEXT` / `release ID TEXT` | Finish, or hand the task back to its lane. |
 | `factory board ready [--lane L] [--count]`, `who`, `lapsed`, `list [--all]`, `show ID` | What could be claimed now, live leases, leases that ran out, the open board, one task with its history. |
 
+## Pauses
+
+A pause names what ends it and when to look again. One row on its own is parked with
+`factory track set ID state=parked waits_on="what ends it" next=+7d`. A pause over several rows is one record, and
+its rows wait on `pause:NAME`. With `pauses.enforce` on, `track add`, `set` and `heard --next` refuse a parked row
+without a reason in `waits_on` and a next check ahead, at most `pauses.max_days` away.
+
+| Command | Does |
+| --- | --- |
+| `factory pauses start NAME --stops WHAT --ends WHEN --by T` | Record a pause: what it stops, what ends it, and when to look again (at most `pauses.max_days` ahead). |
+| `factory pauses end NAME` | End it. Every row that waits on `pause:NAME` opens, due now, and each owner gets one bus line. `FACTORY_WHO` names who ended it on the rows. |
+| `factory pauses list` | Pauses still on, and parked rows past their date. |
+| `factory pauses tell [--dry-run]` | An owner gets one bus line when a parked row's date passes (once for each date). The Router gets, once a day, each pause past its date and the rows 3 days or more past theirs. `factory sweep` runs it when `pauses.enforce` is on. |
+
 ## Threads and panes
 
 | Command | Does |
