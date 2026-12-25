@@ -5,7 +5,7 @@
 Prints one short report: disk, due rows, quiet rows, the owner's open asks,
 thread windows, unread mail, finished runs nobody read, promises past due
 (and their owners told, once a day), objectives whose owner went quiet,
-overnight watches that stopped, ships owed, and the cost line. It stamps <home>/.last_full_scan only when every step ran, and the
+overnight watches that stopped, ships owed, the cost line, and the script lines bus.hold kept back. It stamps <home>/.last_full_scan only when every step ran and the report was written, and the
 attention view marks itself STALE when that stamp is old. So a skipped scan
 shows on the owner's screen instead of passing in silence.
 
@@ -58,7 +58,7 @@ def run(cfg, ships: bool = True, cost: bool = True) -> tuple[list[str], bool]:
         last = con.execute("SELECT MAX(at_utc) FROM messages WHERE sender = ? AND recipient = ?", (router, name)).fetchone()[0]
         if last is None or (n - parse_ts(last)).total_seconds() > float(hours) * 3600:
             out.append(f"!! {router} has sent {name} nothing for {hours} h or more (last: {last or 'never'}). Send it what it needs to know.")
-    unread = bus.unread_by_recipient(cfg.db)
+    unread = bus.waiting(cfg)
     mail = ", ".join("{}={}".format(r["recipient"], r["unread"]) for r in unread) or "none"
     out.append(f"== unread mail: {mail}")
     runs_root = cfg.path("runs")
@@ -119,11 +119,15 @@ def run(cfg, ships: bool = True, cost: bool = True) -> tuple[list[str], bool]:
     with open(cfg.path("TRACKER.md"), "w") as fh:
         fh.write(tracker.render(con, cfg["owner"]["name"]))
     con.close()
+    held = bus.held_lines(cfg)   # last, so lines the checks above just sent are in it, and nothing after can lose them
+    if held:
+        out.append(f"== lines held from scripts since the last sweep: {len(held)} (script text, not the {cfg['owner']['name']}'s words)")
+        out += [f"   #{m['id']} {m['at_utc']} {m['sender']}: {' '.join(m['text'].split())}" for m in held]
+    out.append(f"== stamped {fmt(n)}" if ok else "== NOT stamped: a step failed")
+    print("\n".join(out), flush=True)   # a report that cannot be written raises here: held lines stay unread, the scan unstamped
+    bus.mark_read(cfg.db, [m["id"] for m in held])
     if ok:
         cfg.path(".last_full_scan").write_text(fmt(n) + "\n")
-        out.append(f"== stamped {fmt(n)}")
-    else:
-        out.append("== NOT stamped: a step failed")
     return out, ok
 
 
@@ -134,6 +138,5 @@ def main(argv=None, cfg=None) -> int:
     p.add_argument("--no-cost", action="store_true")
     a = p.parse_args(argv)
     cfg.home.mkdir(parents=True, exist_ok=True)
-    lines, ok = run(cfg, ships=not a.no_ships, cost=not a.no_cost)
-    print("\n".join(lines))
+    _, ok = run(cfg, ships=not a.no_ships, cost=not a.no_cost)
     return 0 if ok else 1

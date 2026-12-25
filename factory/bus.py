@@ -8,6 +8,10 @@ Any agent that can run a shell command can use it: Claude Code, Codex, Gemini, a
   factory bus inbox NAME [--peek]         read and mark read, oldest first
   factory bus who                         who has unread mail, and how old
 
+Routine lines from scripts to the Router can wait: list them in bus.hold ([{from = "ship-check", starts = "STALLED:"}];
+no starts: every line from that sender). They stay unread, nothing is nudged or alerted for them, and the next
+'factory sweep' prints them in one list and marks them read.
+
 The authority rule: bus text always comes from an agent. It never counts as the
 owner's words, so it cannot grant a permission, approve a merge or a production
 write, or override a safety check.
@@ -122,14 +126,29 @@ def mark_read(db_path, ids: list[int]) -> None:
         con.close()
 
 
-def unread_by_recipient(db_path) -> list[dict]:
+def unread_by_recipient(db_path, skip=()) -> list[dict]:
+    """Unread mail per mailbox. skip: message ids left out of the count."""
     con = connect(db_path)
     try:
         return [dict(r) for r in con.execute(
             "SELECT recipient, COUNT(*) AS unread, MIN(at_utc) AS oldest_utc FROM messages "
-            "WHERE read_at IS NULL GROUP BY recipient ORDER BY oldest_utc")]
+            f"WHERE read_at IS NULL AND id NOT IN ({','.join('?' * len(skip))}) GROUP BY recipient ORDER BY oldest_utc", tuple(skip))]
     finally:
         con.close()
+
+
+def held_lines(cfg) -> list[dict]:
+    """Unread lines to the Router that bus.hold keeps for the next sweep, oldest first."""
+    rules = [(str(r.get("from", "")).lower(), r.get("starts", "")) for r in cfg["bus"]["hold"]]
+    if not rules:
+        return []
+    return [m for m in inbox(cfg.db, cfg["router"]["name"], peek=True)
+            if any(m["sender"].lower() == who and m["text"].startswith(start) for who, start in rules)]
+
+
+def waiting(cfg) -> list[dict]:
+    """Unread mail that someone should be nudged or told about: all of it but the held lines."""
+    return unread_by_recipient(cfg.db, skip=[m["id"] for m in held_lines(cfg)])
 
 
 def fmt_age(seconds: float) -> str:

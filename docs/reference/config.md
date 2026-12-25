@@ -48,6 +48,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `bus.max_chars` | `4000` | Longer messages are refused: send a file path. |
 | `bus.nudge_after_s`, `bus.nudge_cooldown_s` | `120`, `600` | When and how often the watcher nudges. |
 | `bus.inline_mail` | `[]` | Threads whose nudge holds their short messages themselves, marked read on delivery; `["all"]` for every thread. The others get a fixed line that names the inbox command. |
+| `bus.hold` | `[]` | Script lines to the Router that wait for the next sweep: `{from = "ship-check", starts = "STALLED:"}` (no `starts`: every line from that sender). Nothing is nudged or alerted for them; `factory sweep` prints them in one list and marks them read. List only lines that can wait an hour. |
 | `bus.stuck_alert_s` | `3600` | Unread this long: alert the Router, also when the pane is idle and gets the notices. The Router's own stuck mail goes to the owner as a notification instead (needs `watch.notify`). |
 | `bus.extra_names` | `[]` | Mailboxes that are not threads but are read, such as a script that polls its inbox. Other names are refused. |
 | `promise.overdue_list_hours` | `24` | `promise` lists rows this late for the Router. |
@@ -66,7 +67,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `traces.cuts` | `[]` | `{source, at, label}` (`source` may be `*`, `at` an ISO time): a change inside the week. Each counter line adds its rate before and after it. Remove one once it is older than the comparison week. |
 | `traces.days` | `7` | The cohort window; the week before is the comparison. |
 | `watch.dialog_after_s` | `180` | A pane on a dialog this long goes on the owner's view, and the Router gets one alert that names the pane and the kind of dialog (and the fixed title of a picker such as "Select model"), never text from the request. |
-| `watch.dialog_realert_s` | `900` | A dialog still open this long after its alert gets another, worded "STILL BLOCKED", and the same again each interval. `0` turns the repeat off. A different dialog in the same pane (another question or other options) starts a new episode instead. |
+| `watch.dialog_realert_s` | `[900, 3600, 14400, 43200]` | A dialog still open this long after its alert gets another, worded "STILL BLOCKED". Each gap in the list is used once, in turn, and the last one repeats: 15 minutes, 1 hour, 4 hours, then every 12. One number repeats at that interval; `0` turns the repeat off. A different dialog in the same pane (another question or other options) starts a new episode instead. |
 | `watch.leave_scroll_after_s` | `1800` | A pane left scrolled back takes no messages. Once the watcher has seen the scroll for this long, and no terminal showing it was touched in that time, the watcher returns it to the live view and sends the nudge. A tmux picker is left alone. `0`: never. |
 | `watch.run_idle_s` | `1200` | A run window unchanged this long, without `last.md`, gets a fallback. |
 | `watch.close_read_runs`, `watch.close_quiet_s` | `true`, `600` | The watcher closes a finished run's window once its owner marked the run-done row done and the window's text has not changed for `close_quiet_s`. Text decides, not the terminal's activity time, which an idle agent interface keeps fresh. |

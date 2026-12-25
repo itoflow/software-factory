@@ -82,3 +82,8 @@ in one day.
 **What happened.** The nudge was one fixed line: you have unread messages, run this command. Threads got more than 5,000 of them in a week. Each filled the thread's history with the same words and cost one more call to learn what it was about, even when the message was one short sentence.
 **Rule.** A notice carries its content when that is short and safe, and a pointer when it is not. Four limits keep that safe. The line keeps its tag and stays short enough that the terminal does not turn it into pasted text, which hides the tag. A message that names the owner is never typed into a prompt, where it could pass for the owner's words. Text that reads like a menu is not typed either. Only a message shown whole is marked read, and only once the pane shows the whole line as sent; an empty prompt, or the start of the line, proves nothing.
 **Check.** `bus.inline_mail` in `factory watch` (`factory/inline.py`), with tests for each limit.
+
+### Scripts sent a quarter of the Router's mail
+**What happened.** Over a week, a quarter of the Router's 490 messages a day came from scripts. Each woke it, routine or not.
+**Rule.** A script line that asks for nothing this hour waits for the hourly scan and arrives in one list.
+**Check.** `bus.hold` and `factory sweep`, with a test. Off until you list a sender.

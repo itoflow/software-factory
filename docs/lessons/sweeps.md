@@ -103,7 +103,7 @@
 ### One alert hid the next, different problem — and parked limits spammed on cooldown
 **What happened.** Two alerts were keyed too coarsely, while a third repeated too often. A blocked-pane alert was kept per window, and its key outlived a window that closed; a liveness line was sent once per watch per day; and a usage-limit alert re-fired every two hours while the same parked pane stayed at its limit.
 **Rule.** Key an alert by what it is about and by its kind. Alert once per episode, and end the episode only when its cause clears or the window closes, so a parked limit stays quiet and a new occurrence alerts anew.
-**Check.** `factory watch` raises one row and one bus alert per dialog/limit episode, forgets the episode when the pane clears or closes, never re-alerts a parked limit, and re-alerts a dialog still open after `watch.dialog_realert_s` (an alert names the pane and the kind of dialog, never text from the request). `factory liveness` keys its daily line by watch and reason (quiet, gone, missing). Tests cover a second dialog, a parked-then-recovered limit, and a new kind of watch problem.
+**Check.** `factory watch` raises one row and one bus alert per dialog/limit episode, forgets the episode when the pane clears or closes, never re-alerts a parked limit, and re-alerts a dialog still open after each gap in `watch.dialog_realert_s` (an alert names the pane and the kind of dialog, never text from the request). `factory liveness` keys its daily line by watch and reason (quiet, gone, missing). Tests cover a second dialog, a parked-then-recovered limit, and a new kind of watch problem.
 
 ### A product-analytics count was wrong in both directions
 **What happened.** A weekly usage count came from a product-analytics tool. A cross-check against the server's own request log disagreed: the analytics project also took events from a test site, and it missed users whose browsers send no analytics.
@@ -124,3 +124,8 @@
 **What happened.** We planned a random draw of agent runs to read for faults. Before the draw, two agents turned out to have run without their instructions, because of a fault in our own storage. Dropping those runs would have bent the draw; reading them as they stood would have blamed the agent.
 **Rule.** Leave the draw as it is. Keep a list of known platform faults with their start and end, and mark each drawn run that falls inside one. Save the list when the fault is found: once it is fixed, the query that found it returns nothing.
 **Check.** Prompt rule.
+
+### Five waiting panes, 110 copies of one line
+**What happened.** A dialog still open was repeated to the Router every 15 minutes. Five waiting panes cost it 110 messages, the same line for 14 hours.
+**Rule.** A pane left waiting is repeated ever less often. Its row stays on the owner's list the whole time.
+**Check.** `watch.dialog_realert_s` is a list of gaps, the last one repeating, with a test.

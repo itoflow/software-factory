@@ -84,6 +84,11 @@ The watcher never types into a busy pane or one showing a menu, and nudges each
 thread at most once per ten minutes. Mail stuck for an
 hour gets an alert to the Router; the Router's own stuck mail goes to the owner.
 
+Routine lines from scripts to the Router can wait instead. List them in `bus.hold`
+([config](../../docs/reference/config.md)): no notice or alert is sent for them, and the
+next `factory sweep` prints them in one list and marks them read. A Router that reads
+its inbox for other mail reads them then. Hold only lines that can wait an hour.
+
 ## Lessons
 
 [docs/lessons/bus.md](../../docs/lessons/bus.md)
