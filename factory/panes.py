@@ -31,11 +31,16 @@ FORM_TITLE = r"MCP server [“\"][^”\"\n]{1,60}[”\"] requests your input"   
 # typed line is lost up to the first letter that starts a new conversation, and the rest becomes its first message.
 # The hint ends at the line's end, a middle dot or a box border: a sentence that goes on is not the footer.
 CONVERSATION_LIST = HINTS + r"\? all keys(?=[^\S\n]*(?:$|[·│┃|▌▐]))"
+# An agent program's own rating question. It takes the place of the input box, so a typed line would be an answer. The whole
+# question must end the screen, with at most the hint line below it: the same words over an input box or another menu are old text.
+SURVEY = (r"How(?:'s|’s)\s+the\s+CLI\s+experience\s+so\s+far\?\s+Help\s+us\s+improve:\s+\[1\]\s+Good\s+\[2\]\s+Fine\s+\[3\]\s+Bad\s+\[0\]\s+Skip"
+          r"(?=\s*(?:\n\s*(?:\? for shortcuts|esc to cancel)[^\n]*)?\Z)")
 DIALOG_RE = re.compile(
     LEAD + HINTS + r"(?:Enter to (?:confirm|save)|enter Confirm|Esc to cancel|Press enter to (?:confirm|continue))"
     r"|" + LEAD + r"[^\n\"'`“”]{0,60}\((?:Enter to confirm|Esc to cancel)\)\s*$"  # a title: "Select model (Esc to cancel)"
     r"|" + LEAD + FORM_TITLE + r"\s*$"
     r"|" + LEAD + HINTS + r"esc to answer later\s*$"
+    r"|" + LEAD + SURVEY +
     r"|" + LEAD + CONVERSATION_LIST +
     r"|" + LEAD + r"(?:Do you want to (?:proceed|make|allow|run)|Would you like to (?:run|make|allow|proceed)"
     r"|Run this command\?|Requesting permission|Allow (?:this|command|once)|Yes,? (?:and )?(?:always )?allow"
@@ -200,6 +205,7 @@ KINDS = tuple((kind, re.compile(LEAD + "(?:" + rx.replace(" ", WRAP) + ")", re.M
     ("tool permission", r"Do you want to (?:proceed|make|allow|run)|Would you like to (?:run|make|allow|proceed)|Run this command\?"
                         r"|Requesting permission|Allow execution of:|Allow (?:this|command|once)|Approve\?"),
     ("question form", FORM_TITLE),
+    ("rating survey", SURVEY),
     ("conversation list", CONVERSATION_LIST),
     ("sign-in", r"Paste the authorization code"),
     ("confirmation", r".{0,80}[(\[](?:y/n|Y/n|y/N)[)\]]\s*:?\s*$"),
@@ -230,6 +236,8 @@ def dialog(text: str | None) -> tuple[str, str, str]:
         marks = [i for i, ln in enumerate(plain) if DIALOG_RE.search(ln)]
         kind, title, start = "other", "", ([i for i in marks if not OPTION_RE.match(plain[i])] or marks or [0])[-1]
     end = max((i for i in range(start, len(plain)) if DIALOG_RE.search(plain[i]) or OPTION_RE.match(plain[i])), default=start)
+    if hits:   # a question that wraps over several lines is one block at any width
+        end = max(end, start + m.group(0).count("\n"))
     while end + 1 < len(plain) and plain[end + 1].strip() and _indent(plain[end + 1]) > _indent(plain[end]):
         end += 1
     block = re.sub(r"[^a-z0-9]", "", "".join(plain[start:end + 1]).lower())[:BLOCK_CHARS]

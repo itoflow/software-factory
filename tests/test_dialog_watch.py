@@ -58,6 +58,8 @@ FOLDER_TRUST = """ Accessing workspace:
 
  Enter to confirm · Esc to cancel
 """
+SURVEY = " How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n? for shortcuts\n"
+SURVEY_NARROW = " How's the CLI experience so far?\n Help us improve:\n [1] Good  [2] Fine\n [3] Bad  [0] Skip\n"
 GEMINI_PICKER = " Select theme\n  ● Dark\n    Light\n\n  ↑/↓ Navigate · enter Confirm\n"
 ASSISTANT = "• Checking the failing tests first, then I'll run the suite again.\n  The probe file will be created in the next step.\n\n"
 CODEX_OLDER = CODEX_NO_ROW.replace("/tmp/probe", "/tmp/older")
@@ -72,10 +74,27 @@ BARE_NARROW = " Do you want to proceed?\n ❯ 1. Yes\n   2. No, and tell Claude 
     (NARROW_MENU, "tool permission"), (CODEX_NO_ROW, "tool permission"), (PICKER, "picker"),
     ("Continue? [y/N]\n", "confirmation"), (GEMINI_PICKER, "other"),
     (" Allow execution of: 'ls'?\n ● 1. Yes, allow once\n   2. No (esc)\n", "tool permission"),
+    (SURVEY, "rating survey"), (SURVEY_NARROW, "rating survey"),
+    (SURVEY.replace("? for shortcuts", "esc to cancel"), "rating survey"), (SURVEY + COMMAND, "tool permission"),
 ])
 def test_dialog_shapes_are_blocked_and_named_by_kind(text, kind):
     assert panes.state(text) == "dialog"
     assert panes.dialog(text)[0] == kind
+
+
+def test_nothing_is_typed_at_a_rating_question():
+    with pytest.raises(panes.Refused):
+        test_panes._send(SURVEY)
+
+
+@pytest.mark.parametrize("part", [SURVEY, SURVEY_NARROW, SURVEY.splitlines()[0], SURVEY.splitlines()[1]])
+def test_a_rating_question_above_an_input_box_or_a_menu_is_old_text(part):
+    assert panes.state(part + "\n" + IDLE_CLAUDE) == "idle"
+    assert panes.dialog(part + "\n Approve this edit\n Enter to confirm · Esc to cancel\n")[0] == "other"
+
+
+def test_a_rating_question_is_one_dialog_at_any_width():
+    assert panes.dialog(SURVEY)[2] == panes.dialog(SURVEY_NARROW)[2]
 
 
 @pytest.mark.parametrize("text", [
@@ -209,6 +228,15 @@ def test_the_model_picker_alert_names_select_model_and_not_the_cursor_line(setup
     seen = alerts(cfg)[0] + " " + everything_written(cfg)
     assert "Select model" in alerts(cfg)[0] and "picker dialog" in alerts(cfg)[0]
     assert "❯" not in seen and "Small and fast" not in seen and "2." not in alerts(cfg)[0]
+
+
+def test_a_rating_question_raises_one_alert_that_names_it_and_a_resize_adds_none(setup):
+    cfg, clock = setup, Clock(1_000_000)
+    blocked_since(cfg, clock, SURVEY)
+    clock.t += 130
+    out = run(cfg, SURVEY_NARROW, clock)
+    assert "RAISE" not in out and "CLEAR" not in out
+    assert len(alerts(cfg)) == 1 and "rating survey dialog" in alerts(cfg)[0]
 
 
 def test_a_redrawn_dialog_is_one_episode_and_realerts_at_the_interval(setup):
