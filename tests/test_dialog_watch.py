@@ -58,6 +58,8 @@ FOLDER_TRUST = """ Accessing workspace:
 
  Enter to confirm · Esc to cancel
 """
+SURVEY = " How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n? for shortcuts\n"
+SURVEY_NARROW = " How's the CLI experience so far?\n Help us improve:\n [1] Good  [2] Fine\n [3] Bad  [0] Skip\n"
 GEMINI_PICKER = " Select theme\n  ● Dark\n    Light\n\n  ↑/↓ Navigate · enter Confirm\n"
 ASSISTANT = "• Checking the failing tests first, then I'll run the suite again.\n  The probe file will be created in the next step.\n\n"
 CODEX_OLDER = CODEX_NO_ROW.replace("/tmp/probe", "/tmp/older")
@@ -72,10 +74,17 @@ BARE_NARROW = " Do you want to proceed?\n ❯ 1. Yes\n   2. No, and tell Claude 
     (NARROW_MENU, "tool permission"), (CODEX_NO_ROW, "tool permission"), (PICKER, "picker"),
     ("Continue? [y/N]\n", "confirmation"), (GEMINI_PICKER, "other"),
     (" Allow execution of: 'ls'?\n ● 1. Yes, allow once\n   2. No (esc)\n", "tool permission"),
+    (SURVEY, "rating survey"), (SURVEY_NARROW, "rating survey"), (SURVEY + COMMAND, "tool permission"),
 ])
 def test_dialog_shapes_are_blocked_and_named_by_kind(text, kind):
     assert panes.state(text) == "dialog"
     assert panes.dialog(text)[0] == kind
+
+
+def test_nothing_is_typed_at_a_rating_question_and_a_quote_of_it_is_no_dialog():
+    with pytest.raises(panes.Refused):
+        test_panes._send(SURVEY)
+    assert panes.state("  It asks \"How's the CLI experience so far?\" and waits.\n" + IDLE_CLAUDE) == "idle"
 
 
 @pytest.mark.parametrize("text", [
