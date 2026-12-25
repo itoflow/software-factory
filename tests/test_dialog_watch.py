@@ -230,6 +230,15 @@ def test_the_model_picker_alert_names_select_model_and_not_the_cursor_line(setup
     assert "❯" not in seen and "Small and fast" not in seen and "2." not in alerts(cfg)[0]
 
 
+def test_a_rating_question_raises_one_alert_that_names_it_and_a_resize_adds_none(setup):
+    cfg, clock = setup, Clock(1_000_000)
+    blocked_since(cfg, clock, SURVEY)
+    clock.t += 130
+    out = run(cfg, SURVEY_NARROW, clock)
+    assert "RAISE" not in out and "CLEAR" not in out
+    assert len(alerts(cfg)) == 1 and "rating survey dialog" in alerts(cfg)[0]
+
+
 def test_a_redrawn_dialog_is_one_episode_and_realerts_at_the_interval(setup):
     cfg, clock = setup, Clock(1_000_000)
     again = cfg["watch"]["dialog_realert_s"] = 900   # one number: the same gap each time
