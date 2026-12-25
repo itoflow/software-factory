@@ -5,13 +5,14 @@ One row on its own: factory track set ID state=parked waits_on="what ends it" ne
 A pause over several rows is one record, and its rows wait on "pause:NAME".
 
   factory pauses start NAME --stops WHAT --ends WHEN --by T    T: +2d, YYYY-MM-DD, ...; at most pauses.max_days ahead
-  factory pauses end NAME        its rows open again; each owner is told once
+  factory pauses end NAME        its waiting and parked rows open again and their owners are told, all or nothing
   factory pauses list            pauses still on, and parked rows past their date
   factory pauses tell [--dry-run]
                                  an owner hears once when a parked row's date passes; the Router hears once a day of
                                  pauses past their date and of rows 3 days or more past theirs
 
-With pauses.enforce on, the tracker refuses a parked row without a reason and a date, and 'factory sweep' runs 'tell'.
+With pauses.enforce on, the tracker refuses a parked row without a reason and a date, and a waiting or parked row that
+names a pause that is not on; 'factory sweep' runs 'tell'.
 """
 from __future__ import annotations
 
@@ -27,18 +28,6 @@ from .timeutil import fmt, now, parse_ts, parse_when
 
 WHO = "pauses"
 LATE = dt.timedelta(days=3)
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS pauses (
-  n INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, since_utc TEXT NOT NULL, stops TEXT NOT NULL,
-  ends TEXT NOT NULL, by_utc TEXT NOT NULL, ended_utc TEXT);
-"""
-
-
-def connect(db_path):
-    con = bus.connect(db_path)
-    con.executescript(SCHEMA)
-    return con
 
 
 def running(con):
@@ -68,12 +57,18 @@ def by_mailbox(cfg, rows) -> dict[tuple[str, str], list]:
     return out
 
 
-def send(cfg, to: str, text: str) -> None:
+def post(con, cfg, to: str, head: str, parts: list[str], sep: str, tail: str = "", at: dt.datetime | None = None) -> None:
+    """Write head, parts and tail on the caller's transaction, in as many messages as whole parts need. A part is never
+    cut: one too long for the bus raises, and the caller's transaction rolls back."""
     limit = cfg["bus"]["max_chars"]
-    if len(text) > limit:
-        more = " ... all of it: factory pauses list"
-        text = text[:limit - len(more)] + more
-    bus.send(cfg.db, to, text, WHO, max_chars=limit)
+    groups: list[list[str]] = []
+    for part in parts:
+        if groups and len(head + sep.join([*groups[-1], part]) + tail) <= limit:
+            groups[-1].append(part)
+        else:
+            groups.append([part])
+    for group in groups:
+        bus.post(con, to, head + sep.join(group) + tail, WHO, max_chars=limit, at=at)
 
 
 def start(cfg, name: str, stops: str, ends: str, by: str) -> str:
@@ -90,7 +85,7 @@ def start(cfg, name: str, stops: str, ends: str, by: str) -> str:
         raise tracker.TrackerError(str(e), 2) from None
     if not when or not t < parse_ts(when) <= t + dt.timedelta(days=days):
         raise tracker.TrackerError(f"--by is when to look again: a time ahead, at most {days} days away", 2)
-    con = connect(cfg.db)
+    con = bus.connect(cfg.db)
     try:
         with con:
             con.execute("BEGIN IMMEDIATE")   # two starts of one name: the second sees the first
@@ -104,61 +99,64 @@ def start(cfg, name: str, stops: str, ends: str, by: str) -> str:
 
 
 def end(cfg, name: str, who: str) -> list[str]:
-    """End a pause and open the rows that wait on it. Returns their ids."""
-    waits = re.compile(rf"\bpause:{re.escape(name)}(?![\w-])")
-    con = connect(cfg.db)
+    """End a pause, open the rows that wait on it and tell their owners, all or nothing. Returns the rows' ids."""
+    con = bus.connect(cfg.db)
     try:
         with con:
             con.execute("BEGIN IMMEDIATE")
             if not any(p["name"] == name for p in running(con)):
                 raise tracker.TrackerError(f"no pause {name!r} is on")
-            rows = [r for r in tracker.open_rows(con) if waits.search(r["waits_on"] or "")]
+            rows = [r for r in tracker.open_rows(con, "state IN ('waiting','parked')")
+                    if name in tracker.PAUSE_REF.findall(r["waits_on"] or "")]
             for r in rows:
                 tracker.set_fields(con, r["id"], who, {"state": "open", "waits_on": "", "next": "now"},
                                    note=f"the pause {name} is over; it waited on: {r['waits_on']}")
             con.execute("UPDATE pauses SET ended_utc=? WHERE name=? AND ended_utc IS NULL", (fmt(now()), name))
+            for (to, pre), theirs in by_mailbox(cfg, rows).items():
+                post(con, cfg, to, f"{pre}The pause {name} is over. Open again and yours: ", [r["id"] for r in theirs], ", ",
+                     ". Start them, or drop a row with the reason.")
     finally:
         con.close()
-    # After the commit: bus.send writes on its own connection.
-    for (to, pre), theirs in by_mailbox(cfg, rows).items():
-        send(cfg, to, f"{pre}The pause {name} is over. Open again and yours: {', '.join(r['id'] for r in theirs)}. "
-                      "Start them, or drop a row with the reason.")
     return [r["id"] for r in rows]
 
 
 def check(cfg, dry: bool = False, at: dt.datetime | None = None) -> list[str]:
     t = at or now()
-    stamp, router = fmt(t), cfg["router"]["name"].lower()
-    con = connect(cfg.db)
+    router = cfg["router"]["name"].lower()
+    con = bus.connect(cfg.db)
     try:
-        rows = past_date(con, t)
-        # An owner hears once for each date: the row's history holds what was told.
-        new = [r for r in rows if not con.execute("SELECT 1 FROM events WHERE item_id=? AND who=? AND text=?",
-                                                  (r["id"], WHO, told(r))).fetchone()]
-        out = []
-        for (to, pre), theirs in by_mailbox(cfg, new).items():
-            ids = ", ".join(r["id"] for r in theirs)
-            if not dry:
-                send(cfg, to, f"{pre}Parked rows whose date has passed: {ids}. For each: if what it waits for has happened, "
-                              "start it. If not, set a new date. If nobody wants it, drop it.")
-                with con:
+        with con:
+            con.execute("BEGIN IMMEDIATE")   # what was told is read and written here, so two passes cannot both send
+            rows = past_date(con, t)
+            # An owner hears once for each date: the row's history holds what was told.
+            new = [r for r in rows if not con.execute("SELECT 1 FROM events WHERE item_id=? AND who=? AND text=?",
+                                                      (r["id"], WHO, told(r))).fetchone()]
+            out = []
+            for (to, pre), theirs in by_mailbox(cfg, new).items():
+                ids = [r["id"] for r in theirs]
+                if not dry:
+                    post(con, cfg, to, f"{pre}Parked rows whose date has passed: ", ids, ", ", ". For each: if what it waits for "
+                         "has happened, start it. If not, set a new date. If nobody wants it, drop it.", at)
                     for r in theirs:
                         tracker.log(con, r["id"], WHO, told(r))
-            out.append(f"{'WOULD TELL' if dry else 'TOLD'} {to}: {ids}")
+                out.append(f"{'WOULD TELL' if dry else 'TOLD'} {to}: {', '.join(ids)}")
 
-        lines = {f"[pauses:{p['name']}]": f"the pause {p['name']} was to be looked at by {p['by_utc']}; it ends when: {p['ends']}. "
-                 f"If it is over: factory pauses end {p['name']}" for p in running(con) if parse_ts(p["by_utc"]) <= t}
-        late = [r for r in rows if t - parse_ts(r["next_check_utc"]) >= LATE]
-        if late:
-            lines["[pauses:late]"] = f"{len(late)} parked row(s) {LATE.days} days or more past their date: " + "; ".join(
-                f"{r['id']} ({r['owner'] or '-'})" for r in late)
-        sent = [m[0] for m in con.execute("SELECT text FROM messages WHERE sender=? AND at_utc >= ?", (WHO, stamp[:10]))]
+            # The Router's reminders, once a day for each key: (lead, parts, separator). A pause name has no colon,
+            # so no name makes a pause's key equal to the late rows' key.
+            daily = {f"[pauses:pause:{p['name']}]": ("", (
+                f"the pause {p['name']} was to be looked at by {p['by_utc']}; it ends when: {p['ends']}. "
+                f"If it is over: factory pauses end {p['name']}").split(), " ") for p in running(con) if parse_ts(p["by_utc"]) <= t}
+            late = [r for r in rows if t - parse_ts(r["next_check_utc"]) >= LATE]
+            if late:
+                daily["[pauses:late]"] = (f"{len(late)} parked row(s) {LATE.days} days or more past their date: ",
+                                          [f"{r['id']} ({r['owner'] or '-'})" for r in late], "; ")
+            sent = [m[0] for m in con.execute("SELECT text FROM messages WHERE sender=? AND at_utc >= ?", (WHO, fmt(t)[:10]))]
+            for key, (lead, parts, sep) in daily.items():
+                if not dry and not any(x.startswith(key) for x in sent):
+                    post(con, cfg, router, f"{key} {lead}", parts, sep, at=at)
+                out.append(f"!! {lead}{sep.join(parts)}")
     finally:
         con.close()
-    for tag, text in lines.items():
-        if not dry and not any(x.startswith(tag) for x in sent):
-            send(cfg, router, f"{tag} {text}")
-        out.append(f"!! {text}")
     return out
 
 
@@ -167,7 +165,7 @@ def told(row) -> str:
 
 
 def listing(cfg) -> list[str]:
-    con = connect(cfg.db)
+    con = bus.connect(cfg.db)
     try:
         out = [f"{p['name']}: since {p['since_utc']}, stops {p['stops']}; over when {p['ends']}; look again {p['by_utc']}"
                for p in running(con)]
@@ -201,7 +199,7 @@ def main(argv=None, cfg=None) -> int:
             print("\n".join(check(cfg, a.dry_run)) or "ok")
         else:
             print("\n".join(listing(cfg)))
-    except tracker.TrackerError as e:
+    except (tracker.TrackerError, bus.BusError) as e:
         print(e.message, file=sys.stderr)
         return e.code
     return 0

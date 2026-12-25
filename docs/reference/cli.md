@@ -12,7 +12,7 @@ Who is writing: `--who NAME` or `FACTORY_WHO=NAME`. Required for every write.
 | --- | --- |
 | `factory track add ID --title T [--owner X] [--waits-on W] [--next +4h] [--due T] [--kind K] [--tier N --ask A --pick P] [--link URL]` | New row. Default next check: 24 h. |
 | `factory track set ID field=value ... [--note TEXT]` | Change fields. `next` and `due` are short for `next_check_utc` and `due_utc`. |
-| `factory track heard ID TEXT [--next T]` | Progress. Moves "last heard"; a past next check moves to +24 h unless `--next` is given. |
+| `factory track heard ID TEXT [--next T]` | Progress. Moves "last heard"; a past next check moves to +24 h unless `--next` is given. A parked row keeps its date until you give a new one; so does `bus send --row`. |
 | `factory track checked ID [--note TEXT]` | Looked, nothing moved. Doesn't reset "quiet". |
 | `factory track done ID TEXT` / `drop ID TEXT` | Close, with a reason. Clears the tier. |
 | `factory track answer ID TEXT` | The owner's own answer. Takes the row off their view. |
@@ -63,14 +63,17 @@ thread whose run is still working.
 A pause names what ends it and when to look again. One row on its own is parked with
 `factory track set ID state=parked waits_on="what ends it" next=+7d`. A pause over several rows is one record, and
 its rows wait on `pause:NAME`. With `pauses.enforce` on, `track add`, `set` and `heard --next` refuse a parked row
-without a reason in `waits_on` and a next check ahead, at most `pauses.max_days` away.
+without a reason in `waits_on` and a next check ahead, at most `pauses.max_days` away. They also refuse a waiting or
+parked row whose `waits_on` names a `pause:NAME` that is not on.
 
 | Command | Does |
 | --- | --- |
 | `factory pauses start NAME --stops WHAT --ends WHEN --by T` | Record a pause: what it stops, what ends it, and when to look again (at most `pauses.max_days` ahead). |
-| `factory pauses end NAME` | End it. Every row that waits on `pause:NAME` opens, due now, and each owner gets one bus line. `FACTORY_WHO` names who ended it on the rows. |
+| `factory pauses end NAME` | End it. Every waiting or parked row that names `pause:NAME` opens, due now, and its owner is told. If a message cannot be written, nothing changes and the pause stays on. `FACTORY_WHO` names who ended it on the rows. |
 | `factory pauses list` | Pauses still on, and parked rows past their date. |
-| `factory pauses tell [--dry-run]` | An owner gets one bus line when a parked row's date passes (once for each date). The Router gets, once a day, each pause past its date and the rows 3 days or more past theirs. `factory sweep` runs it when `pauses.enforce` is on. |
+| `factory pauses tell [--dry-run]` | An owner is told when a parked row's date passes (once for each date). The Router gets, once a day, each pause past its date and the rows 3 days or more past theirs; a pause stays in that list until it is ended, as no command moves its `--by`. `factory sweep` runs it when `pauses.enforce` is on. |
+
+A message too long for `bus.max_chars` goes out as several, with every row id whole.
 
 ## Threads and panes
 

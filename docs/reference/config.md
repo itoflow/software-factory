@@ -52,7 +52,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `bus.stuck_alert_s` | `3600` | Unread this long: alert the Router, also when the pane is idle and gets the notices. The Router's own stuck mail goes to the owner as a notification instead (needs `watch.notify`). |
 | `bus.extra_names` | `[]` | Mailboxes that are not threads but are read, such as a script that polls its inbox. Other names are refused. |
 | `promise.overdue_list_hours` | `24` | `promise` lists rows this late for the Router. |
-| `pauses.enforce` | `false` | `true`: the tracker refuses a parked row without a reason (`waits_on`) and a next check ahead, and `sweep` tells owners and the Router when a date passes (`pauses tell`). |
+| `pauses.enforce` | `false` | `true`: the tracker refuses a parked row without a reason (`waits_on`) and a next check ahead, or one naming a pause that is not on, and `sweep` tells owners and the Router when a date passes (`pauses tell`). |
 | `pauses.max_days` | `31` | The furthest ahead a parked row's date, or a pause's `--by`, may be. |
 | `lanes.weekday_hours`, `lanes.weekend_hours` | `24`, `48` | How long an objective's owner may go without reporting on it before `lanes` asks. |
 | `watches` | `[]` | `[[watches]]` entries for `liveness`: `name`, `owner`, `log`, `match` (text in the command line), optional `until` (UTC), `quiet_min` (default 45; 0 judges the process only) and `done` (a regex for a line meaning it finished). |

@@ -89,7 +89,9 @@ factory pauses end release-hold
 - One record for a pause over several rows. `end` opens those rows and tells
   each owner.
 - Ended it some other way, such as a ruling in chat? Run `end` in the same turn.
-- With `pauses.enforce` on, a parked row without a reason and a date is refused.
+- A note on a parked row does not move its date. Give a new one: `--next` or `next=`.
+- With `pauses.enforce` on, a parked row without a reason and a date is refused,
+  and so is a row that names a pause that is not on.
 
 ## Many changes at once
 

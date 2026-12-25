@@ -1,4 +1,6 @@
 import datetime as dt
+import re
+import threading
 
 import pytest
 from conftest import write_threads
@@ -149,7 +151,7 @@ def test_the_router_hears_once_a_day_of_late_rows_and_pauses(on):
     out = pauses.check(on, at=later)
     assert any("factory pauses end new-rules" in x for x in out)
     theirs = mail(on, "router")
-    assert any(t.startswith("[pauses:new-rules]") and "the rules are agreed" in t for t in theirs)
+    assert any(t.startswith("[pauses:pause:new-rules]") and "the rules are agreed" in t for t in theirs)
 
 
 def test_a_second_pass_the_same_day_sends_the_router_nothing_new(on):
@@ -173,3 +175,112 @@ def test_the_sweep_runs_it_only_with_the_gate_on(on, capsys):
     on["pauses"]["enforce"] = True
     out, _ = sweep.run(on, ships=False, cost=False)
     assert "   TOLD builder: due" in out and len(mail(on, "builder")) == 1
+
+
+def test_end_leaves_a_row_that_is_already_open_alone(on):
+    pauses.start(on, "review-hold", "builds", "a ruling", "+1d")
+    for rid in ("a", "b"):
+        parked(on, rid, days(1), "pause:review-hold")
+    row(on, "moved", state="open", waits_on="pause:review-hold", next_check_utc=days(7))
+    before = dict(get(on, "moved"))
+    assert sorted(pauses.end(on, "review-hold", "t")) == ["a", "b"]
+    assert dict(get(on, "moved")) == before
+    theirs = mail(on, "builder")
+    assert len(theirs) == 1 and "moved" not in theirs[0]
+
+
+@pytest.mark.parametrize("state", ["parked", "waiting"])
+def test_a_row_cannot_wait_on_a_pause_that_is_not_on(on, state, capsys):
+    put = [f"state={state}", "waits_on=pause:review-hold", "next=+1d"]
+    assert cli(on, "add", "a", "--title", "A") == 0
+    assert cli(on, "set", "a", *put) == 2
+    assert "no pause 'review-hold' is on" in capsys.readouterr().err
+    pauses.start(on, "review-hold", "builds", "a ruling", "+1d")
+    assert cli(on, "set", "a", *put) == 0
+    pauses.end(on, "review-hold", "t")
+    assert cli(on, "set", "a", *put) == 2
+    assert cli(on, "add", "b", "--title", "B", "--state", state, "--waits-on", "pause:review-hold", "--next", "+1d") == 2
+    assert get(on, "a")["state"] == "open"
+
+
+def whole_ids(texts, ids):
+    """Each id arrives whole, exactly once, over however many messages."""
+    got = [i for text in texts for i in re.findall(r"row-\d\d-x+", text)]
+    assert sorted(got) == sorted(ids) and len(texts) > 1 and all(len(text) <= 4000 for text in texts)
+
+
+def test_every_id_arrives_whole_when_they_do_not_fit_one_message(on):
+    ids = [f"row-{i:02}-" + "x" * 84 for i in range(50)]
+    pauses.start(on, "big", "builds", "a ruling", "+1d")
+    for rid in ids:
+        parked(on, rid, days(-4), "pause:big")
+    pauses.check(on)
+    whole_ids(mail(on, "builder"), ids)
+    whole_ids(mail(on, "router"), ids)
+    pauses.check(on)
+    assert mail(on, "builder") == [] and mail(on, "router") == []
+    pauses.end(on, "big", "t")
+    whole_ids(mail(on, "builder"), ids)
+
+
+def test_end_that_cannot_write_its_mail_leaves_the_pause_on(on, capsys):
+    pauses.start(on, "review-hold", "builds", "a ruling", "+1d")
+    parked(on, "a", days(1), "pause:review-hold")
+    on["bus"]["max_chars"] = 32
+    assert pauses.main(["end", "review-hold"], cfg=on) == 2
+    assert "the limit is 32" in capsys.readouterr().err
+    assert get(on, "a")["state"] == "parked" and "review-hold: since" in pauses.listing(on)[0]
+    on["bus"]["max_chars"] = 4000
+    assert pauses.end(on, "review-hold", "t") == ["a"]
+    assert len(mail(on, "builder")) == 1
+
+
+def test_two_passes_at_once_send_one_copy(on, monkeypatch):
+    parked(on, "due", days(-0.5))
+    look_up, second = bus.check_recipient, []
+
+    def overlap(cfg, to):
+        if not second:   # the first pass has read what was told and not yet sent: start a second one here
+            second.append(threading.Thread(target=pauses.check, args=(on,)))
+            second[0].start()
+            second[0].join(timeout=1)
+        look_up(cfg, to)
+
+    monkeypatch.setattr(bus, "check_recipient", overlap)
+    pauses.check(on)
+    second[0].join()
+    assert len(mail(on, "builder")) == 1
+
+
+def test_a_pause_named_late_does_not_hide_behind_the_late_rows(on):
+    pauses.start(on, "late", "builds", "a ruling", "+1d")
+    parked(on, "old", days(-4))
+    pauses.check(on, at=now() + dt.timedelta(days=2))
+    theirs = mail(on, "router")
+    assert any("the pause late was to be looked at" in x for x in theirs)
+    assert any("3 days or more past their date: old (builder)" in x for x in theirs)
+
+
+def test_a_small_bus_limit_does_not_cut_the_key_and_repeat_the_reminder(on):
+    name = "a" * 30
+    pauses.start(on, name, "builds", "a ruling", "+1d")
+    on["bus"]["max_chars"] = 76
+    later = now() + dt.timedelta(days=2)
+    pauses.check(on, at=later)
+    first = mail(on, "router")
+    assert len(first) > 1 and all(x.startswith(f"[pauses:pause:{name}] ") for x in first)
+    pauses.check(on, at=later)
+    pauses.check(on, at=later)
+    assert mail(on, "router") == []
+
+
+@pytest.mark.parametrize("note", [
+    lambda cfg: tracker.main(["--who", "t", "heard", "a", "still waiting"], cfg=cfg),
+    lambda cfg: bus.send(cfg.db, "builder", "still waiting", "t", row="a"),
+])
+def test_a_note_does_not_move_the_date_of_a_parked_row(cfg, note):
+    date = days(-1)
+    parked(cfg, "a", date)
+    note(cfg)
+    assert get(cfg, "a")["next_check_utc"] == date
+    assert any("past its date: [a]" in x for x in pauses.listing(cfg))
