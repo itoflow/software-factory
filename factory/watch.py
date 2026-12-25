@@ -159,7 +159,8 @@ class Watcher:
         """(line to type, ids it holds whole, newest id it mentions or 0)."""
         shown = self.state.get(f"shown:{name}", 0)
         on = {n.lower() for n in self.cfg["bus"]["inline_mail"]} & {name, "all"}
-        rows = bus.inbox(self.cfg.db, name, peek=True) if on else []
+        held = {m["id"] for m in bus.held_lines(self.cfg)}   # they wait for the sweep, and must not crowd out the rest
+        rows = [r for r in bus.inbox(self.cfg.db, name, peek=True) if r["id"] not in held] if on else []
         if not rows or rows[-1]["id"] <= shown:
             return nudge_line(name), [], 0
         return inline.build(rows, name, self.cfg["owner"]["name"], shown)

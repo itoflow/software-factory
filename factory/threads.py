@@ -232,7 +232,7 @@ def status(cfg) -> list[str]:
     from . import bus
     session = cfg.session
     live = set(windows(session) or [])
-    unread = {r["recipient"]: r for r in bus.waiting(cfg)}
+    unread = {r["recipient"]: r for r in bus.unread_by_recipient(cfg.db)}
     out = []
     for t in load_threads(cfg.threads_file):
         st = panes.state(panes.capture(f"{session}:{t.window}", ansi=True)) if t.window in live else "no window"
