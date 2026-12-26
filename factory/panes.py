@@ -5,7 +5,7 @@ Enter confirms it, so a message typed into that pane can approve a command no
 human saw. Every write to a pane goes through safe_send, which refuses when the
 pane shows a menu, a dialog or a draft, or is scrolled back.
 
-  factory pane-send TARGET TEXT     exit 2 = refused (menu), 3 = refused (scrolled), 1 = no pane
+  factory pane-send TARGET TEXT     exit 2 = refused (menu), 3 = refused (scrolled), 1 = no pane, 5 = typed, not sent
   factory pane-state TARGET         prints idle, busy, dialog, limit or unknown
 """
 from __future__ import annotations
@@ -71,6 +71,8 @@ EMPTY = {"", "type a message...", "type your message...", "ask anything...", "se
 SGR_RE = re.compile(r"\x1b\[([0-9;]*)m")
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 TAIL = 15
+BOX_RULE_RE = re.compile(r"^\s*─{10,}(?:.*─)?\s*$")   # an input box's top and bottom line; some write the session's name into it
+HELD_WAITS = (1, 2, 4)   # seconds before each look at whether our line was sent
 
 
 class Refused(Exception):
@@ -131,7 +133,31 @@ def leave_stale_scroll(target: str, idle_s: float, now: float | None = None) -> 
 def type_line(target: str, text: str) -> None:
     subprocess.run([_tmux(), "send-keys", "-t", target, "-l", text], check=True, env=_env(), timeout=10)
     time.sleep(0.4)
-    subprocess.run([_tmux(), "send-keys", "-t", target, "Enter"], check=True, env=_env(), timeout=10)
+    enter = lambda: subprocess.run([_tmux(), "send-keys", "-t", target, "Enter"], check=True, env=_env(), timeout=10)
+    enter()
+    # Some agents take an Enter that arrives with the text as part of a paste, so on a busy machine the line stays in the box.
+    for wait in HELD_WAITS:
+        time.sleep(wait)
+        if not holds_only(capture(target), text):
+            return
+        enter()
+    time.sleep(1)
+    if holds_only(capture(target), text):
+        raise Refused(f"{target} still holds the line unsent", 5)
+
+
+def holds_only(screen: str | None, text: str) -> bool:
+    """The input box holds this text and nothing else, so our own Enter did not send it. Needs the box's bottom rule near
+    the end of the screen and every letter the same: a draft, a menu or a longer text is a no."""
+    lines = [ANSI_RE.sub("", ln) for ln in (screen or "").rstrip().splitlines()]
+    rules = [i for i, ln in enumerate(lines) if BOX_RULE_RE.match(ln)]
+    if len(rules) < 2 or len(lines) - rules[-1] > 6:
+        return False
+    box = lines[rules[-2] + 1:rules[-1]]
+
+    def bare(s: str) -> str:
+        return re.sub(r"\s+", "", s)
+    return bool(box and PROMPT_RE.match(box[0]) and bare(text)) and bare("".join(box))[1:] == bare(text)
 
 
 def strip_dim(line: str) -> str:

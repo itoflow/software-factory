@@ -28,6 +28,7 @@ the PR's line split and blocks a large one without a subtraction pass (see size.
   factory ship done ID | list | check [--rows]
   factory ship gate      (merge asks on the owner's list: pull the ones whose 'ready' no longer passes, close merged ones)
   factory ship unasked [--notify]   (clean, out-of-draft pull requests of ours that no merge ask covers)
+  factory ship paths [--notify]     (path settings that match no file on the base branch: their checks see nothing)
 
 With ships.try_merge, 'ready' also merges the head with today's base and runs ships.try_merge_command there. With
 ships.required_checks_ran, it blocks a required check that was skipped, cancelled or never started. With
@@ -90,6 +91,12 @@ class Git:
     def _run(self, *args):
         r = subprocess.run(args, cwd=self.repo, capture_output=True, text=True, timeout=60)
         return r.returncode, r.stdout.strip()
+
+    def files_on(self, ref: str) -> list[str] | None:
+        if ref.startswith("origin/") and self._run("git", "fetch", "-q", "origin", ref[7:])[0]:
+            return None   # an old copy could still hold a folder that moved
+        rc, out = self._run("git", "-c", "core.quotepath=off", "ls-tree", "-r", "--name-only", ref)
+        return None if rc else out.splitlines()
 
     def slug(self) -> str | None:
         rc, repo = self._run("gh", "repo", "view", "--json", "owner,name", "-q", '.owner.login + "/" + .name')
@@ -923,6 +930,34 @@ def stalled(con, git, cfg, notify: bool = False) -> list[str]:
     return out
 
 
+PATH_LISTS = ("ui_paths", "user_paths", "interface_paths", "activity_paths", "agent_text_paths", "tool_description_files", "local_paths")
+
+
+def dead_paths(ships_cfg, files: list[str]) -> list[str]:
+    """'setting: pattern' for each path pattern of [ships] that matches none of these files. After a folder moves, a check
+    that names the old folder finds nothing to look at and passes every pull request."""
+    pats = [(name, rx) for name in PATH_LISTS for rx in ships_cfg.get(name) or []]
+    pats += [("pairs.touch", p["touch"]) for p in ships_cfg.get("pairs") or []]
+    return [f"{name}: {rx}" for name, rx in pats if not any(re.search(rx, f) for f in files)]
+
+
+def paths(con, git, cfg, notify: bool = False) -> tuple[int, str]:
+    s = cfg["ships"]
+    ref = f"origin/{s['ci_bases'][0]}" if s.get("ci_bases") else s["release_ref"]
+    files = git.files_on(ref)
+    if not files:
+        return 2, f"not checked: could not list the files on {ref}"
+    dead = dead_paths(s, files)
+    if not dead:
+        return 0, f"every path setting matches a file on {ref}"
+    text = f"PATHS MATCH NOTHING on {ref}, so the checks that use them see nothing: " + " | ".join(dead)
+    if notify:
+        from . import bus
+        bus.send(con.execute("PRAGMA database_list").fetchone()[2], cfg["router"]["name"],
+                 text[:600] + ". Name the new folders in factory.toml, then run 'ship ready' again on open pull requests.", WHO)
+    return 1, text
+
+
 def main(argv=None, cfg=None, git=None) -> int:
     cfg = cfg or cfgmod.load()
     p = argparse.ArgumentParser(prog="factory ship", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -949,9 +984,15 @@ def main(argv=None, cfg=None, git=None) -> int:
     s.add_argument("--notify", action="store_true", help="tell the Router, once per pull request head")
     s = sub.add_parser("stalled", help="our open pull requests that are blocked and quiet, and drafts that are quiet")
     s.add_argument("--notify", action="store_true", help="tell the Router and each owner, once per head a day")
+    s = sub.add_parser("paths", help="path settings that match no file on the base branch; exit 1 names them")
+    s.add_argument("--notify", action="store_true", help="tell the Router")
     a = p.parse_args(argv)
     con = connect(cfg.db)
     t = fmt(now())
+    if a.cmd == "paths":
+        code, said = paths(con, git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"]), cfg, a.notify)
+        print(said)
+        return code
     if a.cmd == "check":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
         print("\n".join(check(con, git, a.rows, cfg["router"]["name"], cfg["ships"])))

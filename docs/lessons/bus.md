@@ -87,3 +87,13 @@ in one day.
 **What happened.** Over a week, a quarter of the Router's 490 messages a day came from scripts. Each woke it, routine or not.
 **Rule.** A script line that asks for nothing this hour waits for the hourly scan and arrives in one list.
 **Check.** `bus.hold` and `factory sweep`, with a test. Off until you list a sender.
+
+### A typed line sat in the box for four hours
+**What happened.** The watcher typed a notice into a thread's window and pressed Enter. The machine was busy, the agent program took the Enter as part of pasted text, and the line stayed in the input box. The full box then held back five more messages.
+**Rule.** Typing is not sending. Look at the pane afterwards, and press Enter again only while the box holds exactly the line you typed: a longer text is a person's draft.
+**Check.** `factory pane-send` and `factory watch` look three times and report a line that was never sent (exit 5); `tests/test_confirm_send.py`.
+
+### A small window got the same message three times
+**What happened.** Mail counted as delivered only when the pane showed the whole line. In a small window the agent's answer pushed the start of a long line off the screen within seconds, so the watcher typed it again.
+**Rule.** Look at once, and accept a line whose start scrolled away when the screen begins inside it and shows all the rest. The closing words every line shares prove nothing.
+**Check.** `inline.arrived`, with a test for a cut end, another message and the shared ending.

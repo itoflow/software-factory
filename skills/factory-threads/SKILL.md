@@ -64,7 +64,8 @@ To give a running thread a new charter, resume it from an idle pane (see
 Never use raw `tmux send-keys` on an agent pane. An agent pane can show a
 permission menu, where typed digits pick an option and Enter confirms it, so a
 message can approve a command nobody read. `factory pane-send` refuses when the
-pane shows a menu or dialog (exit 2) or is scrolled back (exit 3). When it
+pane shows a menu or dialog (exit 2) or is scrolled back (exit 3), and says so
+when the line was typed but never sent (exit 5). When it
 refuses, send nothing. A permission prompt is the owner's to answer.
 
 ## Looking at processes

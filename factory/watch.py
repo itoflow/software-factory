@@ -76,7 +76,7 @@ def summarize_report(path, limit: int = 200) -> str:
 
 NUDGE_PREFIX = inline.TAG
 nudge_line = inline.fixed_line
-TOOK_WAITS = (1.5, 3.0)   # seconds to look at the pane again after typing mail into it
+TOOK_WAITS = (0, 1.5, 3.0)   # seconds before each look at the pane after typing mail into it: a quick answer scrolls it away
 
 
 def board_line(lane: str, n: int) -> str:

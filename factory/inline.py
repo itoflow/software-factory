@@ -20,6 +20,7 @@ PREVIEW = 140
 MIN_PREVIEW = 40
 MAX_LABEL = 160
 TAG = "[factory bus, not the owner]"
+SCROLLED_MIN = 40   # letters and digits of a line's own that must still show once its start scrolled away
 YES_NO_RE = re.compile(r"[(\[]y/n[)\]]", re.IGNORECASE)
 
 
@@ -52,10 +53,14 @@ def holds_pane(line: str) -> bool:
 
 
 def arrived(line: str, screen: str) -> bool:
-    """The screen shows all of this line. A pane wraps and indents, so only letters and digits count."""
+    """The screen shows all of this line, or it begins inside the line and shows all the rest: a small window scrolls the
+    start of a long line off. A pane wraps and indents, so only letters and digits count. The closing pointer is the same
+    in many lines, so it is no proof alone."""
     def bare(s: str) -> str:
         return re.sub(r"[\W_]+", "", s)
-    return bare(line) in bare(screen)
+    whole, seen = bare(line), bare(screen)
+    own = len(bare(line.rsplit(" still unread: ", 1)[0]))
+    return whole in seen or any(seen.startswith(whole[k:]) for k in range(1, own - SCROLLED_MIN + 1))
 
 
 def build(rows: list[dict], name: str, owner: str, shown: int = 0) -> tuple[str, list[int], int]:

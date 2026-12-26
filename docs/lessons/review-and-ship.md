@@ -299,3 +299,8 @@
 **What happened.** A check ran a repo's own tool on a merged tree. When the tool itself failed, the result had to mean something, and "fails" would have blamed a sound change while "fits" would have passed an untested one.
 **Rule.** A tool that fails says "not checked". It never says "failed", and never "fine".
 **Check.** `factory ship ready` blocks on exit 1 of `ships.try_merge_command` only; any other failure prints `not checked`.
+
+### The folder moved and the check went quiet
+**What happened.** The product repo moved its web app to another folder. The merge-ready check looked for changed files under the old name, found none, and passed interface changes with no design review and no walk for 14 hours.
+**Rule.** A check that finds its work by path must fail when the path matches nothing at all in the repo. Keep every path in one place, so that a move is one edit.
+**Check.** `factory ship paths --notify` from cron. It sees a pattern only as a whole: in `a|b`, a dead `a` hides behind a live `b`, so give each folder its own pattern.
