@@ -90,8 +90,8 @@ in one day.
 
 ### A typed line sat in the box for four hours
 **What happened.** The watcher typed a notice into a thread's window and pressed Enter. The machine was busy, the agent program took the Enter as part of pasted text, and the line stayed in the input box. The full box then held back five more messages.
-**Rule.** Typing is not sending. Look at the pane afterwards, and press Enter again only while the box holds exactly the line you typed: a longer text is a person's draft.
-**Check.** `factory pane-send` looks again after typing. It reports a line that was never sent (exit 5), and says so when it cannot tell; `factory watch` logs `NUDGE-REFUSED`. Tests in `tests/test_confirm_send.py`.
+**Rule.** Typing is not sending. Look at the pane after you type into it. Do not press Enter again unless the box holds your line letter for letter: someone may have edited it.
+**Check.** Prompt rule. `factory watch` leaves such mail unread and logs `NOT-SEEN`.
 
 ### A small window got the same message three times
 **What happened.** Mail counted as delivered only when the pane showed the whole line. In a small window the agent's answer pushed the start of a long line off the screen within seconds, so the watcher typed it again.

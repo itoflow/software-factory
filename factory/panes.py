@@ -5,7 +5,7 @@ Enter confirms it, so a message typed into that pane can approve a command no
 human saw. Every write to a pane goes through safe_send, which refuses when the
 pane shows a menu, a dialog or a draft, or is scrolled back.
 
-  factory pane-send TARGET TEXT     exit 2 = refused (menu), 3 = refused (scrolled), 1 = no pane, 5 = typed, not sent
+  factory pane-send TARGET TEXT     exit 2 = refused (menu), 3 = refused (scrolled), 1 = no pane
   factory pane-state TARGET         prints idle, busy, dialog, limit or unknown
 """
 from __future__ import annotations
@@ -71,8 +71,6 @@ EMPTY = {"", "type a message...", "type your message...", "ask anything...", "se
 SGR_RE = re.compile(r"\x1b\[([0-9;]*)m")
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 TAIL = 15
-BOX_RULE_RE = re.compile(r"^\s*─{10,}(?:.*─)?\s*$")   # an input box's top and bottom line; some write the session's name into it
-HELD_WAITS = (1, 2, 4)   # seconds before each look at whether our line was sent
 
 
 class Refused(Exception):
@@ -130,40 +128,10 @@ def leave_stale_scroll(target: str, idle_s: float, now: float | None = None) -> 
     return in_copy_mode(target) is False
 
 
-def type_line(target: str, text: str) -> bool:
-    """Type one line and send it. True when the box was seen without it, False when that cannot be told."""
+def type_line(target: str, text: str) -> None:
     subprocess.run([_tmux(), "send-keys", "-t", target, "-l", text], check=True, env=_env(), timeout=10)
     time.sleep(0.4)
-    enter = lambda: subprocess.run([_tmux(), "send-keys", "-t", target, "Enter"], check=True, env=_env(), timeout=10)
-    enter()
-    # Some agents take an Enter that arrives with the text as part of a paste, so on a busy machine the line stays in the box.
-    for wait in HELD_WAITS:
-        time.sleep(wait)
-        if not (held := holds_only(capture(target), text)):
-            return held is False
-        enter()
-    time.sleep(1)
-    if held := holds_only(capture(target), text):
-        raise Refused(f"{target} still holds the line unsent", 5)
-    return held is False
-
-
-def holds_only(screen: str | None, text: str) -> bool | None:
-    """The input box holds this text and nothing else, so our own Enter did not send it. Every letter must be the same: a
-    draft, a menu or a longer text is a no. Spaces and line breaks do not count, because the box wraps the line itself.
-    None when it cannot be told: the screen ends in no box drawn between two rules, or someone wrote more beside our text."""
-    lines = [ANSI_RE.sub("", ln) for ln in (screen or "").rstrip().splitlines()]
-    rules = [i for i, ln in enumerate(lines) if BOX_RULE_RE.match(ln)]
-    if len(rules) < 2 or len(lines) - rules[-1] > 6:
-        return None
-    box = lines[rules[-2] + 1:rules[-1]]
-
-    def bare(s: str) -> str:
-        return re.sub(r"\s+", "", s)
-    typed = bare("".join(box))[1:] if box and PROMPT_RE.match(box[0]) else ""
-    if not bare(text) or bare(text) not in typed:
-        return False
-    return True if typed == bare(text) else None
+    subprocess.run([_tmux(), "send-keys", "-t", target, "Enter"], check=True, env=_env(), timeout=10)
 
 
 def strip_dim(line: str) -> str:
@@ -276,7 +244,7 @@ def dialog(text: str | None) -> tuple[str, str, str]:
     return kind, title, hashlib.sha1(block.encode()).hexdigest()[:12]
 
 
-def safe_send(target: str, text: str, capture_fn=capture, mode_fn=in_copy_mode, type_fn=type_line) -> bool | None:
+def safe_send(target: str, text: str, capture_fn=capture, mode_fn=in_copy_mode, type_fn=type_line) -> None:
     mode = mode_fn(target)
     if mode is None:
         raise Refused(f"cannot read pane {target}", 1)
@@ -289,7 +257,7 @@ def safe_send(target: str, text: str, capture_fn=capture, mode_fn=in_copy_mode, 
     if DIALOG_RE.search("\n".join(plain)):
         raise Refused(f"REFUSED: {target} shows a permission prompt or dialog. Send nothing: answering it is the owner's call.\n"
                       + "\n".join(plain[-8:]), 2)
-    return type_fn(target, text)
+    type_fn(target, text)
 
 
 def main_send(argv=None) -> int:
@@ -298,11 +266,11 @@ def main_send(argv=None) -> int:
         print("usage: factory pane-send TARGET TEXT", file=sys.stderr)
         return 2
     try:
-        seen = safe_send(argv[0], argv[1])
+        safe_send(argv[0], argv[1])
     except Refused as e:
         print(e.message, file=sys.stderr)
         return e.code
-    print(f"sent to {argv[0]}" if seen else f"typed into {argv[0]}; could not see that it was sent, so look")
+    print(f"sent to {argv[0]}")
     return 0
 
 

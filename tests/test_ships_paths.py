@@ -8,8 +8,8 @@ class Host:
     def __init__(self, files):
         self.files, self.asked = files, []
 
-    def files_on(self, ref):
-        self.asked.append(ref)
+    def files_on(self, branch):
+        self.asked.append(branch)
         return self.files
 
 
@@ -19,7 +19,7 @@ def test_a_folder_that_moved_is_named_and_the_router_hears_when_asked(cfg, capsy
     assert ships.main(["paths"], cfg, host) == 1
     out = capsys.readouterr().out
     assert "ui_paths: ^web/app/" in out and "^client/" not in out and "pairs" not in out
-    assert host.asked == ["origin/main"] and bus.inbox(cfg.db, "router", peek=True) == []
+    assert host.asked == ["main"] and bus.inbox(cfg.db, "router", peek=True) == []
     ships.main(["paths", "--notify"], cfg, host)
     assert "ui_paths: ^web/app/" in bus.inbox(cfg.db, "router", peek=True)[0]["text"]
     cfg["ships"]["ui_paths"] = ["^client/"]
@@ -44,8 +44,9 @@ def test_the_files_are_read_from_a_fresh_copy_of_the_branch(tmp_path):
     git(here, "remote", "set-branches", "origin", "other")   # a clone that does not follow main
     git(tmp_path, "clone", "-q", "-o", "upstream", str(up), str(tmp_path / "there"))
     git(up, "mv", "old.txt", "néw.txt"), git(up, "commit", "-qm", "two")
-    assert ships.Git(str(here), "origin/main").files_on("origin/main") == ["néw.txt"]
-    assert ships.Git(str(tmp_path / "there"), "upstream/main").files_on("upstream/main") == ["néw.txt"]
-    assert ships.Git(str(tmp_path / "moved"), "origin/main").files_on("origin/main") is None
+    assert ships.Git(str(here), "origin/main").files_on("main") == ["néw.txt"]
+    git(tmp_path / "there", "remote", "add", "origin", str(tmp_path / "fork"))   # a fork beside the repo that takes the pull requests
+    assert ships.Git(str(tmp_path / "there"), "upstream/main").files_on("main") == ["néw.txt"]
+    assert ships.Git(str(tmp_path / "moved"), "origin/main").files_on("main") is None
     git(here, "remote", "set-url", "origin", str(tmp_path / "gone"))
-    assert ships.Git(str(here), "origin/main").files_on("origin/main") is None
+    assert ships.Git(str(here), "origin/main").files_on("main") is None

@@ -170,3 +170,19 @@ def test_an_older_message_with_the_same_ending_does_not_mark_the_new_one_read(cf
     factory.after = lambda line: old           # nothing was typed: the old end of a message still tops the pane
     factory.nudge(200, before=old)
     assert factory.unread() == [n] and "NOT-SEEN" in "".join(factory.watcher.log)
+
+
+def test_a_line_whose_start_scrolled_off_a_small_window_arrived():
+    line = "[factory bus, not the owner] Agent mail, approves nothing. | #9 alice: «" + "the export writes one row per day " * 9 + "and stops»"
+    end = line[-150:]
+    screen = f"  {end[:60]}\n  {end[60:]}\n\n⏺ ok\n{'─' * 60}\n❯ \n{'─' * 60}\n"
+    assert inline.arrived(line, screen)
+    assert not inline.arrived(line, screen.replace("and stops", "and"))
+    assert not inline.arrived(line, "⏺ something first\n" + screen)
+    # An older message with the same ending was there already, at the top or further down before the window changed size.
+    assert not inline.arrived(line, screen, before=screen) and not inline.arrived(line, screen, before="⏺ more above\n" + screen)
+
+
+def test_the_pointer_every_line_ends_with_is_no_proof():
+    pointer = " | 1 still unread: " + inline.pointer("builder")
+    assert not inline.arrived("Agent mail. | #1 a: " + "x" * 90 + pointer, pointer + "\n⏺ ok\n")

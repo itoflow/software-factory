@@ -92,13 +92,18 @@ class Git:
         r = subprocess.run(args, cwd=self.repo, capture_output=True, text=True, timeout=60)
         return r.returncode, r.stdout.strip()
 
-    def files_on(self, ref: str) -> list[str] | None:
-        # An old copy could still hold a folder that moved. The branch is named in full: a clone that follows only some
-        # branches would otherwise leave this one as it was.
-        remote, _, branch = ref.partition("/")
+    def remote(self) -> str:
+        """The remote that pull requests go to: the one release_ref names, else origin."""
+        first = self.ref.partition("/")[0]   # a remote's name, or the start of a local branch's
+        return first if first in self._run("git", "remote")[1].split() else "origin"
+
+    def files_on(self, branch: str) -> list[str] | None:
+        """The files on a branch as the remote has it now; None when that could not be read."""
         try:
-            if remote in self._run("git", "remote")[1].split() and self._run(
-                    "git", "fetch", "-q", remote, f"+refs/heads/{branch}:refs/remotes/{ref}")[0]:
+            # An old copy could still hold a folder that moved. The branch is named in full: a clone that follows only
+            # some branches would otherwise leave this one as it was.
+            ref = f"refs/remotes/{self.remote()}/{branch}"
+            if self._run("git", "fetch", "-q", self.remote(), f"+refs/heads/{branch}:{ref}")[0]:
                 return None
             rc, out = self._run("git", "-c", "core.quotepath=off", "ls-tree", "-r", "--name-only", ref)
         except (OSError, subprocess.SubprocessError):   # the checkout is gone, or the host does not answer
@@ -163,9 +168,7 @@ class Git:
             with tempfile.TemporaryDirectory(prefix="factory-try-") as tmp:
                 tree = os.path.join(tmp, "merged")
                 try:
-                    first = self.ref.partition("/")[0]   # a remote's name, or the start of a local branch's
-                    remote = first if first in self._run("git", "remote")[1].split() else "origin"
-                    if self._run("git", "fetch", "-q", "--no-tags", remote, f"+refs/heads/{base}:{ns}/base",
+                    if self._run("git", "fetch", "-q", "--no-tags", self.remote(), f"+refs/heads/{base}:{ns}/base",
                                  f"+refs/pull/{number}/head:{ns}/head")[0]:
                         return unchecked("git fetch failed")
                     rc, out = self._run("git", "merge-tree", "--write-tree", "--name-only", "--no-messages",
@@ -950,7 +953,7 @@ def dead_paths(ships_cfg, files: list[str]) -> list[str]:
 
 def paths(con, git, cfg, notify: bool = False) -> tuple[int, str]:
     s = cfg["ships"]
-    ref = f"origin/{s['ci_bases'][0]}" if s.get("ci_bases") else s["release_ref"]
+    ref = s["ci_bases"][0] if s.get("ci_bases") else s["release_ref"].partition("/")[2] or s["release_ref"]
     files = git.files_on(ref)
     if not files:
         return 2, f"not checked: could not list the files on {ref}"
