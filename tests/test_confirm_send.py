@@ -41,8 +41,9 @@ def test_enter_is_pressed_again_only_while_the_line_is_held(monkeypatch, takes_a
     assert keys == [LINE] + ["Enter"] * enters
 
 
-@pytest.mark.parametrize("screen,says", [(SENT, "sent to s:w"), (f"• ok\n> {LINE}\n\n{FOOT}", "cannot be read"), (None, "cannot be read")])
-def test_a_box_that_cannot_be_read_is_never_reported_as_sent(monkeypatch, capsys, screen, says):
+@pytest.mark.parametrize("screen,says", [(SENT, "sent to s:w"), (f"• ok\n> {LINE}\n\n{FOOT}", "could not see"), (None, "could not see"),
+    (HELD.replace("command", "command after lunch"), "could not see")])   # someone wrote on after our line
+def test_a_line_not_seen_to_leave_the_box_is_never_reported_as_sent(monkeypatch, capsys, screen, says):
     keys = []
     monkeypatch.setattr(panes.subprocess, "run", lambda args, **k: keys.append(args[-1]))
     monkeypatch.setattr(panes.time, "sleep", lambda s: None)
@@ -59,7 +60,8 @@ def test_a_line_whose_start_scrolled_off_a_small_window_arrived():
     assert inline.arrived(line, screen)
     assert not inline.arrived(line, screen.replace("and stops", "and"))
     assert not inline.arrived(line, "⏺ something first\n" + screen)
-    assert not inline.arrived(line, screen, before=screen)     # an older message with the same ending was there already
+    # An older message with the same ending was there already, at the top or further down before the window changed size.
+    assert not inline.arrived(line, screen, before=screen) and not inline.arrived(line, screen, before="⏺ more above\n" + screen)
 
 
 def test_the_pointer_every_line_ends_with_is_no_proof():

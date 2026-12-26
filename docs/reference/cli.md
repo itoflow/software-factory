@@ -82,7 +82,7 @@ A list too long for `bus.max_chars` goes out as several messages, with every row
 | `factory threads start [NAME ...] [--restart-brief PATH]` | Create the tmux session and missing windows from threads.tsv. Safe to rerun. |
 | `factory threads status` | Each thread's pane state and unread mail. |
 | `factory pane-state TARGET` | `idle`, `busy`, `dialog`, `limit` or `unknown`. |
-| `factory pane-send TARGET TEXT` | Type one line and Enter. Exit 2: refused, the pane shows a menu or dialog. Exit 3: refused, the pane is scrolled back. Exit 1: no such pane. It looks again after typing and presses Enter while the input box still holds exactly this line; exit 5: it was typed and never sent. Where the agent draws no box it can read, it says that it typed the line and could not check. |
+| `factory pane-send TARGET TEXT` | Type one line and Enter. Exit 2: refused, the pane shows a menu or dialog. Exit 3: refused, the pane is scrolled back. Exit 1: no such pane. It looks again after typing and presses Enter while the input box still holds exactly this line; exit 5: it was typed and never sent. When it cannot tell, it says that it typed the line and could not see it sent. |
 
 ## Runs
 

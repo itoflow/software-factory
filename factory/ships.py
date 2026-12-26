@@ -95,9 +95,14 @@ class Git:
     def files_on(self, ref: str) -> list[str] | None:
         # An old copy could still hold a folder that moved. The branch is named in full: a clone that follows only some
         # branches would otherwise leave this one as it was.
-        if ref.startswith("origin/") and self._run("git", "fetch", "-q", "origin", f"+refs/heads/{ref[7:]}:refs/remotes/{ref}")[0]:
+        remote, _, branch = ref.partition("/")
+        try:
+            if remote in self._run("git", "remote")[1].split() and self._run(
+                    "git", "fetch", "-q", remote, f"+refs/heads/{branch}:refs/remotes/{ref}")[0]:
+                return None
+            rc, out = self._run("git", "-c", "core.quotepath=off", "ls-tree", "-r", "--name-only", ref)
+        except (OSError, subprocess.SubprocessError):   # the checkout is gone, or the host does not answer
             return None
-        rc, out = self._run("git", "-c", "core.quotepath=off", "ls-tree", "-r", "--name-only", ref)
         return None if rc else out.splitlines()
 
     def slug(self) -> str | None:

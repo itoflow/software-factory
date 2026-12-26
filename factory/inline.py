@@ -55,15 +55,13 @@ def holds_pane(line: str) -> bool:
 def arrived(line: str, screen: str, before: str = "") -> bool:
     """The screen shows all of this line, or it begins inside the line and shows all the rest: a small window scrolls the
     start of a long line off. A pane wraps and indents, so only letters and digits count. The closing pointer is the same
-    in many lines, so it is no proof alone. Two messages can end in the same words: when the screen before the line was
-    typed already showed that ending at its top, it belongs to an older one."""
+    in many lines, so it is no proof alone. Two messages can end in the same words: an ending that was anywhere on the
+    screen before the line was typed belongs to an older one."""
     def bare(s: str) -> str:
         return re.sub(r"[\W_]+", "", s)
-    whole, own = bare(line), len(bare(line.rsplit(" still unread: ", 1)[0]))
-
-    def tail_on_top(s: str) -> bool:
-        return any(s.startswith(whole[k:]) for k in range(1, own - SCROLLED_MIN + 1))
-    return whole in bare(screen) or (tail_on_top(bare(screen)) and not tail_on_top(bare(before)))
+    whole, seen, old = bare(line), bare(screen), bare(before)
+    own = len(bare(line.rsplit(" still unread: ", 1)[0]))
+    return whole in seen or any(seen.startswith(whole[k:]) and whole[k:] not in old for k in range(1, own - SCROLLED_MIN + 1))
 
 
 def build(rows: list[dict], name: str, owner: str, shown: int = 0) -> tuple[str, list[int], int]:
