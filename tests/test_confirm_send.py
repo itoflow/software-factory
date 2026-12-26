@@ -37,8 +37,19 @@ def test_enter_is_pressed_again_only_while_the_line_is_held(monkeypatch, takes_a
             panes.type_line("s:w", LINE)
         assert e.value.code == 5
     else:
-        panes.type_line("s:w", LINE)
+        assert panes.type_line("s:w", LINE) is True
     assert keys == [LINE] + ["Enter"] * enters
+
+
+@pytest.mark.parametrize("screen,says", [(SENT, "sent to s:w"), (f"• ok\n> {LINE}\n\n{FOOT}", "cannot be read"), (None, "cannot be read")])
+def test_a_box_that_cannot_be_read_is_never_reported_as_sent(monkeypatch, capsys, screen, says):
+    keys = []
+    monkeypatch.setattr(panes.subprocess, "run", lambda args, **k: keys.append(args[-1]))
+    monkeypatch.setattr(panes.time, "sleep", lambda s: None)
+    monkeypatch.setattr(panes, "capture", lambda t: screen)
+    monkeypatch.setattr(panes, "safe_send", lambda t, x: panes.type_line(t, x))
+    assert panes.main_send(["s:w", LINE]) == 0
+    assert says in capsys.readouterr().out and keys.count("Enter") == 1
 
 
 def test_a_line_whose_start_scrolled_off_a_small_window_arrived():
@@ -48,6 +59,7 @@ def test_a_line_whose_start_scrolled_off_a_small_window_arrived():
     assert inline.arrived(line, screen)
     assert not inline.arrived(line, screen.replace("and stops", "and"))
     assert not inline.arrived(line, "⏺ something first\n" + screen)
+    assert not inline.arrived(line, screen, before=screen)     # an older message with the same ending was there already
 
 
 def test_the_pointer_every_line_ends_with_is_no_proof():

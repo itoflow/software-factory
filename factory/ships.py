@@ -93,8 +93,10 @@ class Git:
         return r.returncode, r.stdout.strip()
 
     def files_on(self, ref: str) -> list[str] | None:
-        if ref.startswith("origin/") and self._run("git", "fetch", "-q", "origin", ref[7:])[0]:
-            return None   # an old copy could still hold a folder that moved
+        # An old copy could still hold a folder that moved. The branch is named in full: a clone that follows only some
+        # branches would otherwise leave this one as it was.
+        if ref.startswith("origin/") and self._run("git", "fetch", "-q", "origin", f"+refs/heads/{ref[7:]}:refs/remotes/{ref}")[0]:
+            return None
         rc, out = self._run("git", "-c", "core.quotepath=off", "ls-tree", "-r", "--name-only", ref)
         return None if rc else out.splitlines()
 

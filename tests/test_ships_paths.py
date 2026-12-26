@@ -41,6 +41,7 @@ def test_the_files_are_read_from_a_fresh_copy_of_the_branch(tmp_path):
     (up / "old.txt").write_text("x")
     git(up, "add", "."), git(up, "commit", "-qm", "one")
     git(tmp_path, "clone", "-q", str(up), str(here))
+    git(here, "remote", "set-branches", "origin", "other")   # a clone that does not follow main
     git(up, "mv", "old.txt", "néw.txt"), git(up, "commit", "-qm", "two")
     assert ships.Git(str(here), "origin/main").files_on("origin/main") == ["néw.txt"]
     git(here, "remote", "set-url", "origin", str(tmp_path / "gone"))

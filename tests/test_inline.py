@@ -90,8 +90,8 @@ def factory(cfg, monkeypatch):
         # the pane once the line was typed and sent: a wrapped turn above an empty box
         after = staticmethod(lambda line: "❯ " + "\n  ".join(textwrap.wrap(line, 70)) + "\n" + IDLE_CLAUDE)
 
-        def nudge(self, at):
-            typed, screen = [], [IDLE_CLAUDE]
+        def nudge(self, at, before=IDLE_CLAUDE):
+            typed, screen = [], [before]
 
             def type_(target, line):
                 typed.append(line)
@@ -161,3 +161,12 @@ def test_a_second_nudge_shows_only_what_is_new(cfg, factory):
     line = factory.nudge(1000)[0]
     assert "«a new one»" in line and "zzz" not in line and "1 still unread" in line
     assert n not in factory.unread() and len(factory.unread()) == 1
+
+
+def test_an_older_message_with_the_same_ending_does_not_mark_the_new_one_read(cfg, factory):
+    ending = " Please rerun the integration suite and attach the result to the pull request."
+    n = bus.send(cfg.db, "builder", "The export job failed." + ending, sender="alice")
+    old = "\n".join(textwrap.wrap(ending, 39)[-2:]) + "»\n" + IDLE_CLAUDE
+    factory.after = lambda line: old           # nothing was typed: the old end of a message still tops the pane
+    factory.nudge(200, before=old)
+    assert factory.unread() == [n] and "NOT-SEEN" in "".join(factory.watcher.log)

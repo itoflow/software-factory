@@ -118,6 +118,7 @@ class Watcher:
         self.log: list[str] = []
         self._panes: dict[str, str | None] = {}
         self._pending_mail: list[tuple[str, str]] = []
+        self._before = ""   # the pane as it was when the last line was typed
         self._scrolls: set[str] = set()   # scrolls still open in this pass; a timer outside it is stale
         self._working: set[str] = set()   # owners of runs still working this pass
 
@@ -148,6 +149,7 @@ class Watcher:
             fresh = self.capture(target)   # the pane may have changed since the pass looked: a draft, a new turn
             if panes.state(fresh) != "idle":
                 return "its pane is no longer idle"
+            self._before = fresh or ""
             panes.safe_send(target, line, capture_fn=lambda _t: fresh, mode_fn=self.copy_mode, type_fn=self.send)
         except panes.Refused as e:
             return "its pane is scrolled back or shows a tmux picker" if e.code == 3 else e.message.splitlines()[0]
@@ -174,7 +176,8 @@ class Watcher:
                 screen = self.capture(target) or ""
             except (OSError, subprocess.SubprocessError):
                 continue
-            if panes.state(screen) in ("idle", "busy") and panes.empty_box(screen) and inline.arrived(line, panes.ANSI_RE.sub("", screen)):
+            if panes.state(screen) in ("idle", "busy") and panes.empty_box(screen) and inline.arrived(
+                    line, panes.ANSI_RE.sub("", screen), panes.ANSI_RE.sub("", self._before)):
                 return True
         return False
 
