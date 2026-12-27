@@ -129,3 +129,8 @@
 **What happened.** A dialog still open was repeated to the Router every 15 minutes. Five waiting panes cost it 110 messages, the same line for 14 hours.
 **Rule.** A pane left waiting is repeated ever less often. Its row stays on the owner's list the whole time.
 **Check.** `watch.dialog_realert_s` is a list of gaps, the last one repeating, with a test.
+
+### Standing work stopped and the owner found out first
+**What happened.** Work with no end date, such as a regular post and a test meant to run every day, stopped without anyone deciding so. No row fell due, and reports still named it as going on. In four days the owner had to bring it up five times.
+**Rule.** Read the day of the last real result from where the result is kept: the published post, the finished run, the merged change. Never from what someone wrote about it. Past its limit the owner of the work hears every day, and only a new result ends that.
+**Check.** `factory standing` in the sweep, with tests. A date that cannot be read is told the same way.

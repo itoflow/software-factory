@@ -56,10 +56,11 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `pauses.max_days` | `31` | The furthest ahead a parked row's date, or a pause's `--by`, may be. |
 | `lanes.weekday_hours`, `lanes.weekend_hours` | `24`, `48` | How long an objective's owner may go without reporting on it before `lanes` asks. |
 | `watches` | `[]` | `[[watches]]` entries for `liveness`: `name`, `owner`, `log`, `match` (text in the command line), optional `until` (UTC), `quiet_min` (default 45; 0 judges the process only) and `done` (a regex for a line meaning it finished). |
+| `standing` | `[]` | `[[standing]]` entries for `standing`: `name`, `owner`, optional `what` (what counts as a result), `days` (how many may pass without one) and `command` (read-only; the newest `YYYY-MM-DD` it prints is the last result). It runs in a shell, as you, so list only commands you would type yourself. |
 | `tracker.ask_words` | `60` | The attention view shows this many words of an ask, then where to read the rest. |
 | `digest.planner` | `planner` | Who gets the digest line. |
 | `digest.min_messages` | `3` | Fewer new messages (and no new pull requests): wait for the next pass. |
-| `digest.skip_senders` | watch, ship-check, promise, digest, lanes, liveness, pauses | Machine senders left out of the digest. |
+| `digest.skip_senders` | watch, ship-check, promise, digest, lanes, liveness, pauses, standing | Machine senders left out of the digest. |
 | `digest.prs` | `false` | Also list pull requests opened since the last pass (`gh pr list` in `ships.repo`). |
 | `traces.sources` | none | Read-only commands, `{name, command}`, that print one JSON array of the runs started in the last 2 x `{days}` days: `run`, `kind`, optional `runtime`, `week` (`this` or `prior`), and `traced: 1` on the runs whose trace the source could read and one number per counter or spread column. Optional: `aliases` (the run's other ids, such as a restarted segment's), `stale_copy: 1` (a row from an older copy, dropped when a newer row of the run exists), `group` (the machine or session that ran it) and `started` (epoch seconds). |
 | `traces.counters` | none | `NAME = {bad_at, by_source, caught_by, since}`: the section counts runs at or above `bad_at` (or the value in `by_source` for `source:kind`, then for `source`). A line with 3 or more hits from rows that carry `group` and `started` adds `top group-day X/N`. `caught_by` is `owner` or `digest`. |

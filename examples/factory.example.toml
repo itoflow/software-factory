@@ -190,6 +190,15 @@ weekend_hours = 48
 # quiet_min = 45                     # optional: 0 = it writes on a schedule, judge the process only
 # done = "FINISHED|GAVE UP"          # optional: a log line that means it finished on purpose
 
+# Work with no end date (factory standing). The command prints the day of the last real result; read it where the
+# result is kept, never from a report about it.
+# [[standing]]
+# name = "blog"
+# owner = "writer"
+# what = "a post published"
+# days = 14
+# command = "git -C ~/src/site log -1 --format=%cs origin/main -- posts"
+
 [digest]
 planner = "planner"             # who links findings across rows and threads
 min_messages = 3
