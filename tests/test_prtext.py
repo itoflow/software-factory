@@ -32,6 +32,19 @@ def test_a_link_a_reader_cannot_click_is_no_link(html):
     assert prtext.check("x", html + "<p>Issue: none, typo.</p>", CFG) == []
 
 
+def test_the_label_of_a_closed_fold_is_read_and_its_inside_is_not():
+    fold = "<details><summary>{}</summary><p>Round 9</p></details>"
+    assert prtext.check("x", GOOD + fold.format("For the checks"), CFG) == []
+    assert "Round 3" in prtext.check("x", GOOD + fold.format("Round 3 results"), CFG)[0]
+    assert "words" in prtext.check("x", GOOD + fold.format("word " * 60), CFG)[0]
+    assert prtext.check("x", GOOD + "<details><summary>More</summary>" + fold.format("Round 3 results") + "</details>", CFG) == []
+
+
+def test_no_issue_needs_its_reason_on_the_same_line():
+    assert "no link" in prtext.check("x", "<p>Issue: none</p>\n<p>The export now includes every row.</p>", CFG)[0]
+    assert "no link" in prtext.check("x", "<p>Issue: none<br>The export is whole.</p>", CFG)[0]
+
+
 def test_a_bad_setting_blocks_and_names_itself():
     for key in ("names", "link"):
         assert f"ships.description.{key} is not a valid" in prtext.check("x", GOOD, {**CFG, key: "["})[0]

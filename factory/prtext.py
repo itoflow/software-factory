@@ -3,7 +3,7 @@
 Checks ask for lines of proof, and agents answer each with a line, so the page grows into a log: a reviewer's fault
 list, commands, names of sessions and rounds. The person who merges it cannot find what changed. With
 ships.description set, 'ship ready' reads the page as the code host renders it and looks at what shows when it opens,
-so nothing inside a closed fold (<details>) counts:
+so of a closed fold (<details>) only its label counts:
 
 - words: at most this many;
 - names: a regular expression for your own names for work (batches, sessions, message numbers). Also read in the title;
@@ -19,12 +19,12 @@ import re
 from html.parser import HTMLParser
 
 WORD = re.compile(r"[A-Za-z0-9][\w.,'%/-]*")
-NO_ISSUE = re.compile(r"^\W*issue:\W*none\b\W*\w+", re.I | re.M)
+NO_ISSUE = re.compile(r"^[^\w\n]*issue:[^\w\n]*none\b[^\w\n]*\w+", re.I | re.M)   # the reason stands on the same line
 BLOCKS = {"p", "li", "tr", "br", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "summary", "div"}
 
 
 class Shown(HTMLParser):
-    """The text and links of a rendered page, without closed folds and code blocks' links (a fence holds no <a>)."""
+    """The text and links a rendered page shows when it opens: of a closed fold, only its label (<summary>)."""
 
     def __init__(self, html: str):
         super().__init__()
@@ -36,10 +36,12 @@ class Shown(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag == "details":
-            self.folds.append("open" not in attrs)
+            self.folds.append(["open" not in attrs] * 2)   # is it closed; is what comes next in it hidden
+        elif tag == "summary" and self.folds:
+            self.folds[-1][1] = False
         elif tag == "pre":
             self.code += 1
-        if not any(self.folds):
+        if self.shows():
             if tag == "a" and attrs.get("href"):
                 self.links.append(attrs["href"])
             if tag in BLOCKS:
@@ -50,11 +52,16 @@ class Shown(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "details" and self.folds:
             self.folds.pop()
+        elif tag == "summary" and self.folds:
+            self.folds[-1][1] = self.folds[-1][0]
         elif tag == "pre" and self.code:
             self.code -= 1
 
+    def shows(self):
+        return not any(hidden for _, hidden in self.folds)
+
     def handle_data(self, data):
-        if not any(self.folds):
+        if self.shows():
             self.parts.append(re.sub(r"(?m)^(\W*issue:)", r"code \1", data, flags=re.I) if self.code else data)
 
 
