@@ -84,3 +84,8 @@
 **What happened.** The owner questioned whether two agent-made draft pull requests were needed. Review then reached the same view, and the Router came back to ask whether to close them. The owner had to say no a second time.
 **Rule.** When the owner opposed an agent-made draft and review agrees, close it and report it in one line. Keep the ask for pull requests a person wrote, ones already approved, and ones where review disagrees with the owner.
 **Check.** Prompt rule in the Router skill.
+
+### An idea became work before anyone argued against it
+**What happened.** The owner dropped ideas in chat. One was a standing goal within a minute. Others were written up and handed back for the owner to choose.
+**Rule.** An idea gets a page with the case for it and the case against it, written under two different names and weighed against the product and the plans in place. Then the Router decides (drop, later, test or do), acts, and tells the owner what and why. What only the owner may decide stays with the owner.
+**Check.** With `ideas.enforce` on, `factory track` refuses a new `objective` row, or a row changed into one, until its [idea page](../../skills/factory-tracker/templates/idea.md) is filled and says test or do. It cannot check that the two names wrote the two cases. It is off by default.

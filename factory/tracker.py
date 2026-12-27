@@ -29,8 +29,10 @@ import shutil
 import sqlite3
 import sys
 import textwrap
+from pathlib import Path
 
 from . import config as cfgmod
+from . import ideagate
 from .timeutil import age, fmt, now, parse_ts, parse_when
 
 FIELDS = (
@@ -146,7 +148,21 @@ def park_days(cfg) -> int | None:
     return cfg["pauses"]["max_days"] if cfg["pauses"]["enforce"] else None
 
 
-def add(con, item_id: str, who: str, title: str, *, max_park_days: int | None = None, **fields) -> None:
+def idea_dir(cfg) -> Path | None:
+    return cfg.path("ideas") if cfg["ideas"]["enforce"] else None
+
+
+def check_objective(item_id: str, ideas: Path | None) -> None:
+    """With ideas.enforce on, a row becomes an objective only when its idea page lets work start. ideas None: no check."""
+    if ideas is None:
+        return
+    why = ideagate.check(ideas / f"{item_id}.md")
+    if why:
+        raise TrackerError(f"{item_id} cannot be an objective yet: {why}.", 2)
+
+
+def add(con, item_id: str, who: str, title: str, *, max_park_days: int | None = None, ideas: Path | None = None,
+        **fields) -> None:
     if find(con, item_id):
         raise TrackerError(f"{item_id} exists; use set")
     t = fmt(now())
@@ -157,6 +173,8 @@ def add(con, item_id: str, who: str, title: str, *, max_park_days: int | None = 
             vals[f] = val
     # Before the default below: a parked row's date has to be chosen.
     check_parked(con, vals["state"], vals.get("waits_on"), vals.get("next_check_utc"), max_park_days)
+    if vals["kind"] == "objective":
+        check_objective(item_id, ideas)
     vals.setdefault("next_check_utc", fmt(now() + dt.timedelta(hours=24)))
     vals.setdefault("last_heard_utc", t)
     cols = ["id", *vals, "created_utc", "updated_utc"]
@@ -165,9 +183,12 @@ def add(con, item_id: str, who: str, title: str, *, max_park_days: int | None = 
     log(con, item_id, who, f"added: {title}")
 
 
-def set_fields(con, item_id: str, who: str, changes: dict, note: str | None = None, max_park_days: int | None = None) -> str:
+def set_fields(con, item_id: str, who: str, changes: dict, note: str | None = None, max_park_days: int | None = None,
+               ideas: Path | None = None) -> str:
     row = get(con, item_id)
     clean = dict(check_value(k, v) for k, v in changes.items())
+    if clean.get("kind") == "objective" and row["kind"] != "objective":
+        check_objective(item_id, ideas)
     if clean.keys() & {"state", "waits_on", "next_check_utc"}:   # other edits of an old parked row pass
         after = {**dict(row), **clean}
         check_parked(con, after["state"], after["waits_on"], after["next_check_utc"], max_park_days)
@@ -449,7 +470,7 @@ def dispatch(a, con, cfg) -> None:
     if c == "add":
         fields = {k: getattr(a, k) for k in ("kind", "state", "owner", "waits_on", "link", "flag", "ask", "pick", "rank", "notes")}
         fields.update(due_utc=a.due, next_check_utc=a.next, tier=a.tier)
-        add(con, a.id, a.who, a.title, max_park_days=park_days(cfg), **fields)
+        add(con, a.id, a.who, a.title, max_park_days=park_days(cfg), ideas=idea_dir(cfg), **fields)
         print(f"added {a.id}")
     elif c == "set":
         pairs = {}
@@ -458,7 +479,7 @@ def dispatch(a, con, cfg) -> None:
                 raise TrackerError(f"expected field=value, got {pair!r}", 2)
             k, v = pair.split("=", 1)
             pairs[k] = v
-        print(f"set {a.id}: {set_fields(con, a.id, a.who, pairs, a.note, park_days(cfg))}")
+        print(f"set {a.id}: {set_fields(con, a.id, a.who, pairs, a.note, park_days(cfg), idea_dir(cfg))}")
     elif c == "heard":
         print(f"heard {a.id}; next check {heard(con, a.id, a.who, a.text, a.next, park_days(cfg))}")
     elif c == "checked":

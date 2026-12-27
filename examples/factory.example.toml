@@ -176,6 +176,9 @@ overdue_list_hours = 24         # the sweep lists promises this late for the Rou
 enforce = false                 # true: a parked row needs waits_on and a date ahead; the sweep says when a date passes
 max_days = 31                   # the furthest ahead that date may be
 
+[ideas]
+enforce = false                 # true: a row becomes an objective only from a filled idea page, ideas/<row id>.md
+
 [lanes]
 weekday_hours = 24              # an objective's owner reports on it at least this often
 weekend_hours = 48

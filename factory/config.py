@@ -42,6 +42,9 @@ DEFAULTS: dict = {
     # factory pauses. enforce: the tracker refuses a parked row without a reason (waits_on) and a date ahead, at most
     # max_days away, and 'factory sweep' tells owners and the Router when a date passes.
     "pauses": {"enforce": False, "max_days": 31},
+    # factory track: with enforce on, a row becomes an objective only when <home>/ideas/<row id>.md argues the idea for
+    # and against under two names and says test or do. See factory/ideagate.py.
+    "ideas": {"enforce": False},
     # factory lanes: an objective whose owner has not reported on it for this long gets one bus line a day.
     "lanes": {"weekday_hours": 24, "weekend_hours": 48},
     # factory liveness: overnight watch scripts, [[watches]] with name, owner, log, match, until, quiet_min, done.

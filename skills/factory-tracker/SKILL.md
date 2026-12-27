@@ -37,6 +37,10 @@ factory track show build-login
 - Kinds: build, run, ask, decision, gate, watch, cleanup, handover, objective, review.
   An `objective` row always shows on the owner's view with its age, so slow
   long-term work can't drop out of sight.
+- An idea from the owner is not yet an `objective`. Copy
+  [templates/idea.md](templates/idea.md) to `ideas/<row id>.md` in the factory
+  home and have a second name write the case against. The Router then decides,
+  acts, tells the owner what and why, and asks only what is theirs.
 
 ## Asks to the owner
 

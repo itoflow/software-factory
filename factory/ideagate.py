@@ -1,0 +1,38 @@
+"""Idea gate: a row becomes an objective only after its idea was argued for and against.
+
+An owner drops ideas in chat, and an idea can be a standing objective a minute later, before anyone argued against it.
+With ideas.enforce on, the tracker first asks for ideas/<row id>.md in the factory home: every heading of the template
+filled, one name for who thought it through, another for who argued against it, and a verdict of test or do.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+# The template's headings are the list of what a page must fill.
+TEMPLATE = Path(__file__).resolve().parent.parent / "skills" / "factory-tracker" / "templates" / "idea.md"
+PLACEHOLDER = re.compile(r"<[^<>\n]*>")
+
+
+def sections(text: str) -> dict[str, str]:
+    """Heading -> the text under it, for each '## ' heading."""
+    parts = re.split(r"^## +(.+?)[ \t]*$", text, flags=re.M)
+    return {head: body.strip() for head, body in zip(parts[1::2], parts[2::2], strict=True)}
+
+
+def check(page: Path) -> str | None:
+    """None when the idea's page lets work start; otherwise what is missing."""
+    if not page.is_file():
+        return f"there is no idea page, so copy {TEMPLATE} to {page} and fill it in"
+    text = PLACEHOLDER.sub("", page.read_text())
+    filled = sections(text)
+    empty = [head for head in sections(TEMPLATE.read_text()) if not filled.get(head)]
+    if empty:
+        return f"{page} has nothing under: {', '.join(empty)}"
+    found = [re.search(rf"^{label}:(.*)$", text, re.M) for label in ("Thought through by", "Case against by")]
+    names = [m.group(1).strip(" \t.,;").casefold() if m else "" for m in found]
+    if not all(names) or names[0] == names[1]:
+        return f"{page} needs two different names, after 'Thought through by:' and 'Case against by:'"
+    if not re.match(r"(test|do)\b", filled["Verdict"], re.I):
+        return f"the verdict in {page} does not begin with 'test' or 'do'"
+    return None

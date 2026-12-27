@@ -13,6 +13,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `TRACKER.md` | Rendered by `track render` and `sweep`. Don't edit. |
 | `briefs/` | Your briefs. `briefs/restart.md` is used by `threads start` for resumed threads. |
 | `charters/<name>.md` | A thread's standing mandate, put in its system prompt at every start and resume. |
+| `ideas/<row id>.md` | The page an idea needs before its row becomes an objective, with `ideas.enforce` on. |
 | `threads/<name>/prompt.md` | The header plus brief each thread was started with. |
 | `runs/<name>/` | One folder per run: `prompt.md`, `started`, `owner`, `kind`, `last.md`, and the watcher's marks `reported`, `fallback`. |
 | `watch_state.json`, `watch.heartbeat` | The watcher's memory and its last pass time. |
@@ -54,6 +55,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `promise.overdue_list_hours` | `24` | `promise` lists rows this late for the Router. |
 | `pauses.enforce` | `false` | `true`: the tracker refuses a parked row without a reason (`waits_on`) and a next check ahead, or one naming a pause that is not on, and `sweep` tells owners and the Router when a date passes (`pauses tell`). |
 | `pauses.max_days` | `31` | The furthest ahead a parked row's date, or a pause's `--by`, may be. |
+| `ideas.enforce` | `false` | `true`: the tracker refuses a new `objective` row, or a row changed into one, until `ideas/<row id>.md` in the factory home passes. Every heading of the [template](../../skills/factory-tracker/templates/idea.md) is filled (text in `<angle brackets>` does not count), `Thought through by:` and `Case against by:` name two different people or threads, and the verdict begins `test` or `do`. Rows that are already objectives stay as they are. |
 | `lanes.weekday_hours`, `lanes.weekend_hours` | `24`, `48` | How long an objective's owner may go without reporting on it before `lanes` asks. |
 | `watches` | `[]` | `[[watches]]` entries for `liveness`: `name`, `owner`, `log`, `match` (text in the command line), optional `until` (UTC), `quiet_min` (default 45; 0 judges the process only) and `done` (a regex for a line meaning it finished). |
 | `standing` | `[]` | `[[standing]]` entries for `standing`: `name` (its own for each entry), `owner`, optional `what` (what counts as a result), `days` (how many may pass without one) and `command` (read-only; the newest `YYYY-MM-DD` it prints is the last result). It runs in a shell, as you, so list only commands you would type yourself. |
