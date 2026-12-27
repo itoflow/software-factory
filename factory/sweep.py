@@ -5,7 +5,7 @@
 Prints one short report: disk, due rows, quiet rows, the owner's open asks,
 thread windows, unread mail, finished runs nobody read, promises past due
 (and their owners told, once a day), pauses and parked rows past their date (with pauses.enforce),
-objectives whose owner went quiet, overnight watches that stopped, ships owed, the cost line, and the script
+objectives whose owner went quiet, overnight watches and standing work that stopped, ships owed, the cost line, and the script
 lines bus.hold kept back. It stamps <home>/.last_full_scan only when every step ran and the report was
 written, and the attention view marks itself STALE when that stamp is old. So a skipped scan
 shows on the owner's screen instead of passing in silence.
@@ -86,8 +86,10 @@ def run(cfg, ships: bool = True, cost: bool = True) -> tuple[list[str], bool]:
             ok = False
     from . import lanes as lanesmod
     from . import liveness as livenessmod
+    from . import standing as standingmod
     for title, mod in (("objectives (owner silent past the limit: one line a day)", lanesmod),
-                       ("overnight watches (log quiet or process gone: one line a day)", livenessmod)):
+                       ("overnight watches (log quiet or process gone: one line a day)", livenessmod),
+                       ("standing work (last real result past its limit: one line a day)", standingmod)):
         try:
             out.append(f"== {title}:")
             out += ["   " + x for x in mod.check(cfg)[:20]]

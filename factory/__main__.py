@@ -19,6 +19,7 @@
   factory pauses ...       a pause names what ends it: start, end, list, tell
   factory lanes            objectives whose owner has not reported on them: one line a day
   factory liveness         overnight watch scripts whose log went quiet or whose process is gone
+  factory standing         work with no end date whose last real result is too old: one line a day
   factory digest           hand new bus traffic and pull requests to the Planner
   factory traces           agent runs over a waste threshold (the digest adds them)
   factory cost             token use per session, and wasteful patterns
@@ -132,6 +133,8 @@ def main(argv=None) -> int:
         from .lanes import main as m
     elif cmd == "liveness":
         from .liveness import main as m
+    elif cmd == "standing":
+        from .standing import main as m
     elif cmd == "digest":
         from .digest import main as m
     elif cmd == "traces":
