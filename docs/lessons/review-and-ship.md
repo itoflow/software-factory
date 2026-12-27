@@ -290,6 +290,11 @@
 **Rule.** An ask stays open until it is on the owner's list or has a written reason to wait. A reply does neither.
 **Check.** `ships.open_unasked_after_hours`: `factory ship unasked --notify` names each undecided pull request again, and opens an old ask by itself. `factory ship hold` writes the reason, for one head and a few days.
 
+### The description was written for the checks
+**What happened.** Each check asked for one more line of proof in the pull request's text, and nobody had said where the lines go. Descriptions grew to thousands of words of fault lists, commands and the agents' own names for their batches and sessions. The owner opened one and could not tell what it did, nor find its issue.
+**Rule.** The page is for a person who knows nothing of the agents' work: the issue link, what was wrong, what changes, how you know, what is not proven. Proof for the checks is folded.
+**Check.** `ships.description`: `factory ship ready` blocks too many visible words, your own names for work, and a missing link. It reads folded proof as before.
+
 ### "Clean" was dated
 **What happened.** The base branch gained new checks. Pull requests that broke them still showed as clean, because the code host had judged them before the base moved.
 **Rule.** "Clean" holds for the base it was judged against. Before a merge ask, try the merge with today's base.
