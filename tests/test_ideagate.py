@@ -66,18 +66,25 @@ def test_a_page_that_does_not_let_work_start_is_refused(gated, capsys, page, why
     assert why in capsys.readouterr().err
 
 
-def test_a_list_with_only_a_placeholder_is_empty_and_closing_hashes_are_fine(gated, capsys):
+@pytest.mark.parametrize("case", ["- <case against>", "1. <case against>", "_<case against>_"])
+def test_a_placeholder_with_marks_around_it_is_still_empty(gated, capsys, case):
     write_page(gated)
     page = gated.path("ideas", "goal.md")
-    page.write_text(page.read_text().replace("## The case against\n\nWritten.", "## The case against ##\n\n- <case against>"))
+    page.write_text(page.read_text().replace("## The case against\n\nWritten.", f"## The case against\n\n{case}"))
     assert add_goal(gated) == 2
     assert "has nothing under: The case against." in capsys.readouterr().err
-    page.write_text(page.read_text().replace("- <case against>", "- Too early."))
+
+
+def test_a_case_may_open_with_a_quoted_heading(gated):
+    write_page(gated)
+    page = gated.path("ideas", "goal.md")
+    quoted = "##\tThe case against ##\n\n```\n## Existing review\n```\nToo early."
+    page.write_text(page.read_text().replace("## The case against\n\nWritten.", quoted))
     assert add_goal(gated) == 0
 
 
 def test_the_template_has_the_headings_the_gate_reads():
-    assert tuple(ideagate.sections(TEMPLATE.read_text())) == ideagate.HEADS
+    assert tuple(re.findall(r"^## (.+)$", TEMPLATE.read_text(), re.M)) == ideagate.HEADS
 
 
 def test_a_good_page_lets_the_goal_in(gated):

@@ -15,8 +15,8 @@ PLACEHOLDER = re.compile(r"<[^<>\n]*>")
 
 
 def sections(text: str) -> dict[str, str]:
-    """Heading -> the text under it, for each '## ' heading."""
-    parts = re.split(r"^## +(.+?)[ \t]*#*[ \t]*$", text, flags=re.M)
+    """Heading -> the text under it, for the headings above. Any other heading, a quoted one too, is part of the text."""
+    parts = re.split(rf"^##[ \t]+({'|'.join(map(re.escape, HEADS))})[ \t]*#*[ \t]*$", text, flags=re.M)
     return {head: body.strip() for head, body in zip(parts[1::2], parts[2::2], strict=True)}
 
 
@@ -26,7 +26,7 @@ def check(page: Path) -> str | None:
         return f"there is no idea page, so copy skills/factory-tracker/templates/idea.md from the software-factory repo to {page} and fill it in"
     text = PLACEHOLDER.sub("", page.read_text())
     filled = sections(text)
-    empty = [head for head in HEADS if not re.search(r"\w", filled.get(head, ""))]
+    empty = [head for head in HEADS if not re.search(r"[^\W\d_]", filled.get(head, ""))]   # no letter, no text
     if empty:
         return f"{page} has nothing under: {', '.join(empty)}"
     found = [re.search(rf"^{label}:(.*)$", text, re.M) for label in ("Thought through by", "Case against by")]
