@@ -1,8 +1,11 @@
 import re
+from pathlib import Path
 
 import pytest
 
 from factory import ideagate, tracker
+
+TEMPLATE = Path(__file__).resolve().parents[1] / "skills" / "factory-tracker" / "templates" / "idea.md"
 
 
 @pytest.fixture
@@ -22,7 +25,7 @@ def add_goal(cfg):
 def write_page(cfg, text=None, by="planner", against="reviewer", verdict="test: one thread for a week"):
     """The template, copied and filled the way a user would, unless text is given."""
     if text is None:
-        text = ideagate.TEMPLATE.read_text().replace("<name>", by).replace("<another name>", against)
+        text = TEMPLATE.read_text().replace("<name>", by).replace("<another name>", against)
         above = text.split("## Verdict")[0]
         text = re.sub(r"^<.*>$", "Written.", above, flags=re.M) + f"## Verdict\n\n{verdict}\n"
     cfg.path("ideas").mkdir(exist_ok=True)
@@ -45,7 +48,7 @@ def test_a_goal_with_no_page_is_refused(gated, capsys):
 
 
 def test_a_copied_template_counts_as_empty(gated, capsys):
-    write_page(gated, ideagate.TEMPLATE.read_text())
+    write_page(gated, TEMPLATE.read_text())
     assert add_goal(gated) == 2
     err = capsys.readouterr().err
     assert "has nothing under: The owner's words, The case for," in err and "Verdict" in err
@@ -55,12 +58,26 @@ def test_a_copied_template_counts_as_empty(gated, capsys):
     ({"against": "Planner."}, "two different names"),
     ({"against": "<another name>"}, "two different names"),
     ({"verdict": "later: after the release"}, "does not begin with 'test' or 'do'"),
-    ({"verdict": "Do not build this"}, "does not begin with 'test' or 'do'"),
+    ({"verdict": "**Do** not build this"}, "does not begin with 'test' or 'do'"),
 ])
 def test_a_page_that_does_not_let_work_start_is_refused(gated, capsys, page, why):
     write_page(gated, **page)
     assert add_goal(gated) == 2
     assert why in capsys.readouterr().err
+
+
+def test_a_list_with_only_a_placeholder_is_empty_and_closing_hashes_are_fine(gated, capsys):
+    write_page(gated)
+    page = gated.path("ideas", "goal.md")
+    page.write_text(page.read_text().replace("## The case against\n\nWritten.", "## The case against ##\n\n- <case against>"))
+    assert add_goal(gated) == 2
+    assert "has nothing under: The case against." in capsys.readouterr().err
+    page.write_text(page.read_text().replace("- <case against>", "- Too early."))
+    assert add_goal(gated) == 0
+
+
+def test_the_template_has_the_headings_the_gate_reads():
+    assert tuple(ideagate.sections(TEMPLATE.read_text())) == ideagate.HEADS
 
 
 def test_a_good_page_lets_the_goal_in(gated):

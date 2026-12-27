@@ -9,30 +9,30 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-# The template's headings are the list of what a page must fill.
-TEMPLATE = Path(__file__).resolve().parent.parent / "skills" / "factory-tracker" / "templates" / "idea.md"
+# What a page must fill: the headings of skills/factory-tracker/templates/idea.md, which an installed package leaves out.
+HEADS = ("The owner's words", "The case for", "What exists already", "The case against", "The smallest test", "What it displaces", "Verdict")
 PLACEHOLDER = re.compile(r"<[^<>\n]*>")
 
 
 def sections(text: str) -> dict[str, str]:
     """Heading -> the text under it, for each '## ' heading."""
-    parts = re.split(r"^## +(.+?)[ \t]*$", text, flags=re.M)
+    parts = re.split(r"^## +(.+?)[ \t]*#*[ \t]*$", text, flags=re.M)
     return {head: body.strip() for head, body in zip(parts[1::2], parts[2::2], strict=True)}
 
 
 def check(page: Path) -> str | None:
     """None when the idea's page lets work start; otherwise what is missing."""
     if not page.is_file():
-        return f"there is no idea page, so copy {TEMPLATE} to {page} and fill it in"
+        return f"there is no idea page, so copy skills/factory-tracker/templates/idea.md from the software-factory repo to {page} and fill it in"
     text = PLACEHOLDER.sub("", page.read_text())
     filled = sections(text)
-    empty = [head for head in sections(TEMPLATE.read_text()) if not filled.get(head)]
+    empty = [head for head in HEADS if not re.search(r"\w", filled.get(head, ""))]
     if empty:
         return f"{page} has nothing under: {', '.join(empty)}"
     found = [re.search(rf"^{label}:(.*)$", text, re.M) for label in ("Thought through by", "Case against by")]
     names = [m.group(1).strip(" \t.,;").casefold() if m else "" for m in found]
     if not all(names) or names[0] == names[1]:
         return f"{page} needs two different names, after 'Thought through by:' and 'Case against by:'"
-    if not re.match(r"[*_]*(test|do)\b(?!\s+not\b)", filled["Verdict"], re.I):
+    if not re.match(r"(test|do)\b(?!\s+not\b)", re.sub(r"[*_]", "", filled["Verdict"]), re.I):
         return f"the verdict in {page} does not begin with 'test' or 'do'"
     return None
