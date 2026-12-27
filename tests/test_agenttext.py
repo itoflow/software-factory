@@ -99,12 +99,10 @@ data = json.load(open(os.environ["FAKE_GH_DATA"]))
 if a[:2] == ["repo", "view"]:
     print("acme/widgets")
 elif a[:2] == ["api", "graphql"]:
-    print(json.dumps({"data": {"repository": {"pullRequest": {"headRefOid": "a" * 40, "baseRefName": "main",
+    print(json.dumps({"data": {"repository": {"pullRequest": {"body": data["body"], "headRefOid": "a" * 40, "baseRefName": "main",
           "isDraft": False, "mergeStateStatus": "CLEAN", "reviewThreads": {"nodes": []}}}}}))
 elif a[:2] == ["pr", "checks"]:
     print("[]")
-elif a[:2] == ["pr", "view"]:
-    print(json.dumps({"body": data["body"]}))
 elif a[0] == "api" and "--paginate" in a:
     if "-q" in a:
         print("\n".join(x["filename"] for x in data["files"]))

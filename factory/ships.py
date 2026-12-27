@@ -16,7 +16,8 @@ through release, launch and the watch after; the Router is only the default.
 'ready N' prints what "merge-ready" must show for pull request N: not a draft,
 no unresolved review threads, no failing or running checks, no conflicts. With
 ships.agent_text_paths set, it also checks the agent text the PR adds (see agenttext.py). With ships.size set, it prints
-the PR's line split and blocks a large one without a subtraction pass (see size.py).
+the PR's line split and blocks a large one without a subtraction pass (see size.py). With ships.description set, it
+blocks a description a person cannot read (see prtext.py).
 
   factory ship add ID --title T --prs 12,13 --owner NAME --after-release "turn on the flag" --watch "daily users > 0"
   factory ship set ID [--prs 12,14] [--after-release ..] [--watch ..] [--title ..] [--owner ..]
@@ -48,7 +49,7 @@ import sys
 import tempfile
 import time
 
-from . import agenttext, inherited, proof, size, terms, tracker
+from . import agenttext, inherited, proof, prtext, size, terms, tracker
 from . import config as cfgmod
 from .preready import findings
 from .proof import local_only
@@ -98,7 +99,7 @@ class Git:
     def ready(self, number: str, patches: bool = False, reads: int = 4, wait_s: float = 15,
               known: dict | None = None) -> dict | None:
         q = ("query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){"
-             "state mergeable headRefOid baseRefName isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
+             "state title body bodyHTML mergeable headRefOid baseRefName isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
         repo = self.slug()
         if not repo:
             return None
@@ -116,8 +117,6 @@ class Git:
         _, cj = self._run("gh", "pr", "checks", number, "--json", "name,bucket,link")
         cks = json.loads(cj or "[]")
         checks = json.dumps([c["bucket"] for c in cks])
-        _, view = self._run("gh", "pr", "view", number, "--json", "body")
-        v = json.loads(view or "{}")
         file_list = self.pr_files(number)
         if file_list is None:
             return None
@@ -134,7 +133,7 @@ class Git:
                 "state": pr.get("state", "OPEN"), "mergeable": pr.get("mergeable", ""),
                 "open_threads": sum(not t["isResolved"] for t in pr["reviewThreads"]["nodes"]),
                 "checks": json.loads(checks or "[]"), "runs": cks, "inherited": found,
-                "files": file_list, "body": v.get("body") or ""}
+                "files": file_list, "title": pr.get("title") or "", "body": pr.get("body") or "", "body_html": pr.get("bodyHTML") or ""}
 
     def try_merge(self, number: str, base: str, command: str, strip: str = "") -> list[str]:
         """Merge the pull request's head with today's base, apart from any checkout, and run command in the merged
@@ -369,6 +368,8 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     if proof_cfg:
         lines += (proof.check(d.get("files", []), d.get("body", ""), proof_cfg)
                   + proof.borrowed(number, d.get("body", ""), proof_cfg, shots_dir=shots_dir))
+    if proof_cfg and proof_cfg.get("description"):
+        lines += prtext.check(d.get("title", ""), d.get("body_html", ""), proof_cfg["description"])
     if proof_cfg and proof_cfg.get("size"):
         lines += size.check(d.get("patches", []), d.get("body", ""), proof_cfg["size"])
     if proof_cfg and proof_cfg.get("terms"):
