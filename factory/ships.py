@@ -99,7 +99,7 @@ class Git:
     def ready(self, number: str, patches: bool = False, reads: int = 4, wait_s: float = 15,
               known: dict | None = None) -> dict | None:
         q = ("query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){"
-             "state mergeable headRefOid baseRefName isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
+             "state title body bodyHTML mergeable headRefOid baseRefName isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
         repo = self.slug()
         if not repo:
             return None
@@ -117,8 +117,6 @@ class Git:
         _, cj = self._run("gh", "pr", "checks", number, "--json", "name,bucket,link")
         cks = json.loads(cj or "[]")
         checks = json.dumps([c["bucket"] for c in cks])
-        _, view = self._run("gh", "pr", "view", number, "--json", "title,body")
-        v = json.loads(view or "{}")
         file_list = self.pr_files(number)
         if file_list is None:
             return None
@@ -135,7 +133,7 @@ class Git:
                 "state": pr.get("state", "OPEN"), "mergeable": pr.get("mergeable", ""),
                 "open_threads": sum(not t["isResolved"] for t in pr["reviewThreads"]["nodes"]),
                 "checks": json.loads(checks or "[]"), "runs": cks, "inherited": found,
-                "files": file_list, "title": v.get("title") or "", "body": v.get("body") or ""}
+                "files": file_list, "title": pr.get("title") or "", "body": pr.get("body") or "", "body_html": pr.get("bodyHTML") or ""}
 
     def try_merge(self, number: str, base: str, command: str, strip: str = "") -> list[str]:
         """Merge the pull request's head with today's base, apart from any checkout, and run command in the merged
@@ -371,7 +369,7 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
         lines += (proof.check(d.get("files", []), d.get("body", ""), proof_cfg)
                   + proof.borrowed(number, d.get("body", ""), proof_cfg, shots_dir=shots_dir))
     if proof_cfg and proof_cfg.get("description"):
-        lines += prtext.check(d.get("title", ""), d.get("body", ""), proof_cfg["description"])
+        lines += prtext.check(d.get("title", ""), d.get("body_html", ""), proof_cfg["description"])
     if proof_cfg and proof_cfg.get("size"):
         lines += size.check(d.get("patches", []), d.get("body", ""), proof_cfg["size"])
     if proof_cfg and proof_cfg.get("terms"):
