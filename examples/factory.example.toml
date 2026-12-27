@@ -195,9 +195,9 @@ weekend_hours = 48
 # [[standing]]
 # name = "blog"
 # owner = "writer"
-# what = "a post published"
+# what = "a post on the public site"
 # days = 14
-# command = "git -C ~/src/site log -1 --format=%cs origin/main -- posts"
+# command = "curl -fsS https://blog.example.com/atom.xml"   # the newest YYYY-MM-DD it prints counts; a clone nobody fetches shows old ones
 
 [digest]
 planner = "planner"             # who links findings across rows and threads

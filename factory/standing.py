@@ -5,22 +5,19 @@ report that says it goes on is taken for a result. Each [[standing]] entry in fa
 prints the day of the last result, and how many days may pass without a new one. Past that the owner gets one bus line a
 UTC day until there is a new result, not until someone answers. An answer changes nothing; a result does.
 
-The newest YYYY-MM-DD the command prints counts. A command that fails, prints no date or prints one still to come is a
-fault of its own and is told the same way, never read as "fine". End a pipe with a command that prints nothing when it
+The newest YYYY-MM-DD the command prints counts, up to one day ahead of UTC (local days). A command that fails, prints no
+date or prints a later one is a fault of its own and is told the same way, never read as "fine". Ask where the result
+itself is kept: a clone nobody fetches shows old results for ever. End a pipe with a command that prints nothing when it
 is given nothing: the shell reports only the last command's failure.
 
   factory standing [--dry-run]
 
-  [[standing]]
-  name = "blog"
-  owner = "writer"
-  what = "a post published"
-  days = 14
-  command = "git -C ~/src/site log -1 --format=%cs origin/main -- posts"
+examples/factory.example.toml has an entry to copy.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import os
 import re
@@ -52,8 +49,10 @@ def run(command: str) -> subprocess.CompletedProcess:
     try:
         out, _ = p.communicate(timeout=TIMEOUT_S)
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
-        p.communicate()
+        with contextlib.suppress(OSError):   # it may be gone already
+            os.killpg(p.pid, signal.SIGKILL)
+        with contextlib.suppress(subprocess.TimeoutExpired):   # a child that left the group can keep the pipe open
+            p.communicate(timeout=5)
         raise
     return subprocess.CompletedProcess(command, p.returncode, out)
 
@@ -61,7 +60,7 @@ def run(command: str) -> subprocess.CompletedProcess:
 def problem(w: dict, today: dt.date) -> str | None:
     """Why this work counts as stopped, or None while its last result is recent enough. It never repeats what the command
     printed: that can hold anything."""
-    if not w.get("command") or not isinstance(w.get("days"), int):
+    if not isinstance(w.get("command"), str) or not w["command"] or not isinstance(w.get("days"), int):
         return "its [[standing]] entry needs a command and a whole number of days"
     try:
         r = run(w["command"])
@@ -78,16 +77,26 @@ def problem(w: dict, today: dt.date) -> str | None:
     return f"last on {last}, {age} days ago; its limit is {w['days']}" if age > w["days"] else None
 
 
+def tell(cfg, to: str, tag: str, text: str, t: dt.datetime, dry: bool) -> bool:
+    """Send it unless today's line for this work went out. Both under one write lock, so two checks at once send one."""
+    con = bus.connect(cfg.db)
+    try:
+        with con:
+            con.execute("BEGIN IMMEDIATE")
+            if con.execute("SELECT 1 FROM messages WHERE sender=? AND at_utc >= ? AND instr(text, ?)", (WHO, fmt(t)[:10], tag)).fetchone():
+                return False
+            if not dry:
+                bus.post(con, to, text, WHO, max_chars=cfg["bus"]["max_chars"], at=t)
+            return True
+    finally:
+        con.close()
+
+
 def check(cfg, dry: bool = False, at: dt.datetime | None = None) -> list[str]:
     t = at or now()
     work = cfg.get("standing") or []
     if not work:
         return ["standing work: none listed"]
-    con = bus.connect(cfg.db)
-    try:
-        sent_today = [r[0] for r in con.execute("SELECT text FROM messages WHERE sender=? AND at_utc >= ?", (WHO, fmt(t)[:10]))]
-    finally:
-        con.close()
     router = cfg["router"]["name"]
     out, stopped = [], 0
     for w in work:
@@ -97,19 +106,17 @@ def check(cfg, dry: bool = False, at: dt.datetime | None = None) -> list[str]:
         stopped += 1
         name, owner = w.get("name") or "(no name)", w.get("owner") or router
         out.append(f"   STOPPED {name} ({owner}): {why}")
-        tag = f"[standing:{name}]"
-        if any(tag in text for text in sent_today):
-            continue
         to, lead = owner, ""
         try:
             bus.check_recipient(cfg, owner)
         except bus.BusError:
             to, lead = router, f"(for {owner}, who has no mailbox) "
         what = f" ({w['what']})" if w.get("what") else ""
-        if not dry:
-            bus.send(cfg.db, to, f"{lead}{tag} standing work of yours has stopped{what}: {why}. Start it again, or tell {router} "
-                     "what stands in its way. This comes daily until there is a new result.", WHO, at=t)
-        out.append(f"   {'WOULD TELL' if dry else 'TOLD'} {to}")
+        tag = f"[standing:{name}]"
+        text = (f"{lead}{tag} standing work of yours has stopped{what}: {why}. Start it again, or tell {router} "
+                "what stands in its way. This comes daily until there is a new result.")
+        if tell(cfg, to, tag, text, t, dry):
+            out.append(f"   {'WOULD TELL' if dry else 'TOLD'} {to}")
     return [f"standing work: {len(work)} listed, {stopped} stopped", *out]
 
 
