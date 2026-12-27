@@ -66,21 +66,26 @@ def test_a_page_that_does_not_let_work_start_is_refused(gated, capsys, page, why
     assert why in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("case", ["- <case against>", "1. <case against>", "_<case against>_"])
-def test_a_placeholder_with_marks_around_it_is_still_empty(gated, capsys, case):
-    write_page(gated)
-    page = gated.path("ideas", "goal.md")
-    page.write_text(page.read_text().replace("## The case against\n\nWritten.", f"## The case against\n\n{case}"))
-    assert add_goal(gated) == 2
-    assert "has nothing under: The case against." in capsys.readouterr().err
+EMPTY, FILLED = 2, 0
 
 
-def test_a_case_may_open_with_a_quoted_heading(gated):
+@pytest.mark.parametrize("section, result", [
+    ("## The case against\n\n- <case against>", EMPTY),
+    ("## The case against\n\n1. <case against>", EMPTY),
+    ("## The case against\n\n_<case against>_", EMPTY),
+    ("## The case against\n\n<case against>\n\n## References\n\nA paper.", EMPTY),
+    ("## The case against ##\n\nToo early.", FILLED),
+    ("##\tThe case against\n\nToo early.", FILLED),
+    ("## The case against\n\n### Cost\n\nToo early.", FILLED),
+    ("## The case against\n\n```\n## Existing review\n```\nToo early.", FILLED),
+    ("## The case against\n\n```\n## What exists already\n```\nToo early.", FILLED),
+])
+def test_what_counts_as_a_written_case(gated, capsys, section, result):
     write_page(gated)
     page = gated.path("ideas", "goal.md")
-    quoted = "##\tThe case against ##\n\n```\n## Existing review\n```\nToo early."
-    page.write_text(page.read_text().replace("## The case against\n\nWritten.", quoted))
-    assert add_goal(gated) == 0
+    page.write_text(page.read_text().replace("## The case against\n\nWritten.", section))
+    assert add_goal(gated) == result
+    assert ("has nothing under: The case against." in capsys.readouterr().err) == (result == EMPTY)
 
 
 def test_the_template_has_the_headings_the_gate_reads():

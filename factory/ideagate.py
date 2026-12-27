@@ -12,11 +12,13 @@ from pathlib import Path
 # What a page must fill: the headings of skills/factory-tracker/templates/idea.md, which an installed package leaves out.
 HEADS = ("The owner's words", "The case for", "What exists already", "The case against", "The smallest test", "What it displaces", "Verdict")
 PLACEHOLDER = re.compile(r"<[^<>\n]*>")
+FENCE = re.compile(r"^(```+|~~~+).*?^\1[ \t]*$", re.M | re.S)
 
 
 def sections(text: str) -> dict[str, str]:
-    """Heading -> the text under it, for the headings above. Any other heading, a quoted one too, is part of the text."""
-    parts = re.split(rf"^##[ \t]+({'|'.join(map(re.escape, HEADS))})[ \t]*#*[ \t]*$", text, flags=re.M)
+    """Heading -> the text under it, for each '## ' heading outside a fenced quote."""
+    text = FENCE.sub("quoted", text)
+    parts = re.split(r"^##[ \t]+(.+?)[ \t]*#*[ \t]*$", text, flags=re.M)
     return {head: body.strip() for head, body in zip(parts[1::2], parts[2::2], strict=True)}
 
 
