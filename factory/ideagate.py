@@ -33,6 +33,6 @@ def check(page: Path) -> str | None:
     names = [m.group(1).strip(" \t.,;").casefold() if m else "" for m in found]
     if not all(names) or names[0] == names[1]:
         return f"{page} needs two different names, after 'Thought through by:' and 'Case against by:'"
-    if not re.match(r"(test|do)\b", filled["Verdict"], re.I):
+    if not re.match(r"[*_]*(test|do)\b(?!\s+not\b)", filled["Verdict"], re.I):
         return f"the verdict in {page} does not begin with 'test' or 'do'"
     return None

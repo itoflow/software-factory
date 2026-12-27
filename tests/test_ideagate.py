@@ -55,6 +55,7 @@ def test_a_copied_template_counts_as_empty(gated, capsys):
     ({"against": "Planner."}, "two different names"),
     ({"against": "<another name>"}, "two different names"),
     ({"verdict": "later: after the release"}, "does not begin with 'test' or 'do'"),
+    ({"verdict": "Do not build this"}, "does not begin with 'test' or 'do'"),
 ])
 def test_a_page_that_does_not_let_work_start_is_refused(gated, capsys, page, why):
     write_page(gated, **page)
@@ -63,7 +64,7 @@ def test_a_page_that_does_not_let_work_start_is_refused(gated, capsys, page, why
 
 
 def test_a_good_page_lets_the_goal_in(gated):
-    write_page(gated, verdict="Do, starting Monday.")
+    write_page(gated, verdict="**Do**, starting Monday.")
     assert add_goal(gated) == 0
     assert kind(gated) == "objective"
 
