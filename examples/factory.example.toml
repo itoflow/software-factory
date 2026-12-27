@@ -197,7 +197,8 @@ weekend_hours = 48
 # owner = "writer"
 # what = "a post on the public site"
 # days = 14
-# command = "curl -fsS https://blog.example.com/atom.xml"   # the newest YYYY-MM-DD it prints counts; a clone nobody fetches shows old ones
+# command = "curl -fsS https://blog.example.com/atom.xml | grep -o '<published>[^<]*'"
+# The newest YYYY-MM-DD it prints counts, so print only days of results: a feed's <updated> also moves on an edit.
 
 [digest]
 planner = "planner"             # who links findings across rows and threads

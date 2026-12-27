@@ -56,7 +56,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `pauses.max_days` | `31` | The furthest ahead a parked row's date, or a pause's `--by`, may be. |
 | `lanes.weekday_hours`, `lanes.weekend_hours` | `24`, `48` | How long an objective's owner may go without reporting on it before `lanes` asks. |
 | `watches` | `[]` | `[[watches]]` entries for `liveness`: `name`, `owner`, `log`, `match` (text in the command line), optional `until` (UTC), `quiet_min` (default 45; 0 judges the process only) and `done` (a regex for a line meaning it finished). |
-| `standing` | `[]` | `[[standing]]` entries for `standing`: `name`, `owner`, optional `what` (what counts as a result), `days` (how many may pass without one) and `command` (read-only; the newest `YYYY-MM-DD` it prints is the last result). It runs in a shell, as you, so list only commands you would type yourself. |
+| `standing` | `[]` | `[[standing]]` entries for `standing`: `name` (its own for each entry), `owner`, optional `what` (what counts as a result), `days` (how many may pass without one) and `command` (read-only; the newest `YYYY-MM-DD` it prints is the last result). It runs in a shell, as you, so list only commands you would type yourself. |
 | `tracker.ask_words` | `60` | The attention view shows this many words of an ask, then where to read the rest. |
 | `digest.planner` | `planner` | Who gets the digest line. |
 | `digest.min_messages` | `3` | Fewer new messages (and no new pull requests): wait for the next pass. |
