@@ -304,3 +304,8 @@
 **What happened.** A check ran a repo's own tool on a merged tree. When the tool itself failed, the result had to mean something, and "fails" would have blamed a sound change while "fits" would have passed an untested one.
 **Rule.** A tool that fails says "not checked". It never says "failed", and never "fine".
 **Check.** `factory ship ready` blocks on exit 1 of `ships.try_merge_command` only; any other failure prints `not checked`.
+
+### A check its author could not clear
+**What happened.** Every change needed a read by an outside model on its exact code, and after three reads only the Router could let it through. The read caught real faults. It also ran again whenever a pull request gained a commit: of 14 reads made again after a pass, seven had no product line changed and all seven passed again. Ten pull requests in two days waited for the Router's word. The owner's view: it is easy to engineer around an agent's failure instead of giving the agent the means to fix itself.
+**Rule.** Trust the agent until real runs show it gets something wrong or does not report it. Then ask first what it lacked (a tool, a fact, a clear error) and give it that. A watcher, guard or gate comes last, with the counts that call for it, and never one that stops an agent for something it did not do or that the agent cannot clear. Go back over the checks you have the same way: count what each one caught and what it stopped for nothing.
+**Check.** The review bar's "Thin harness". No script: a check on checks would be one more.
