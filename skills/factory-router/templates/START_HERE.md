@@ -44,7 +44,7 @@ A promise with no due time is a bug: set one.
 ## Engineering bar
 
 - **Craft over volume:** AI makes it cheap to ship more; the aim is better. Judge every pull request, design, review and agent-trace study on craft, reuse, subtraction and how the product feels. Passing CI and pull-request count are not quality: a bloated diff, a duplicated concept, a clumsy flow or filler prose is a defect.
-- **Thin harness:** trust the agent and give it the means to fix itself. Add no check on its work without real runs that show the need, and none it cannot clear. Safety and approval checks stay.
+- **Thin harness:** when an agent slips, first give it what it lacked (a tool, a fact, a clear error). Add a new automatic check on its work only when real runs show that was not enough. Safety checks, approvals and independent reviews stay.
 - **Property-based testing:** for mathematical and state invariants (conservation, caching, conversions, calendars), pair example tests with property-based tests (e.g. Hypothesis or fast-check).
 - **Clean deletions:** remove dead code, flags, and prose outright — zero negative tombstones ("removed X", "do not use old Y" comments, or unused stubs).
 - **End-to-end caller/assembler verification:** prove fixes through the real caller/assembler path, not only hand-stamped mid-layer fixtures.
