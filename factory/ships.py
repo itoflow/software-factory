@@ -572,7 +572,8 @@ def missing_lines(lines: list[str], text: str) -> list[str]:
         def plain(words: str) -> str:
             return " ".join(re.sub(r"#(?=\d)", "", words).split())
 
-        missing += [ln for ln in lines if ln.startswith(realrun.PREFIX) and plain(ln).rstrip(".") not in plain(text)]
+        missing += [ln for ln in lines if ln.startswith(realrun.PREFIX)
+                    and not re.search(re.escape(plain(ln).rstrip(".")) + r"\. \S+ asked on \d{4}-", plain(text))]
     return missing
 
 

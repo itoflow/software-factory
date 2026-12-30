@@ -137,11 +137,17 @@ def test_ready_gate_and_auto_ask_reject_spoofed_waiver_and_show_claim_beside_tit
     assert f"Merge #73: Import live invoices. Real run: {SHORT_GOOD} (replaces 12)." in " ".join(view.split())
     assert ships.gate(con, host, cfg) == ["ok   merge-73 #73"]
 
-    # The description takes the claim back: the owner must not go on reading the old one
-    host.body = "Real run: the local setup lacks live records, so the importer ran on a synthetic fixture"
-    assert ships.main(["ready", "73"], cfg=cfg, git=host) == 0
-    assert ships.gate(con, host, cfg) == ["PULLED merge-73 #73"]
-    assert tracker.get(con, "merge-73")["tier"] == 0
+    # The description takes the claim back, or corrects it to a shorter one: the owner must not go on reading the old one
+    for changed in ("Real run: the local setup lacks live records, so the importer ran on a synthetic fixture",
+                    f"Real run: {SHORT_GOOD} (replaces #1)", f"Real run: {SHORT_GOOD}"):
+        host.body = changed
+        assert ships.main(["ready", "73"], cfg=cfg, git=host) == 0
+        assert ships.gate(con, host, cfg) == ["PULLED merge-73 #73"]
+        assert tracker.get(con, "merge-73")["tier"] == 0
+        tracker.set_fields(con, "merge-73", "test", {"tier": 2, "state": "open"})
+        con.commit()
+    host.body = f"Real run:  {SHORT_GOOD}   (replaces #12)."
+    assert ships.gate(con, host, cfg) == ["ok   merge-73 #73"]
 
 
 def test_shipped_cli_matches_review_cases(tmp_path):
