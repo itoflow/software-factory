@@ -18,11 +18,12 @@ no unresolved review threads, no failing or running checks, no conflicts. With
 ships.agent_text_paths set, it also checks the agent text the PR adds (see agenttext.py). With ships.size set, it prints
 the PR's line split and blocks a large one without a subtraction pass (see size.py). With ships.description set, it
 blocks a description a person cannot read (see prtext.py). With ships.real_run on, every pull request that changes
-production code needs a 'Real run:' line, shown beside the title (see realrun.py).
+production code needs a 'Real run:' line, shown beside the title (see realrun.py). With ships.outside_read on, a model
+from another lab than the builder's reads the exact code and must pass before merge (see outsideread.py).
 
   factory ship add ID --title T --prs 12,13 --owner NAME --after-release "turn on the flag" --watch "daily users > 0"
   factory ship set ID [--prs 12,14] [--after-release ..] [--watch ..] [--title ..] [--owner ..]
-  factory ship ready N
+  factory ship ready N [--reread]
   factory ship hold N "why"   (a ready pull request waits: good for its head, ships.hold_days at most)
   factory ship staged ID --note "what ran on staging and what it showed"
   factory ship release-check
@@ -50,7 +51,7 @@ import sys
 import tempfile
 import time
 
-from . import agenttext, inherited, proof, prtext, realrun, size, terms, tracker
+from . import agenttext, inherited, outsideread, proof, prtext, realrun, size, terms, tracker
 from . import config as cfgmod
 from .preready import findings
 from .proof import local_only
@@ -100,7 +101,7 @@ class Git:
     def ready(self, number: str, patches: bool = False, reads: int = 4, wait_s: float = 15,
               known: dict | None = None) -> dict | None:
         q = ("query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){"
-             "state title body bodyHTML mergeable headRefOid baseRefName isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
+             "state title body bodyHTML mergeable headRefOid headRefName baseRefName isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
         repo = self.slug()
         if not repo:
             return None
@@ -130,11 +131,36 @@ class Git:
         failing = [c for c in cks if c["bucket"] == "fail"]
         found = inherited.verdicts(failing, self.required(repo, pr["baseRefName"]), set(file_list), known or {},
                                    lambda link: self.job_log(repo, link), lambda name: self.base_run(repo, pr["baseRefName"], name)) if failing else []
-        return {"head": pr["headRefOid"][:11], "patches": pages, "base": pr["baseRefName"], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
+        return {"head": pr["headRefOid"][:11], "head_oid": pr["headRefOid"], "head_ref": pr.get("headRefName") or "", "patches": pages, "base": pr["baseRefName"], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
                 "state": pr.get("state", "OPEN"), "mergeable": pr.get("mergeable", ""),
                 "open_threads": sum(not t["isResolved"] for t in pr["reviewThreads"]["nodes"]),
                 "checks": json.loads(checks or "[]"), "runs": cks, "inherited": found,
                 "files": file_list, "title": pr.get("title") or "", "body": pr.get("body") or "", "body_html": pr.get("bodyHTML") or ""}
+
+    def _remote(self) -> str:
+        first = self.ref.partition("/")[0]   # a remote's name, or the start of a local branch's
+        return first if first in self._run("git", "remote")[1].split() else "origin"
+
+    def pr_diff(self, number: str, base: str) -> dict | None:
+        """Fetch the pull request and its base without touching any checkout; return head, base, change id, diff, stat."""
+        ns = f"refs/factory-read/{number}"
+        try:
+            if self._run("git", "fetch", "-q", "--no-tags", self._remote(),
+                         f"+refs/heads/{base}:{ns}/base", f"+refs/pull/{number}/head:{ns}/head")[0]:
+                return None
+            rc_h, head = self._run("git", "rev-parse", f"{ns}/head")
+            rc_b, merge_base = self._run("git", "merge-base", f"{ns}/head", f"{ns}/base")
+            if rc_h or rc_b or not head or not merge_base:
+                return None
+            def run(*a, **kw):
+                return subprocess.run(["git", *a], cwd=self.repo, capture_output=True, text=True, errors="replace", timeout=60, **kw)
+            d, s = run("diff", "--no-ext-diff", merge_base, head), run("diff", "--stat", merge_base, head)
+            p = None if d.returncode or s.returncode else run("patch-id", "--stable", input=d.stdout)
+            if p is None or p.returncode:
+                return None
+            return {"head": head, "base": merge_base, "change": p.stdout.split(" ", 1)[0] if p.stdout.strip() else "", "diff": d.stdout, "stat": s.stdout}
+        except (OSError, subprocess.SubprocessError):
+            return None
 
     def try_merge(self, number: str, base: str, command: str, strip: str = "") -> list[str]:
         """Merge the pull request's head with today's base, apart from any checkout, and run command in the merged
@@ -149,9 +175,7 @@ class Git:
             with tempfile.TemporaryDirectory(prefix="factory-try-") as tmp:
                 tree = os.path.join(tmp, "merged")
                 try:
-                    first = self.ref.partition("/")[0]   # a remote's name, or the start of a local branch's
-                    remote = first if first in self._run("git", "remote")[1].split() else "origin"
-                    if self._run("git", "fetch", "-q", "--no-tags", remote, f"+refs/heads/{base}:{ns}/base",
+                    if self._run("git", "fetch", "-q", "--no-tags", self._remote(), f"+refs/heads/{base}:{ns}/base",
                                  f"+refs/pull/{number}/head:{ns}/head")[0]:
                         return unchecked("git fetch failed")
                     rc, out = self._run("git", "merge-tree", "--write-tree", "--name-only", "--no-messages",
@@ -385,7 +409,8 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     return lines, not any(x.startswith("BLOCK") for x in lines)
 
 
-def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = "") -> tuple[list[str], bool] | None:
+def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = "",
+           cfg=None, con=None, start_read: bool = False, reread: bool = False) -> tuple[list[str], bool] | None:
     """One shared ready check for both 'ship ready' and 'ship gate', so both make the same decision."""
     text_cfg = ships_cfg if ships_cfg.get("agent_text_paths") else None
     d = git.ready(number, patches=bool(text_cfg or ships_cfg.get("size") or ships_cfg.get("terms")), known=ships_cfg.get("known_base_failures", {}))
@@ -396,7 +421,11 @@ def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = 
             d["required"] = git.required(git.slug(), d["base"])
         if ships_cfg.get("try_merge") and d["merge"] != "DIRTY" and d.get("mergeable") != "CONFLICTING":
             d["try_merge"] = git.try_merge(number, d["base"], ships_cfg.get("try_merge_command", ""), strip)
-    return ready_report(number, d, ships_cfg.get("pairs", []), ships_cfg.get("ci_bases", []), text_cfg, ships_cfg, shots_dir)
+    lines, ok = ready_report(number, d, ships_cfg.get("pairs", []), ships_cfg.get("ci_bases", []), text_cfg, ships_cfg, shots_dir)
+    if ships_cfg.get("outside_read") and cfg is not None and d.get("state", "OPEN") == "OPEN":
+        lines += outsideread.check(cfg, number, d, git, con=con, start=bool(start_read and ok), reread=reread)
+        ok = not any(x.startswith("BLOCK") for x in lines)
+    return lines, ok
 
 
 def connect(db):
@@ -594,7 +623,7 @@ def gate(con, git, cfg) -> list[str]:
             out.append(f"DONE {r['id']}: {merged} merged")
             continue
         for p in [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]:
-            res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"])
+            res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg, con=con)
             if res is None:
                 out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
                 continue
@@ -760,7 +789,7 @@ def _dealt_with(con, number: str) -> str | None:
 
 def _open_ask(con, git, cfg, number: str, title: str, first: dt.datetime, sender: str, text: str) -> str | None:
     """Put the merge ask on the owner's list in the asker's words. Returns why it did not."""
-    res = _ready(git, number, cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"])
+    res = _ready(git, number, cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg, con=con)
     if res is None:
         return "not checked: could not read it with gh"
     lines, ok = res
@@ -952,6 +981,7 @@ def main(argv=None, cfg=None, git=None) -> int:
     for flag in ("--title", "--prs", "--after-release", "--watch", "--owner"):
         s.add_argument(flag)
     s = sub.add_parser("ready"); s.add_argument("number")
+    s.add_argument("--reread", action="store_true", help="retry a failed outside read on this head")
     s = sub.add_parser("hold", help="write why a ready pull request waits, for its head, ships.hold_days at most")
     s.add_argument("number"); s.add_argument("why")
     s = sub.add_parser("staged", help="record the staging check after merge")
@@ -1007,7 +1037,7 @@ def main(argv=None, cfg=None, git=None) -> int:
         return 0
     if a.cmd == "ready":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
-        res = _ready(git, a.number.lstrip("#"), cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"])
+        res = _ready(git, a.number.lstrip("#"), cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg, con=con, start_read=True, reread=a.reread)
         if res is None:
             print(f"could not read pull request {a.number} with gh", file=sys.stderr)
             return 2

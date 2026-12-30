@@ -54,6 +54,7 @@ flowchart LR
 | Run one part | the skills below |
 | Look up a command or a config key | [CLI](docs/reference/cli.md), [Config and files](docs/reference/config.md) |
 | Require real-data proof on pull requests | [Real-run check](docs/lessons/real-run.md) (`real_run = true` under `[ships]` in `factory.toml`) |
+| Require an outside-lab read before a merge | [Outside read](docs/lessons/outside-read.md) (`outside_read = true` under `[ships]` in `factory.toml`) |
 | Learn from what broke | [Lessons](docs/lessons/) |
 | Keep your own factory and this repo in step | [Keeping current](docs/keeping-current.md) |
 

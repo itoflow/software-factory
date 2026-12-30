@@ -21,6 +21,7 @@ the ones most likely to lapse again. When one does, turn it into a check
 | Models and cost | [models-and-cost.md](models-and-cost.md) |
 | Review, CI and shipping | [review-and-ship.md](review-and-ship.md) |
 | Real-data proof | [real-run.md](real-run.md) |
+| Outside read before a merge | [outside-read.md](outside-read.md) |
 | Reading the real product | [fresh-reader.md](fresh-reader.md) |
 | Safety and secrets | [safety.md](safety.md) |
 

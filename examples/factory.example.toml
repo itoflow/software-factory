@@ -121,6 +121,10 @@ user_paths = []                     # example: ["^api/src/"]
 # Proof on real data: every PR that changes production code (outside local_paths) carries a 'Real run:' line,
 # shown beside the title in 'ship ready' and automatic merge asks. Self-exemptions block; exceptions are human.
 real_run = false
+# Outside read: before merge, a model from another family than the builder's reads the exact diff and must PASS.
+# No body line waives it; a failed reader says 'not read'. Needs a reader kind in another family ([runs.kinds]).
+outside_read = false
+outside_read_readers = []           # optional roles or run kinds tried in order; empty = all [runs.kinds]
 own_screenshots = false             # block images stored under another PR's shots.dir/<N>/ unless 'Screenshot reuse: <why>'
 # A PR that changes interface_paths (a server other programs call) shows real calls to a local run in a
 # "Real call proof" section: the loopback endpoint and the calls. Or 'Interface-visible: no - <why>'.
