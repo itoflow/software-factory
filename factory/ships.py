@@ -560,10 +560,20 @@ def merge_prs(row) -> list[str]:
     return nums if MERGE_WORD.search(text) else []
 
 
+OPENED = "this row opened by itself after"
+
+
 def missing_lines(lines: list[str], text: str) -> list[str]:
     """Each let-through failure line, up to its ' (', must be in the ask: an ask that rests on one never says 'green'."""
     heads = [ln.split(" (")[0] for ln in lines if ln.startswith(inherited.PREFIX)]
-    return [h for h in heads if h not in text]
+    missing = [h for h in heads if h not in text]
+    if OPENED in text:   # we copied the proof into this ask: when the description now says something else, the owner must not read the old one
+
+        def plain(words: str) -> str:
+            return " ".join(re.sub(r"#(?=\d)", "", words).split())
+
+        missing += [ln for ln in lines if ln.startswith(realrun.PREFIX) and plain(ln).rstrip(".") not in plain(text)]
+    return missing
 
 
 def gate(con, git, cfg) -> list[str]:
@@ -763,7 +773,7 @@ def _open_ask(con, git, cfg, number: str, title: str, first: dt.datetime, sender
     claim = next((x for x in lines if x.startswith(realrun.PREFIX)), "")
     claimed = f" {alone(claim).rstrip('.')}." if claim else ""
     carried = "".join(f" {x.split(' (')[0]}." for x in lines if x.startswith(inherited.PREFIX))   # the gate wants these
-    ask = (f"{title}.{claimed} {sender} asked on {first:%Y-%m-%d %H:%M}Z; this row opened by itself after "
+    ask = (f"{title}.{claimed} {sender} asked on {first:%Y-%m-%d %H:%M}Z; {OPENED} "
            f"{cfg['ships']['open_unasked_after_hours']} h. In {sender}'s words: {alone(text)}{carried}")
     try:
         tracker.add(con, f"merge-{number}", WHO, title, kind="ask", tier=2, owner=sender.lower(), ask=ask,
