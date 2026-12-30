@@ -17,7 +17,8 @@ through release, launch and the watch after; the Router is only the default.
 no unresolved review threads, no failing or running checks, no conflicts. With
 ships.agent_text_paths set, it also checks the agent text the PR adds (see agenttext.py). With ships.size set, it prints
 the PR's line split and blocks a large one without a subtraction pass (see size.py). With ships.description set, it
-blocks a description a person cannot read (see prtext.py).
+blocks a description a person cannot read (see prtext.py). With ships.real_run on, every pull request that changes
+production code needs a 'Real run:' line, shown beside the title (see realrun.py).
 
   factory ship add ID --title T --prs 12,13 --owner NAME --after-release "turn on the flag" --watch "daily users > 0"
   factory ship set ID [--prs 12,14] [--after-release ..] [--watch ..] [--title ..] [--owner ..]
@@ -49,7 +50,7 @@ import sys
 import tempfile
 import time
 
-from . import agenttext, inherited, proof, prtext, size, terms, tracker
+from . import agenttext, inherited, proof, prtext, realrun, size, terms, tracker
 from . import config as cfgmod
 from .preready import findings
 from .proof import local_only
@@ -368,6 +369,8 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     if proof_cfg:
         lines += (proof.check(d.get("files", []), d.get("body", ""), proof_cfg)
                   + proof.borrowed(number, d.get("body", ""), proof_cfg, shots_dir=shots_dir))
+    if proof_cfg and proof_cfg.get("real_run"):
+        lines += realrun.check(d.get("files") or [], d.get("body") or "", proof_cfg, title=d.get("title") or "")
     if proof_cfg and proof_cfg.get("description"):
         lines += prtext.check(d.get("title", ""), d.get("body_html", ""), proof_cfg["description"])
     if proof_cfg and proof_cfg.get("size"):
@@ -557,10 +560,21 @@ def merge_prs(row) -> list[str]:
     return nums if MERGE_WORD.search(text) else []
 
 
+OPENED = "this row opened by itself after"
+
+
 def missing_lines(lines: list[str], text: str) -> list[str]:
     """Each let-through failure line, up to its ' (', must be in the ask: an ask that rests on one never says 'green'."""
     heads = [ln.split(" (")[0] for ln in lines if ln.startswith(inherited.PREFIX)]
-    return [h for h in heads if h not in text]
+    missing = [h for h in heads if h not in text]
+    if OPENED in text:   # we copied the proof into this ask: when the description now says something else, the owner must not read the old one
+
+        def plain(words: str) -> str:
+            return " ".join(re.sub(r"#(?=\d)", "", words).split())
+
+        missing += [ln for ln in lines if ln.startswith(realrun.PREFIX)
+                    and not re.search(re.escape(plain(ln).rstrip(".")) + r"\. \S+ asked on \d{4}-", plain(text))]
+    return missing
 
 
 def gate(con, git, cfg) -> list[str]:
@@ -757,8 +771,10 @@ def _open_ask(con, git, cfg, number: str, title: str, first: dt.datetime, sender
         return re.sub(rf"#(?!{number}\b)(?=\d)", "", " ".join(words.split()))
 
     title = f"Merge #{number}: {alone(title)}"
+    claim = next((x for x in lines if x.startswith(realrun.PREFIX)), "")
+    claimed = f" {alone(claim).rstrip('.')}." if claim else ""
     carried = "".join(f" {x.split(' (')[0]}." for x in lines if x.startswith(inherited.PREFIX))   # the gate wants these
-    ask = (f"{title}. {sender} asked on {first:%Y-%m-%d %H:%M}Z; this row opened by itself after "
+    ask = (f"{title}.{claimed} {sender} asked on {first:%Y-%m-%d %H:%M}Z; {OPENED} "
            f"{cfg['ships']['open_unasked_after_hours']} h. In {sender}'s words: {alone(text)}{carried}")
     try:
         tracker.add(con, f"merge-{number}", WHO, title, kind="ask", tier=2, owner=sender.lower(), ask=ask,

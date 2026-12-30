@@ -65,6 +65,12 @@ watching (the launch step was seen working), done.
   cannot read. Write it for someone who knows nothing of the agents' work: the
   issue link, what was wrong, what changes, how you know, what is not proven.
   Put lines of proof under `<details><summary>For the checks</summary>`.
+- With `ships.real_run` on, every pull request that changes production code
+  (outside `ships.local_paths`) carries a `Real run: <where, on which real
+  data>, <what was run>, <what came out>` line, shown beside the title in
+  `ship ready` and automatic merge asks. Missing local data is not a reason to
+  skip proof; self-exemptions block, and any exception is a person's decision in
+  the review.
 - With `ships.size` set, `ship ready` prints the pull request's lines in five
   parts (production with its largest files, test with its ratio to
   production, generated and checked-in data, migrations, docs) and blocks a

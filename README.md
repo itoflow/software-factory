@@ -53,6 +53,7 @@ flowchart LR
 | Understand why it has this shape | [How the factory works](docs/explanation/how-the-factory-works.md), [Roles](docs/explanation/roles.md) |
 | Run one part | the skills below |
 | Look up a command or a config key | [CLI](docs/reference/cli.md), [Config and files](docs/reference/config.md) |
+| Require real-data proof on pull requests | [Real-run check](docs/lessons/real-run.md) (`real_run = true` under `[ships]` in `factory.toml`) |
 | Learn from what broke | [Lessons](docs/lessons/) |
 | Keep your own factory and this repo in step | [Keeping current](docs/keeping-current.md) |
 
