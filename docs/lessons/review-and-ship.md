@@ -11,9 +11,9 @@
 **Check.** `ships.required_checks_ran`: `factory ship ready` blocks a required check that was skipped, cancelled or never started.
 
 ### Ready on unit tests alone
-**What happened.** Fixes were called done on unit tests alone.
-**Rule.** Prove it on the real path, on the current head, before asking to merge.
-**Check.** Prompt rule.
+**What happened.** Fixes were called done on unit tests alone, or waived local runs because "the local setup lacks real data".
+**Rule.** Prove it on the real path, on real data, on the current head, before asking to merge.
+**Check.** `ships.real_run`: `factory ship ready` requires a `Real run:` line on every pull request that changes production code, and verifies any `Real run: none, cleared by <who> #<id>` waiver against the bus. See [real-run.md](real-run.md).
 
 ### Patches for cases nobody had seen
 **What happened.** Reviewers forced guards for unlikely inputs, adding branches for things that had never happened.

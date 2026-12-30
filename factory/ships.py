@@ -17,7 +17,8 @@ through release, launch and the watch after; the Router is only the default.
 no unresolved review threads, no failing or running checks, no conflicts. With
 ships.agent_text_paths set, it also checks the agent text the PR adds (see agenttext.py). With ships.size set, it prints
 the PR's line split and blocks a large one without a subtraction pass (see size.py). With ships.description set, it
-blocks a description a person cannot read (see prtext.py).
+blocks a description a person cannot read (see prtext.py). With ships.real_run on, every pull request that changes
+production code needs a 'Real run:' line or a bus-verified clearance (see realrun.py).
 
   factory ship add ID --title T --prs 12,13 --owner NAME --after-release "turn on the flag" --watch "daily users > 0"
   factory ship set ID [--prs 12,14] [--after-release ..] [--watch ..] [--title ..] [--owner ..]
@@ -49,7 +50,7 @@ import sys
 import tempfile
 import time
 
-from . import agenttext, inherited, proof, prtext, size, terms, tracker
+from . import agenttext, inherited, proof, prtext, realrun, size, terms, tracker
 from . import config as cfgmod
 from .preready import findings
 from .proof import local_only
@@ -331,7 +332,8 @@ def pair_blocks(d: dict, pairs: list[dict]) -> list[str]:
 
 def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
                  ci_bases: list[str] | None = None, agent_text: dict | None = None,
-                 proof_cfg: dict | None = None, shots_dir: str = "") -> tuple[list[str], bool]:
+                 proof_cfg: dict | None = None, shots_dir: str = "",
+                 bus_con=None, bus_db=None, router: str = "router") -> tuple[list[str], bool]:
     counts = {b: d["checks"].count(b) for b in sorted(set(d["checks"]))}
     base = f" base={d['base']}" if d.get("base") else ""
     lines = [f"#{number}{base} head={d['head']} draft={str(d['draft']).lower()} merge={d['merge']} "
@@ -368,6 +370,9 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     if proof_cfg:
         lines += (proof.check(d.get("files", []), d.get("body", ""), proof_cfg)
                   + proof.borrowed(number, d.get("body", ""), proof_cfg, shots_dir=shots_dir))
+    if proof_cfg and proof_cfg.get("real_run"):
+        files = d.get("files") or [f["filename"] for f in d.get("patches") or [] if isinstance(f, dict) and f.get("filename")]
+        lines += realrun.check(number, files, d.get("body", ""), proof_cfg, con=bus_con, db=bus_db, router=router)
     if proof_cfg and proof_cfg.get("description"):
         lines += prtext.check(d.get("title", ""), d.get("body_html", ""), proof_cfg["description"])
     if proof_cfg and proof_cfg.get("size"):
@@ -382,7 +387,8 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     return lines, not any(x.startswith("BLOCK") for x in lines)
 
 
-def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = "") -> tuple[list[str], bool] | None:
+def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = "",
+           bus_con=None, router: str = "router") -> tuple[list[str], bool] | None:
     """One shared ready check for both 'ship ready' and 'ship gate', so both make the same decision."""
     text_cfg = ships_cfg if ships_cfg.get("agent_text_paths") else None
     d = git.ready(number, patches=bool(text_cfg or ships_cfg.get("size") or ships_cfg.get("terms")), known=ships_cfg.get("known_base_failures", {}))
@@ -393,7 +399,8 @@ def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = 
             d["required"] = git.required(git.slug(), d["base"])
         if ships_cfg.get("try_merge") and d["merge"] != "DIRTY" and d.get("mergeable") != "CONFLICTING":
             d["try_merge"] = git.try_merge(number, d["base"], ships_cfg.get("try_merge_command", ""), strip)
-    return ready_report(number, d, ships_cfg.get("pairs", []), ships_cfg.get("ci_bases", []), text_cfg, ships_cfg, shots_dir)
+    return ready_report(number, d, ships_cfg.get("pairs", []), ships_cfg.get("ci_bases", []), text_cfg, ships_cfg, shots_dir,
+                        bus_con=bus_con, router=router)
 
 
 def connect(db):
@@ -580,7 +587,8 @@ def gate(con, git, cfg) -> list[str]:
             out.append(f"DONE {r['id']}: {merged} merged")
             continue
         for p in [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]:
-            res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"])
+            res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"],
+                         bus_con=con, router=cfg["router"]["name"])
             if res is None:
                 out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
                 continue
@@ -746,7 +754,8 @@ def _dealt_with(con, number: str) -> str | None:
 
 def _open_ask(con, git, cfg, number: str, title: str, first: dt.datetime, sender: str, text: str) -> str | None:
     """Put the merge ask on the owner's list in the asker's words. Returns why it did not."""
-    res = _ready(git, number, cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"])
+    res = _ready(git, number, cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"],
+                 bus_con=con, router=cfg["router"]["name"])
     if res is None:
         return "not checked: could not read it with gh"
     lines, ok = res
@@ -991,7 +1000,8 @@ def main(argv=None, cfg=None, git=None) -> int:
         return 0
     if a.cmd == "ready":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
-        res = _ready(git, a.number.lstrip("#"), cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"])
+        res = _ready(git, a.number.lstrip("#"), cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"],
+                     bus_con=con, router=cfg["router"]["name"])
         if res is None:
             print(f"could not read pull request {a.number} with gh", file=sys.stderr)
             return 2
