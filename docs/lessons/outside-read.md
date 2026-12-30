@@ -10,9 +10,9 @@
 2. **Is it the smallest that does the job?** What could be deleted or made smaller?
 3. **Does the real run show what the title promises?**
 
-No line in the pull request body or bus can waive this check, and the builder's own family is never picked as the reader. A reader that cannot start, exits without writing `last.md`, or writes an unclear verdict reports `not read`, never `pass`. A `PASS` survives a base-branch merge, plain documentation edits, or purely additive tests, and falls on any change to judged files (code, migrations, snapshots, prompts, skills, templates) or any edit that deletes, alters, skips or short-circuits a test. Only non-passing attempts count towards the limit of three.
+No line in the pull request body or bus can waive this check, and the builder's own family is never picked as the reader. A reader that cannot start, exits without writing `last.md`, or writes an unclear verdict reports `not read`, never `pass`. A `PASS` holds only while no line changed outside plain documentation and base-branch merges: any edit to code, tests, migrations, snapshots, settings, prompts, skills or templates triggers a fresh read. Only non-passing attempts count towards the limit of three.
 
-**Check.** `factory ship ready` with `ships.outside_read = true` (`factory/outsideread.py`) launches the read via `factory run` once nothing else blocks, prints `OUTSIDE READ PASS` or `OUTSIDE READ HOLD` with the three answers, and blocks merge asks (including in `factory ship gate` and `factory ship unasked`) until a valid `PASS` exists for the current code and intact tests.
+**Check.** `factory ship ready` with `ships.outside_read = true` (`factory/outsideread.py`) launches the read via `factory run` once nothing else blocks, prints `OUTSIDE READ PASS` or `OUTSIDE READ HOLD` with the three answers, and blocks merge asks (including in `factory ship gate` and `factory ship unasked`) until a valid `PASS` exists for the current change.
 
 ## How to switch it on
 

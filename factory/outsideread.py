@@ -1,10 +1,10 @@
 """Outside read before a merge: a model from another lab reads the exact code and says PASS or HOLD.
 
 No line in the pull request body waives this check. A model from a family other than the builder's reads the diff and
-answers three questions (skills/factory-ships/templates/outside-read.md). A PASS holds across a base-branch merge, plain
-documentation edits, or purely additive tests, and falls on any change to judged behaviour (code, migrations, snapshots,
-prompts, skills, templates) or any edit that deletes, alters, skips or short-circuits a test. Only non-passing attempts
-count towards the limit. A reader that fails says 'not read', never 'pass'. Off by default.
+answers three questions (skills/factory-ships/templates/outside-read.md). A PASS holds only while no line changed
+outside plain documentation and base-branch merges: any edit to code, tests, migrations, snapshots, prompts, skills or
+templates triggers a fresh read. Only non-passing attempts count towards the limit. A reader that fails says 'not read',
+never 'pass'. Off by default.
 """
 from __future__ import annotations
 
@@ -25,24 +25,30 @@ MAX_READS, AT_ONCE, STALE_S, META = 3, 3, 2400, "outside-read.json"
 PROMPT = Path(__file__).resolve().parent.parent / "skills" / "factory-ships" / "templates" / "outside-read.md"
 BUILT_BY = re.compile(r"(?im)^[ \t]*(?:[-*+>]?[ \t]*)[*_]*Built by[*_]*:[*_]*[ \t]*(\S.*)$")
 AGENT_DOC = re.compile(r"(?:^|/)(?:claude|agents)\.md$|skill|prompt|template", re.I)
-WEAKEN = re.compile(
-    r"\b(?:pytest\.mark\.(?:skip|skipif|xfail)|unittest\.skip|pytest\.(?:skip|xfail|exit)"
-    r"|(?:it|test|describe|context|suite)\.(?:skip|only|todo)|x(?:describe|it|test)|t\.Skip(?:Now|f)?|SkipTest)\b"
-    r"|^\s*(?:#\[ignore\b|@(?:Disabled|Ignore)\b|if\s*\(?\s*(?:False|false|0)\s*\)?\s*[:{])", re.I,
-)
-NEW_FN = re.compile(r"^\s*(?:async\s+)?(?:def|func|function)\b|^\s*(?:test|it|describe)\s*\(|^\s*#\[test\]")
 META_PREFIXES = ("rename from ", "rename to ", "old mode ", "new mode ", "new file mode ", "deleted file mode ")
 
 
-def judged(path: str, ships_cfg: dict) -> bool:
-    """Everything that changes behaviour: code, migrations, generated/snapshots, prompts, skills and templates."""
+def _plain_doc(path: str, ships_cfg: dict) -> bool:
     size_cfg = ships_cfg.get("size") if isinstance(ships_cfg.get("size"), dict) else None
-    k = size.kind(path, size_cfg)
-    return k != "test" if k != "docs" else bool(AGENT_DOC.search(path) or any(re.search(p, path) for p in (ships_cfg.get("agent_text_paths") or [])))
+    if size.kind(path, size_cfg) != "docs":
+        return False
+    return not (AGENT_DOC.search(path) or any(re.search(p, path) for p in (ships_cfg.get("agent_text_paths") or [])))
 
 
-def _parse_diff(diff: str) -> dict[str, tuple[list[tuple[str, ...]], Counter, Counter, Counter]]:
-    files: dict[str, tuple[list[list[str]], Counter, Counter, Counter]] = {}
+def needs_read(path: str, ships_cfg: dict) -> bool:
+    """True for files that change behaviour: code, migrations, snapshots/generated, prompts, skills and templates."""
+    size_cfg = ships_cfg.get("size") if isinstance(ships_cfg.get("size"), dict) else None
+    return size.kind(path, size_cfg) != "test" and not _plain_doc(path, ships_cfg)
+
+
+def judged(path: str, ships_cfg: dict) -> bool:
+    """Everything a PASS relies on: code, tests, migrations, snapshots, prompts, skills and templates (not plain docs)."""
+    return not _plain_doc(path, ships_cfg)
+
+
+def judged_lines(diff: str, ships_cfg: dict) -> Counter:
+    """Non-blank added/removed lines and file metadata across every judged file, independent of line numbers."""
+    out: Counter = Counter()
     for sec in re.split(r"(?m)^(?=diff --git )", diff):
         if not sec.startswith("diff --git "):
             continue
@@ -51,84 +57,18 @@ def _parse_diff(diff: str) -> dict[str, tuple[list[tuple[str, ...]], Counter, Co
         hdr = lines[:at]
         path = (next((ln[6:] for ln in hdr if ln.startswith("+++ b/")), None)
                 or next((ln[6:] for ln in hdr if ln.startswith("--- a/")), None) or hdr[0].rsplit(" b/", 1)[-1])
-        blocks, removed, meta, early = files.setdefault(path, ([], Counter(), Counter(), Counter()))
+        if not judged(path, ships_cfg):
+            continue
         idx = next((ln for ln in hdr if ln.startswith("index ")), "")
         for ln in hdr[1:]:
             if ln.startswith(("Binary files ", "GIT binary patch")):
-                meta[f"BINARY:{idx or ln}"] += 1
+                out[(path, "M", f"BINARY:{idx or ln}")] += 1
             elif ln.startswith(META_PREFIXES):
-                meta[ln] += 1
-        saw_fn = False
+                out[(path, "M", ln)] += 1
         for raw in lines[at:]:
-            if raw.startswith("@@ "):
-                blocks.append([]); saw_fn = False
-            elif raw.startswith("\\ "):
-                continue
-            elif raw[:1] == "+":
-                if (s := raw[1:].rstrip()).strip():
-                    blocks[-1].append(s)
-                    if NEW_FN.search(s):
-                        saw_fn = True
-                    elif not saw_fn and re.match(r"^\s*return\b", s):
-                        early[s] += 1
-            else:
-                if blocks and blocks[-1]:
-                    blocks.append([])
-                if raw[:1] == "-" and (s := raw[1:].rstrip()).strip():
-                    removed[s] += 1
-    return {p: ([tuple(b) for b in bs if b], rm, mt, er) for p, (bs, rm, mt, er) in files.items()}
-
-
-def _blocks_intact(old_blocks: list[tuple[str, ...]], new_blocks: list[tuple[str, ...]]) -> bool:
-    counts, rest_old = Counter(new_blocks), []
-    for b in old_blocks:
-        if counts[b]:
-            counts[b] -= 1
-        else:
-            rest_old.append(b)
-    pool = list(counts.elements())
-    for b in rest_old:
-        n, first = len(b), b[0]
-        for i, nb in enumerate(pool):
-            pos = next((j for j in range(len(nb) - n + 1) if nb[j] == first and nb[j : j + n] == b), None)
-            if pos is not None:
-                pool[i : i + 1] = [p for p in (nb[:pos], nb[pos + n :]) if p]
-                break
-        else:
-            return False
-    return True
-
-
-def judged_lines(diff: str | dict, ships_cfg: dict) -> Counter:
-    parsed = _parse_diff(diff) if isinstance(diff, str) else diff
-    out: Counter = Counter()
-    for path, (blocks, removed, meta, _) in parsed.items():
-        if judged(path, ships_cfg):
-            for tag, bag in (("+", Counter(ln for b in blocks for ln in b)), ("-", removed), ("M", meta)):
-                for line, count in bag.items():
-                    out[(path, tag, line)] += count
+            if raw[:1] in ("+", "-") and (body := raw[1:].rstrip()).strip():
+                out[(path, raw[0], body)] += 1
     return out
-
-
-def tests_intact(read_diff: str | dict, now_diff: str | dict, ships_cfg: dict) -> bool:
-    """True when tests only stayed the same or grew: no deletions, no altered blocks, no skips or early returns."""
-    size_cfg = ships_cfg.get("size") if isinstance(ships_cfg.get("size"), dict) else None
-    r_all = _parse_diff(read_diff) if isinstance(read_diff, str) else read_diff
-    n_all = _parse_diff(now_diff) if isinstance(now_diff, str) else now_diff
-    blank = ([], Counter(), Counter(), Counter())
-    for path in set(r_all) | set(n_all):
-        if size.kind(path, size_cfg) != "test":
-            continue
-        rb, rr, rm, re_ = r_all.get(path, blank)
-        nb, nr, nm, ne = n_all.get(path, blank)
-        if (rb, rr, rm, re_) == (nb, nr, nm, ne):
-            continue
-        if (nr - rr) or (rm - nm) or (ne - re_) or any(not k.startswith("new file mode ") for k in (nm - rm)) or not _blocks_intact(rb, nb):
-            return False
-        new_lines = Counter(ln for b in nb for ln in b) - Counter(ln for b in rb for ln in b)
-        if any(WEAKEN.search(ln) or ln.count('"""') % 2 or ln.count("'''") % 2 or ("/*" in ln) != ("*/" in ln) for ln in new_lines):
-            return False
-    return True
 
 
 def families_in(text: str, cfg) -> set[str]:
@@ -199,11 +139,10 @@ def still_passed(last: dict, diff: str, ships_cfg: dict) -> dict | None:
     if verdict(last["answer"], last["head"]) != "PASS":
         return None
     try:
-        r_all = _parse_diff((last["dir"] / "diff.patch").read_text(encoding="utf-8", errors="replace"))
+        read_diff = (last["dir"] / "diff.patch").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    n_all = _parse_diff(diff)
-    return last if judged_lines(r_all, ships_cfg) == judged_lines(n_all, ships_cfg) and tests_intact(r_all, n_all, ships_cfg) else None
+    return last if judged_lines(read_diff, ships_cfg) == judged_lines(diff, ships_cfg) else None
 
 
 def start_read(cfg, number: str, d: dict, diff_info: dict, builder_fams: set[str], owner: str | None,
@@ -247,7 +186,7 @@ def start_read(cfg, number: str, d: dict, diff_info: dict, builder_fams: set[str
 def check(cfg, number: str, d: dict, git, con=None, start: bool = False, reread: bool = False) -> list[str]:
     """Return display and BLOCK lines for 'ship ready'. Off unless ships.outside_read is truthy."""
     ships_cfg = cfg["ships"]
-    if not ships_cfg.get("outside_read") or not any(judged(f, ships_cfg) for f in d.get("files") or []):
+    if not ships_cfg.get("outside_read") or not any(needs_read(f, ships_cfg) for f in d.get("files") or []):
         return []
     head, body, owner = d.get("head_oid") or d.get("head") or "", d.get("body") or "", None
     if con is not None:

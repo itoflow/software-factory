@@ -67,79 +67,44 @@ def test_off_by_default_and_docs_or_tests_alone_need_no_read(cfg):
     assert outsideread.check(cfg, "42", {**d, "files": ["docs/guide.md", "tests/test_a.py"]}, None) == []
 
 
-@pytest.mark.parametrize("path, want", [
-    ("src/app.py", True),
-    ("db/migrations/010_init.sql", True),
-    ("tests/__snapshots__/app.snap", True),
-    ("skills/review/SKILL.md", True),
-    ("prompts/system.md", True),
-    ("templates/brief.md", True),
-    ("CLAUDE.md", True),
-    ("AGENTS.md", True),
-    ("guides/agent.md", True),
-    ("docs/guide.md", False),
-    ("README.md", False),
-    ("tests/test_app.py", False),
-    ("src/app.test.ts", False),
+@pytest.mark.parametrize("path, needs, is_judged", [
+    ("src/app.py", True, True),
+    ("db/migrations/010_init.sql", True, True),
+    ("tests/__snapshots__/app.snap", True, True),
+    ("skills/review/SKILL.md", True, True),
+    ("prompts/system.md", True, True),
+    ("templates/brief.md", True, True),
+    ("CLAUDE.md", True, True),
+    ("AGENTS.md", True, True),
+    ("guides/agent.md", True, True),
+    ("tests/test_app.py", False, True),
+    ("src/app.test.ts", False, True),
+    ("docs/guide.md", False, False),
+    ("README.md", False, False),
 ])
-def test_judged_covers_behaviour_files_and_skips_plain_docs_and_tests(path, want):
-    assert outsideread.judged(path, {"agent_text_paths": [r"^guides/"]}) is want
+def test_file_classification_splits_plain_docs_from_code_and_tests(path, needs, is_judged):
+    cfg_map = {"agent_text_paths": [r"^guides/"]}
+    assert outsideread.needs_read(path, cfg_map) is needs
+    assert outsideread.judged(path, cfg_map) is is_judged
 
 
-def test_tests_intact_keeps_pass_for_benign_edits_and_fails_on_every_weakening():
+def test_pass_holds_across_base_merges_and_plain_docs_and_falls_on_any_code_or_test_edit():
     base = CODE_DIFF + TEST_DIFF
-    # Benign: shifted hunk header (merge of main), extra plain docs, extra assertion, brand-new test file with docstring + helper return
+    # Base-branch merge (shifted hunk headers) and plain documentation edits leave judged_lines identical
     assert outsideread.judged_lines(base, {}) == outsideread.judged_lines(base.replace("@@ -1 +1,2 @@", "@@ -20 +20,2 @@") + DOC_DIFF, {})
-    assert outsideread.tests_intact(base, base.replace("@@ -1 +1,5 @@", "@@ -9 +9,5 @@") + DOC_DIFF, {})
-    appended = base + "+    assert isinstance(got, int)\n"
-    assert outsideread.tests_intact(base, appended, {})
-    new_test_file = (
-        base + "diff --git a/tests/test_more.py b/tests/test_more.py\nnew file mode 100644\n"
-        "--- /dev/null\n+++ b/tests/test_more.py\n@@ -0,0 +1,5 @@\n"
-        '+"""Extra export tests."""\n+def _rows():\n+    return [1, 2]\n'
-        "+def test_more():\n+    assert export(_rows()) == 2\n"
-    )
-    assert outsideread.tests_intact(base, new_test_file, {})
 
-    # Weakening edits that MUST fail tests_intact (even when assertion count stays identical!)
-    weakenings = [
-        # 1. Weakening an assertion in place (same count!)
+    # Any edit to code, tests (weakening, deleting, or changing a test), snapshots, or binary files changes judged_lines
+    changed = [
+        base.replace("+    return len(rows)\n", "+    return len(rows) + 1\n"),
         base.replace("+    assert got == n\n", "+    assert True\n"),
-        # 2. Deleting an assertion
         base.replace("+    assert got == n\n", ""),
-        # 3. Shrinking parametrize cases (same assertion count!)
         base.replace("[0, 1, 5]", "[0]"),
-        # 4. Deleting a pre-existing assertion while adding a dummy assertion (same net count!)
-        base + "@@ -20,2 +24,2 @@\n-    assert old_invariant()\n+    assert True\n",
-        # 5. Adding skip / xfail / only / ignore / exit markers
-        base.replace("+def test_export(n):\n", "+@pytest.mark.skip\n+def test_export(n):\n"),
-        base.replace("+def test_export(n):\n", "+@pytest.mark.xfail\n+def test_export(n):\n"),
-        base + "+pytestmark = pytest.mark.skip\n",
-        base + "+test.only('trivial', () => {})\n",
-        base + "+t.Skip('later')\n",
-        base + "+#[ignore]\n",
-        base + "+pytest.exit('stop')\n",
-        # 6. Early return inserted inside added test before its assertion
-        base.replace("+    got = export(list(range(n)))\n", "+    return\n+    got = export(list(range(n)))\n"),
-        # 7. Early return inserted into a pre-existing test function on main (no new def in hunk)
-        base + "@@ -40,2 +44,3 @@\n def test_existing():\n+    return\n     assert existing()\n",
-        # 8. Unbalanced multi-line comment wrapping tests
-        base + '+"""\n',
-        base + "+/*\n",
-        # 9. Deleting or renaming a test file
-        base + "diff --git a/tests/test_old.py b/tests/test_old.py\ndeleted file mode 100644\n--- a/tests/test_old.py\n+++ /dev/null\n",
-        base + "diff --git a/tests/test_old.py b/tests/helper_old.py\nrename from tests/test_old.py\nrename to tests/helper_old.py\n",
+        base + "+    assert isinstance(got, int)\n",
+        base + "diff --git a/tests/__snapshots__/a.snap b/tests/__snapshots__/a.snap\n@@ -1 +1 @@\n-old\n+weak\n",
+        base + "diff --git a/src/a.bin b/src/a.bin\nindex 111..333 100644\nBinary files a/src/a.bin and b/src/a.bin differ\n",
     ]
-    for idx, bad in enumerate(weakenings):
-        assert not outsideread.tests_intact(base, bad, {}), f"weakening #{idx + 1} was not caught"
-
-    # Snapshot and binary judged edits are caught by judged_lines
-    snap_old = base + "diff --git a/tests/__snapshots__/a.snap b/tests/__snapshots__/a.snap\n@@ -1 +1 @@\n-old\n+new\n"
-    snap_new = base + "diff --git a/tests/__snapshots__/a.snap b/tests/__snapshots__/a.snap\n@@ -1 +1 @@\n-old\n+weak\n"
-    assert outsideread.judged_lines(snap_old, {}) != outsideread.judged_lines(snap_new, {})
-    bin_old = base + "diff --git a/src/a.bin b/src/a.bin\nindex 111..222 100644\nBinary files a/src/a.bin and b/src/a.bin differ\n"
-    bin_new = base + "diff --git a/src/a.bin b/src/a.bin\nindex 111..333 100644\nBinary files a/src/a.bin and b/src/a.bin differ\n"
-    assert outsideread.judged_lines(bin_old, {}) != outsideread.judged_lines(bin_new, {})
+    for idx, diff in enumerate(changed):
+        assert outsideread.judged_lines(base, {}) != outsideread.judged_lines(diff, {}), f"change #{idx + 1} was not caught"
 
 
 def test_builder_lab_detection_and_cross_lab_selection_and_retired(cfg):

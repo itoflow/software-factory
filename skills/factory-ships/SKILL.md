@@ -74,10 +74,10 @@ watching (the launch step was seen working), done.
 - With `ships.outside_read` on, `ship ready` starts a read-only cross-family
   run of the exact diff once nothing else blocks, and blocks until another
   model family than the builder's ends with `PASS`. No body line waives it,
-  and a failed reader says `not read`, never `pass`. A `PASS` stands across
-  base-branch merges, plain documentation edits, or purely additive tests, and
-  falls on any edit to behaviour files or any edit that weakens, alters or
-  skips a test (`--reread` retries a failed read).
+  and a failed reader says `not read`, never `pass`. A `PASS` holds only while
+  no line changed outside plain documentation and base-branch merges; any edit
+  to code, tests, migrations, snapshots, prompts, skills or templates triggers
+  a fresh read (`--reread` retries a failed read).
 - With `ships.size` set, `ship ready` prints the pull request's lines in five
   parts (production with its largest files, test with its ratio to
   production, generated and checked-in data, migrations, docs) and blocks a
