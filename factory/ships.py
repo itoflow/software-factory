@@ -18,7 +18,7 @@ no unresolved review threads, no failing or running checks, no conflicts. With
 ships.agent_text_paths set, it also checks the agent text the PR adds (see agenttext.py). With ships.size set, it prints
 the PR's line split and blocks a large one without a subtraction pass (see size.py). With ships.description set, it
 blocks a description a person cannot read (see prtext.py). With ships.real_run on, every pull request that changes
-production code needs a 'Real run:' line or a bus-verified clearance (see realrun.py).
+production code needs a 'Real run:' line, shown beside the title (see realrun.py).
 
   factory ship add ID --title T --prs 12,13 --owner NAME --after-release "turn on the flag" --watch "daily users > 0"
   factory ship set ID [--prs 12,14] [--after-release ..] [--watch ..] [--title ..] [--owner ..]
@@ -332,8 +332,7 @@ def pair_blocks(d: dict, pairs: list[dict]) -> list[str]:
 
 def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
                  ci_bases: list[str] | None = None, agent_text: dict | None = None,
-                 proof_cfg: dict | None = None, shots_dir: str = "",
-                 bus_con=None, bus_db=None, router: str = "router") -> tuple[list[str], bool]:
+                 proof_cfg: dict | None = None, shots_dir: str = "") -> tuple[list[str], bool]:
     counts = {b: d["checks"].count(b) for b in sorted(set(d["checks"]))}
     base = f" base={d['base']}" if d.get("base") else ""
     lines = [f"#{number}{base} head={d['head']} draft={str(d['draft']).lower()} merge={d['merge']} "
@@ -371,8 +370,7 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
         lines += (proof.check(d.get("files", []), d.get("body", ""), proof_cfg)
                   + proof.borrowed(number, d.get("body", ""), proof_cfg, shots_dir=shots_dir))
     if proof_cfg and proof_cfg.get("real_run"):
-        files = d.get("files") or [f["filename"] for f in d.get("patches") or [] if isinstance(f, dict) and f.get("filename")]
-        lines += realrun.check(number, files, d.get("body", ""), proof_cfg, con=bus_con, db=bus_db, router=router)
+        lines += realrun.check(d.get("files") or [], d.get("body") or "", proof_cfg, title=d.get("title") or "")
     if proof_cfg and proof_cfg.get("description"):
         lines += prtext.check(d.get("title", ""), d.get("body_html", ""), proof_cfg["description"])
     if proof_cfg and proof_cfg.get("size"):
@@ -387,8 +385,7 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     return lines, not any(x.startswith("BLOCK") for x in lines)
 
 
-def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = "",
-           bus_con=None, router: str = "router") -> tuple[list[str], bool] | None:
+def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = "") -> tuple[list[str], bool] | None:
     """One shared ready check for both 'ship ready' and 'ship gate', so both make the same decision."""
     text_cfg = ships_cfg if ships_cfg.get("agent_text_paths") else None
     d = git.ready(number, patches=bool(text_cfg or ships_cfg.get("size") or ships_cfg.get("terms")), known=ships_cfg.get("known_base_failures", {}))
@@ -399,8 +396,7 @@ def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = 
             d["required"] = git.required(git.slug(), d["base"])
         if ships_cfg.get("try_merge") and d["merge"] != "DIRTY" and d.get("mergeable") != "CONFLICTING":
             d["try_merge"] = git.try_merge(number, d["base"], ships_cfg.get("try_merge_command", ""), strip)
-    return ready_report(number, d, ships_cfg.get("pairs", []), ships_cfg.get("ci_bases", []), text_cfg, ships_cfg, shots_dir,
-                        bus_con=bus_con, router=router)
+    return ready_report(number, d, ships_cfg.get("pairs", []), ships_cfg.get("ci_bases", []), text_cfg, ships_cfg, shots_dir)
 
 
 def connect(db):
@@ -587,8 +583,7 @@ def gate(con, git, cfg) -> list[str]:
             out.append(f"DONE {r['id']}: {merged} merged")
             continue
         for p in [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]:
-            res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"],
-                         bus_con=con, router=cfg["router"]["name"])
+            res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"])
             if res is None:
                 out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
                 continue
@@ -754,8 +749,7 @@ def _dealt_with(con, number: str) -> str | None:
 
 def _open_ask(con, git, cfg, number: str, title: str, first: dt.datetime, sender: str, text: str) -> str | None:
     """Put the merge ask on the owner's list in the asker's words. Returns why it did not."""
-    res = _ready(git, number, cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"],
-                 bus_con=con, router=cfg["router"]["name"])
+    res = _ready(git, number, cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"])
     if res is None:
         return "not checked: could not read it with gh"
     lines, ok = res
@@ -766,8 +760,10 @@ def _open_ask(con, git, cfg, number: str, title: str, first: dt.datetime, sender
         return re.sub(rf"#(?!{number}\b)(?=\d)", "", " ".join(words.split()))
 
     title = f"Merge #{number}: {alone(title)}"
+    claim = next((x for x in lines if x.startswith(realrun.PREFIX)), "")
+    claimed = f" {alone(claim).rstrip('.')}." if claim else ""
     carried = "".join(f" {x.split(' (')[0]}." for x in lines if x.startswith(inherited.PREFIX))   # the gate wants these
-    ask = (f"{title}. {sender} asked on {first:%Y-%m-%d %H:%M}Z; this row opened by itself after "
+    ask = (f"{title}.{claimed} {sender} asked on {first:%Y-%m-%d %H:%M}Z; this row opened by itself after "
            f"{cfg['ships']['open_unasked_after_hours']} h. In {sender}'s words: {alone(text)}{carried}")
     try:
         tracker.add(con, f"merge-{number}", WHO, title, kind="ask", tier=2, owner=sender.lower(), ask=ask,
@@ -1000,8 +996,7 @@ def main(argv=None, cfg=None, git=None) -> int:
         return 0
     if a.cmd == "ready":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
-        res = _ready(git, a.number.lstrip("#"), cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"],
-                     bus_con=con, router=cfg["router"]["name"])
+        res = _ready(git, a.number.lstrip("#"), cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"])
         if res is None:
             print(f"could not read pull request {a.number} with gh", file=sys.stderr)
             return 2
