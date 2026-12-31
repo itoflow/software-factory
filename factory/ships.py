@@ -101,7 +101,7 @@ class Git:
     def ready(self, number: str, patches: bool = False, reads: int = 4, wait_s: float = 15,
               known: dict | None = None) -> dict | None:
         q = ("query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){"
-             "state title body bodyHTML mergeable headRefOid headRefName baseRefName isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
+             "state title body bodyHTML mergeable headRefOid baseRefName isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
         repo = self.slug()
         if not repo:
             return None
@@ -131,7 +131,7 @@ class Git:
         failing = [c for c in cks if c["bucket"] == "fail"]
         found = inherited.verdicts(failing, self.required(repo, pr["baseRefName"]), set(file_list), known or {},
                                    lambda link: self.job_log(repo, link), lambda name: self.base_run(repo, pr["baseRefName"], name)) if failing else []
-        return {"head": pr["headRefOid"][:11], "head_oid": pr["headRefOid"], "head_ref": pr.get("headRefName") or "", "patches": pages, "base": pr["baseRefName"], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
+        return {"head": pr["headRefOid"][:11], "head_oid": pr["headRefOid"], "patches": pages, "base": pr["baseRefName"], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
                 "state": pr.get("state", "OPEN"), "mergeable": pr.get("mergeable", ""),
                 "open_threads": sum(not t["isResolved"] for t in pr["reviewThreads"]["nodes"]),
                 "checks": json.loads(checks or "[]"), "runs": cks, "inherited": found,
@@ -142,7 +142,7 @@ class Git:
         return first if first in self._run("git", "remote")[1].split() else "origin"
 
     def pr_diff(self, number: str, base: str) -> dict | None:
-        """Fetch the pull request and its base without touching any checkout; return head, base, change id, diff, stat."""
+        """Fetch the pull request and its base without touching any checkout; return head, base, raw, diff, stat."""
         ns = f"refs/factory-read/{number}"
         try:
             if self._run("git", "fetch", "-q", "--no-tags", self._remote(),
@@ -152,13 +152,11 @@ class Git:
             rc_b, merge_base = self._run("git", "merge-base", f"{ns}/head", f"{ns}/base")
             if rc_h or rc_b or not head or not merge_base:
                 return None
-            def run(*a, **kw):
-                return subprocess.run(["git", *a], cwd=self.repo, capture_output=True, text=True, errors="replace", timeout=60, **kw)
+            def run(*a):
+                return subprocess.run(["git", *a], cwd=self.repo, capture_output=True, text=True, errors="replace", timeout=60)
+            r = run("-c", "diff.renames=false", "diff", "--no-ext-diff", "--raw", "--no-abbrev", "--no-renames", "-z", merge_base, head)
             d, s = run("diff", "--no-ext-diff", merge_base, head), run("diff", "--stat", merge_base, head)
-            p = None if d.returncode or s.returncode else run("patch-id", "--stable", input=d.stdout)
-            if p is None or p.returncode:
-                return None
-            return {"head": head, "base": merge_base, "change": p.stdout.split(" ", 1)[0] if p.stdout.strip() else "", "diff": d.stdout, "stat": s.stdout}
+            return None if r.returncode or d.returncode or s.returncode else {"head": head, "base": merge_base, "raw": r.stdout, "diff": d.stdout, "stat": s.stdout}
         except (OSError, subprocess.SubprocessError):
             return None
 
@@ -905,6 +903,9 @@ def pr_owners(con, at: dt.datetime):
     name it. A thread that only waits for a pull request names it too, so a mention is the weakest sign."""
     rows = con.execute("SELECT * FROM items WHERE state IN ('open','waiting') AND owner IS NOT NULL "
                        "ORDER BY updated_utc DESC").fetchall()
+    ship_rows = con.execute("SELECT prs, owner FROM ships WHERE stage != 'done' AND owner != '' "
+                            "ORDER BY updated_utc DESC").fetchall() if con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ships'").fetchone() else []
     sent = []
     if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages'").fetchone():
         sent = con.execute("SELECT sender, text FROM messages WHERE at_utc >= ? AND sender != ? ORDER BY id DESC",
@@ -914,6 +915,7 @@ def pr_owners(con, at: dt.datetime):
     def owner(n: str) -> str | None:
         names = re.compile(rf"#{n}\b")
         return next((r["owner"] for r in rows if (r["tier"] or 0) > 0 and n in merge_prs(r)), None) \
+            or next((r["owner"] for r in ship_rows if n in [p.strip().lstrip("#") for p in r["prs"].split(",") if p.strip()]), None) \
             or next((s for s, asked in asks if asked == n), None) \
             or next((r["owner"] for r in rows if names.search(f"{r['title']} {r['ask'] or ''}")), None) \
             or next((r["owner"] for r in rows if names.search(r["notes"] or "")), None)

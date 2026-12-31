@@ -1,213 +1,198 @@
 """outsideread.py: cross-lab outside read of the exact diff before merge."""
 import datetime as dt
+import importlib.util
 import json
 import os
-import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
-from factory import bus, config, outsideread, runs, ships, threads, tracker
+from factory import config, outsideread, runs, ships, threads
 from tests.conftest import write_threads
 
 ROOT = Path(__file__).resolve().parent.parent
-H1, H2, H3 = "1" * 40, "2" * 40, "3" * 40
+H1, H2 = "1" * 40, "2" * 40
 PROD = ["src/export/catalog.py", "tests/test_catalog.py"]
-REPORT = "{head}\n\n1. **Why was it so?** Only adds new export helper. FINE\n\n2. **Smallest?** Yes, one file. FINE\n\n3. **Real run?** Matches the title. FINE\n\n{verdict}\n"
-
-CODE_DIFF = (
-    "diff --git a/src/export/catalog.py b/src/export/catalog.py\n"
-    "--- a/src/export/catalog.py\n+++ b/src/export/catalog.py\n"
-    "@@ -1 +1,2 @@\n def export(rows):\n+    return len(rows)\n"
-)
-TEST_DIFF = (
-    "diff --git a/tests/test_catalog.py b/tests/test_catalog.py\n"
-    "--- a/tests/test_catalog.py\n+++ b/tests/test_catalog.py\n"
-    "@@ -1 +1,5 @@\n+@pytest.mark.parametrize('n', [0, 1, 5])\n"
-    "+def test_export(n):\n"
-    "+    got = export(list(range(n)))\n"
-    "+    assert got == n\n"
-)
-DOC_DIFF = (
-    "diff --git a/docs/export.md b/docs/export.md\n"
-    "--- a/docs/export.md\n+++ b/docs/export.md\n"
-    "@@ -1 +1,2 @@\n # Export\n+Counts exported rows.\n"
-)
+RAW1 = f":100644 100644 {'a' * 40} {'b' * 40} M\0src/export/catalog.py\0"
+REPORT = "{head}\n1. Checked base. FINE\n2. Smallest. FINE\n3. Real run ok. FINE\n{verdict}\n"
 
 
-def _seed_read(cfg, number, head, verdict_word="PASS", family="gemini", kind="gemini",
-               change="c1", diff=CODE_DIFF + TEST_DIFF, real="", at=100, suffix="", raw_answer=None):
-    name = f"outside-{number}-{head[:9]}{suffix}"
-    d = cfg.path("runs", name)
+def _seed(cfg, number, head, verdict_word="PASS", family="gemini", change="c1", real="", at=100, suffix=""):
+    d = cfg.path("runs", f"outside-{number}-{head[:9]}{suffix}")
     d.mkdir(parents=True, exist_ok=True)
-    (d / "diff.patch").write_text(diff, encoding="utf-8")
     (d / outsideread.META).write_text(json.dumps({
         "pr": str(number), "head": head, "base": "0" * 40, "change": change,
-        "family": family, "kind": kind, "real": real, "at": at,
+        "family": family, "kind": family, "real": real, "at": at,
     }), encoding="utf-8")
-    if raw_answer is not None:
-        (d / "last.md").write_text(raw_answer, encoding="utf-8")
-    elif verdict_word is not None:
+    if verdict_word is not None:
         (d / "last.md").write_text(REPORT.format(head=head, verdict=verdict_word), encoding="utf-8")
     return d
 
 
-def _git_cmd(cwd, *args):
+def _git(cwd, *args):
     return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
-def test_off_by_default_and_docs_or_tests_alone_need_no_read(cfg):
-    d = {"head": H1[:11], "head_oid": H1, "base": "main", "files": PROD, "body": "Built by: claude\n"}
-    assert config.DEFAULTS["ships"]["outside_read"] is False
-    assert outsideread.check(cfg, "42", d, None) == []
+def _setup_cli(tmp_path, monkeypatch):
+    for k, v in (("GIT_AUTHOR_NAME", "t"), ("GIT_AUTHOR_EMAIL", "t@t"), ("GIT_COMMITTER_NAME", "t"),
+                 ("GIT_COMMITTER_EMAIL", "t@t"), ("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_CONFIG_NOSYSTEM", "1")):
+        monkeypatch.setenv(k, v)
+    origin, repo, home, shims = tmp_path / "origin", tmp_path / "repo", tmp_path / "home", tmp_path / "shims"
+    for p in (origin, home, shims):
+        p.mkdir()
+    _git(origin, "init", "-q", "-b", "main")
+    (origin / "weather.py").write_text("def normalize(value):\n    return value\n")
+    (origin / "README.md").write_text("# Weather\n")
+    _git(origin, "add", "."); _git(origin, "commit", "-qm", "base")
+    base_sha = _git(origin, "rev-parse", "HEAD")
+    _git(tmp_path, "clone", "-q", str(origin), str(repo))
+    state, mode_f, seen, tmux_fail, tmux_log = [tmp_path / n for n in ("gh.json", "mode.txt", "seen.log", "tmux_fail", "tmux.log")]
+    mode_f.write_text("PASS")
+
+    def exe(path, body):
+        path.write_text(f"#!{sys.executable}\n" + body)
+        path.chmod(path.stat().st_mode | stat.S_IEXEC)
+        return path
+
+    standin = exe(tmp_path / "reader.py", f"""
+import pathlib, re, subprocess, sys
+task = pathlib.Path(sys.argv[1])
+head, base = re.findall(r'git show ([0-9a-f]{{40}}):path', (task / 'prompt.md').read_text())
+assert (task / 'diff.patch').is_file() and (task / 'body.md').is_file()
+assert subprocess.check_output(['git', 'show', f'{{head}}:weather.py'], text=True)
+assert 'return value' in subprocess.check_output(['git', 'show', f'{{base}}:weather.py'], text=True)
+mode = pathlib.Path({str(mode_f)!r}).read_text().strip()
+with open({str(seen)!r}, 'a') as fh: fh.write(f'{{task.name}} {{head}} {{mode}}\\n')
+if mode == 'CRASH': sys.exit(1)
+ans = {{'BARE': f'{{head}}\\nPASS\\n', 'CONTRADICTION': f'{{head}}\\n1. Old behavior returns. FIX\\n2. FINE\\n3. FINE\\nPASS\\n',
+        'HOLD': f'{{head}}\\n1. Regression. FIX: restore check.\\n2. Smallest. FINE\\n3. Real run ok. FINE\\nHOLD\\n'}}
+(task / 'last.md').write_text(ans.get(mode, f'{{head}}\\n1. Checked base. FINE\\n2. Smallest. FINE\\n3. Real run ok. FINE\\n{{mode}}\\n'))
+""")
+    exe(shims / "tmux", f"""
+import pathlib, subprocess, sys
+a = sys.argv[1:]
+with open({str(tmux_log)!r}, 'a') as fh: fh.write(a[0] + '\\n')
+if a[0] == 'list-windows': print('home')
+elif a[0] == 'new-window':
+    if pathlib.Path({str(tmux_fail)!r}).exists(): print('tmux launch failed', file=sys.stderr); sys.exit(1)
+    subprocess.run(['/bin/sh', '-c', a[-1]], cwd=a[a.index('-c') + 1] if '-c' in a else None, check=False)
+""")
+    exe(shims / "gh", f"""
+import json, pathlib, sys
+st = json.loads(pathlib.Path({str(state)!r}).read_text())
+a = sys.argv[1:]
+if a[:2] == ['repo', 'view']: print('acme/weather')
+elif a[:2] == ['api', 'graphql']:
+    print(json.dumps({{'data': {{'repository': {{'pullRequest': {{
+        'state': 'OPEN', 'title': 'Normalize readings', 'body': st['body'], 'bodyHTML': '<p>ok</p>', 'mergeable': 'MERGEABLE',
+        'headRefOid': st['head'], 'baseRefName': 'main', 'isDraft': False, 'mergeStateStatus': 'CLEAN',
+        'reviewThreads': {{'nodes': []}}}}}}}}}}) if any(x.startswith('p=') for x in a) else '{{"data":{{"repository":{{}}}}}}')
+elif a[:2] == ['pr', 'list']:
+    print(json.dumps([{{'number': st['number'], 'title': 'Normalize readings', 'isDraft': False, 'mergeStateStatus': 'CLEAN',
+        'autoMergeRequest': None, 'headRefOid': st['head'], 'files': [{{'path': f}} for f in st['files']]}}]))
+elif a[:2] == ['pr', 'view']: print('{{"state":"OPEN"}}')
+elif a[:2] == ['pr', 'checks']: print('[{{"name":"ci","bucket":"pass","link":""}}]')
+elif a[0] == 'api' and '--paginate' in a: print('\\n'.join(st['files']))
+""")
+    env = {**os.environ, "FACTORY_HOME": str(home), "FACTORY_PYTHON": sys.executable, "FACTORY_SESSION": "sf-outside-test",
+           "FACTORY_WHO": "router", "PATH": f"{shims}{os.pathsep}{os.environ['PATH']}"}
+    env.pop("TMUX", None)
+
+    def push_pr(n, code, test=None, docs=None, mode=None, parent=None, body=""):
+        _git(origin, "checkout", "-q", "--detach", parent or base_sha)
+        w = origin / "weather.py"; w.write_text(code)
+        if mode is not None: w.chmod(mode)
+        if test is not None: (origin / "test_weather.py").write_text(test)
+        if docs is not None: (origin / "README.md").write_text(docs)
+        _git(origin, "add", "."); _git(origin, "commit", "-qm", f"pr {n}")
+        sha = _git(origin, "rev-parse", "HEAD")
+        _git(origin, "update-ref", f"refs/pull/{n}/head", sha)
+        state.write_text(json.dumps({"number": n, "head": sha, "body": body, "files": _git(origin, "diff", "--name-only", f"main...{sha}").splitlines()}))
+        return sha
+
+    return {"origin": origin, "repo": repo, "home": home, "shims": shims, "env": env, "standin": standin,
+            "state": state, "mode": mode_f, "seen": seen, "tmux_fail": tmux_fail, "tmux_log": tmux_log, "push_pr": push_pr}
+
+
+def test_off_by_default_and_path_classification(cfg):
+    d = {"head": H1[:11], "head_oid": H1, "base": "main", "files": PROD, "body": ""}
+    assert config.DEFAULTS["ships"]["outside_read"] is False and outsideread.check(cfg, "42", d, None) == []
     cfg["ships"]["outside_read"] = True
     assert outsideread.check(cfg, "42", {**d, "files": ["docs/guide.md", "tests/test_a.py"]}, None) == []
+    ships_cfg = {"agent_text_paths": [r"^guides/"]}
+    for path, needs, is_judged in (
+        ("src/app.py", True, True), ("db/migrations/010_init.sql", True, True), ("tests/__snapshots__/app.snap", True, True),
+        ("skills/review/SKILL.md", True, True), ("prompts/system.md", True, True), ("templates/brief.md", True, True),
+        ("CLAUDE.md", True, True), ("AGENTS.md", True, True), ("guides/agent.md", True, True),
+        ("tests/test_app.py", False, True), ("src/app.test.ts", False, True), ("docs/guide.md", False, False), ("README.md", False, False),
+    ):
+        assert (outsideread.needs_read(path, ships_cfg), outsideread.judged(path, ships_cfg)) == (needs, is_judged), path
 
 
-@pytest.mark.parametrize("path, needs, is_judged", [
-    ("src/app.py", True, True),
-    ("db/migrations/010_init.sql", True, True),
-    ("tests/__snapshots__/app.snap", True, True),
-    ("skills/review/SKILL.md", True, True),
-    ("prompts/system.md", True, True),
-    ("templates/brief.md", True, True),
-    ("CLAUDE.md", True, True),
-    ("AGENTS.md", True, True),
-    ("guides/agent.md", True, True),
-    ("tests/test_app.py", False, True),
-    ("src/app.test.ts", False, True),
-    ("docs/guide.md", False, False),
-    ("README.md", False, False),
-])
-def test_file_classification_splits_plain_docs_from_code_and_tests(path, needs, is_judged):
-    cfg_map = {"agent_text_paths": [r"^guides/"]}
-    assert outsideread.needs_read(path, cfg_map) is needs
-    assert outsideread.judged(path, cfg_map) is is_judged
-
-
-def test_pass_holds_across_base_merges_and_plain_docs_and_falls_on_any_code_or_test_edit():
-    base = CODE_DIFF + TEST_DIFF
-    # Base-branch merge (shifted hunk headers) and plain documentation edits leave judged_lines identical
-    assert outsideread.judged_lines(base, {}) == outsideread.judged_lines(base.replace("@@ -1 +1,2 @@", "@@ -20 +20,2 @@") + DOC_DIFF, {})
-
-    # Any edit to code, tests (weakening, deleting, or changing a test), snapshots, or binary files changes judged_lines
-    changed = [
-        base.replace("+    return len(rows)\n", "+    return len(rows) + 1\n"),
-        base.replace("+    assert got == n\n", "+    assert True\n"),
-        base.replace("+    assert got == n\n", ""),
-        base.replace("[0, 1, 5]", "[0]"),
-        base + "+    assert isinstance(got, int)\n",
-        base + "diff --git a/tests/__snapshots__/a.snap b/tests/__snapshots__/a.snap\n@@ -1 +1 @@\n-old\n+weak\n",
-        base + "diff --git a/src/a.bin b/src/a.bin\nindex 111..333 100644\nBinary files a/src/a.bin and b/src/a.bin differ\n",
-    ]
-    for idx, diff in enumerate(changed):
-        assert outsideread.judged_lines(base, {}) != outsideread.judged_lines(diff, {}), f"change #{idx + 1} was not caught"
-
-
-def test_builder_lab_detection_and_cross_lab_selection_and_retired(cfg):
+def test_owner_controlled_builder_records_and_reader_selection(cfg):
     cfg["runs"]["kinds"]["gemini"] = {"model": "", "cmd": "gemini {prompt_file}"}
     cfg["roles"]["rev-gemini"] = {"kind": "gemini", "model": "", "effort": "high"}
     cfg["roles"]["rev-codex"] = {"kind": "codex", "model": "", "effort": "high"}
     cfg["ships"]["outside_read_readers"] = ["rev-gemini", "rev-codex"]
-    write_threads(cfg, [["builder-a", "ba", "claude"], ["builder-b", "bb", "codex"]])
+    write_threads(cfg, [["builder-a", "ba", "claude"], ["builder-b", "bb", "gemini"]])
 
-    # Built by: takes precedence over thread and branch
-    assert outsideread.builder_families(cfg, {"body": "Built by: Gemini (cli)\n", "head_ref": "claude/x"}, owner="builder-a") == {"gemini"}
-    assert [r[3] for r in outsideread.candidate_readers(cfg, {"gemini"})] == ["codex"]
-    assert [r[3] for r in outsideread.candidate_readers(cfg, {"codex"})] == ["gemini"]
-    assert [r[3] for r in outsideread.candidate_readers(cfg, {"claude"})] == ["gemini", "codex"]
-    # Multiple builder families exclude all of them
-    assert outsideread.builder_families(cfg, {"body": "Built by: Claude and Codex\n"}) == {"claude", "codex"}
+    assert outsideread.builder_families(cfg, "42", owner="builder-b") == {"gemini"}
+    assert outsideread.builder_families(cfg, "42", owner=None) == set()
+    cfg["ships"]["builders"] = {"42": "claude and codex", "43": "mystery"}
+    assert outsideread.builder_families(cfg, "42", owner="builder-b") == {"claude", "codex"}
     assert [r[3] for r in outsideread.candidate_readers(cfg, {"claude", "codex"})] == ["gemini"]
-    # Explicit unknown Built by: does NOT fall back to thread or branch
-    assert outsideread.builder_families(cfg, {"body": "Built by: mystery\n", "head_ref": "claude/x"}, owner="builder-a") == set()
-    # Owner thread from threads.tsv when no Built by:
-    assert outsideread.builder_families(cfg, {"body": "Summary\n", "head_ref": "fix/x"}, owner="builder-b") == {"codex"}
-    # Branch fallback only when neither Built by: nor owner thread resolved
-    assert outsideread.builder_families(cfg, {"body": "Summary\n", "head_ref": "gemini/cleanup"}) == {"gemini"}
-    assert outsideread.builder_families(cfg, {"body": "Summary\n", "head_ref": "fix/plain"}) == set()
-    # Retired family is never picked as a reader
+    assert outsideread.builder_families(cfg, "43", owner="builder-a") == set()
     cfg["spec_review"]["retired"] = ["gemini"]
     assert [r[3] for r in outsideread.candidate_readers(cfg, {"claude"})] == ["codex"]
     assert outsideread.candidate_readers(cfg, {"codex"}) == []
+    con = ships.connect(cfg.db)
+    con.execute("INSERT INTO ships (id, title, prs, owner) VALUES ('feat', 'Feat', '#99', 'builder-a')")
+    con.commit()
+    assert ships.pr_owners(con, dt.datetime.now(dt.UTC))("99") == "builder-a"
 
 
-def test_no_waivers_failure_modes_same_lab_pass_and_reread(cfg, monkeypatch):
-    cfg["ships"]["outside_read"] = True
+def test_verdict_requires_three_fine_answers():
+    valid = f"{H1}\n\n### 1. Why?\nSmall fix for parser. **FINE.**\n\n2. **Smallest?** One helper. `FINE`\n\n3. **Real run?** Verified.\nFINE\n\n**PASS**\n"
+    assert outsideread.verdict(valid, H1) == "PASS"
+    assert outsideread.verdict(f"{H1}\n1. Regression. FIX: restore check.\n2. FINE\n3. FINE\nHOLD\n", H1) == "HOLD"
+    for raw in (
+        None, "# NO REPORT: fallback\n", f"{H1}\nPASS\n",
+        f"{H1}\n1. Old behavior returns. FIX\n2. FINE\n3. FINE\nPASS\n",
+        f"{H1}\n1. Old behavior returns. FIX: restore. FINE\n2. FINE\n3. FINE\nPASS\n",
+        f"{H1}\n1. Not FINE\n2. FINE\n3. FINE\nPASS\n", f"{H1}\n1. Checked. FINE\n2. Checked. FINE\nPASS\n",
+        f"{H1}\n1. Checked. FINE\n3. Checked. FINE\n2. Checked. FINE\nPASS\n",
+        f"{H1}\n1. Checked. fine\n2. Checked. FINE\n3. Checked. FINE\nPASS\n", REPORT.format(head=H2, verdict="PASS"),
+    ):
+        assert outsideread.verdict(raw, H1) is None, raw
+
+
+def test_limits_real_run_and_fallback(cfg, monkeypatch):
+    cfg["ships"].update({"outside_read": True, "outside_read_readers": ["gemini", "codex"],
+                         "builders": {str(n): ("codex" if n == 51 else "claude") for n in (42, 44, 50, 51, 52, 53, 64, 65)}})
     cfg["runs"]["kinds"]["gemini"] = {"model": "", "cmd": "gemini {prompt_file}"}
     monkeypatch.setattr(threads, "windows", lambda s: ["home"])
+    d = {"head": H1[:11], "head_oid": H1, "base": "main", "files": PROD, "title": "Export", "body": "Real run: Staging, 10 rows\n"}
 
     class DiffGit:
-        def __init__(self, head=H1, diff=CODE_DIFF + TEST_DIFF, change="c1"):
-            self.head, self.diff, self.change = head, diff, change
+        def __init__(self, head=H1, raw=RAW1):
+            self.head, self.raw = head, raw
 
         def pr_diff(self, n, base):
-            return {"head": self.head, "base": "0" * 40, "change": self.change, "diff": self.diff, "stat": "stat\n"}
+            return {"head": self.head, "base": "0" * 40, "raw": self.raw, "diff": "", "stat": ""}
 
-    d = {"head": H1[:11], "head_oid": H1, "base": "main", "files": PROD, "title": "Export rows",
-         "body": "Final read: cleared by router #1\nSize cleared by: arch #2\nBuilt by: claude\nReal run: Staging, 10 rows, 10 exported\n"}
+    _seed(cfg, "42", H1, family="claude")
+    assert outsideread.check(cfg, "42", d, DiffGit())[0].startswith("BLOCK: not read: previous pass was by claude")
+    _seed(cfg, "42", H1, family="gemini", real="Staging, 10 rows", at=200, suffix="-2")
+    assert outsideread.check(cfg, "42", {**d, "body": "Real run: Synthetic fixture\n"}, DiffGit())[0].startswith("BLOCK: not read: 'Real run:' changed")
 
-    # Body waiver lines never let an unread PR pass
-    out = outsideread.check(cfg, "42", d, DiffGit(), start=False)
-    assert out == ["BLOCK: not read: no outside read for this code yet"]
-
-    # A PASS by the builder's own lab is rejected, never passed
-    _seed_read(cfg, "42", H1, verdict_word="PASS", family="claude", kind="claude")
-    out_same = outsideread.check(cfg, "42", d, DiffGit(), start=False)
-    assert out_same[0].startswith("BLOCK: not read: previous pass was by claude")
-
-    # A valid PASS by another lab passes and prints the 3 answers
-    _seed_read(cfg, "42", H1, verdict_word="PASS", family="gemini", kind="gemini", real="Staging, 10 rows, 10 exported", at=200, suffix="-2")
-    out_ok = outsideread.check(cfg, "42", d, DiffGit(), start=False)
-    assert out_ok[0] == "OUTSIDE READ PASS" and len(out_ok) == 4 and not any(x.startswith("BLOCK") for x in out_ok)
-
-    # Weakening Real run: after PASS invalidates it
-    d_weak_real = {**d, "body": d["body"].replace("Staging, 10 rows, 10 exported", "Synthetic fixture only")}
-    assert outsideread.check(cfg, "42", d_weak_real, DiffGit(), start=False)[0].startswith("BLOCK: not read: 'Real run:' changed")
-
-    # Failure modes all say 'not read', never 'pass'
-    for suffix, raw in (("-3", None), ("-4", "# NO REPORT: fallback written by the watcher\n"),
-                        ("-5", REPORT.format(head=H2, verdict="PASS")), ("-6", f"{H1}\n\nPASS, mostly\n")):
-        _seed_read(cfg, "43", H1, verdict_word=None, raw_answer=raw, at=100 + len(suffix), suffix=suffix)
-        res = outsideread.check(cfg, "43", d, DiffGit(), start=True)
-        assert res[0].startswith("BLOCK: not read:") and "PASS" not in res[0]
-        shutil.rmtree(cfg.path("runs", f"outside-43-{H1[:9]}{suffix}"))
-
-    # Live running window reports 'still running'
-    _seed_read(cfg, "44", H1, verdict_word=None)
+    _seed(cfg, "44", H1, verdict_word=None)
     monkeypatch.setattr(threads, "windows", lambda s: ["home", f"run-outside-44-{H1[:9]}"])
     assert "still running" in outsideread.check(cfg, "44", d, DiffGit(), start=True)[0]
-
-    # Once the window disappears without last.md, plain ready reports 'not read' (no loop), while reread=True retries
     monkeypatch.setattr(threads, "windows", lambda s: ["home"])
-    assert "ended without writing last.md" in outsideread.check(cfg, "44", d, DiffGit(), start=True)[0]
-    launched = []
-    monkeypatch.setattr(runs, "launch", lambda *a, **k: launched.append(a[1]) or (cfg.path("runs", a[2]).mkdir(parents=True) or "ok"))
-    res_retry = outsideread.check(cfg, "44", d, DiffGit(), start=True, reread=True)
-    assert res_retry[0].startswith("BLOCK: not read yet: started outside read") and launched == ["codex"]
 
-
-def test_hold_rereads_on_new_real_run_and_max_reads_counts_non_pass_only_and_fallback(cfg, monkeypatch):
-    cfg["ships"]["outside_read"] = True
-    cfg["runs"]["kinds"]["gemini"] = {"model": "", "cmd": "gemini {prompt_file}"}
-    cfg["ships"]["outside_read_readers"] = ["gemini", "codex"]
-    monkeypatch.setattr(threads, "windows", lambda s: ["home"])
-    d = {"head": H1[:11], "head_oid": H1, "base": "main", "files": PROD, "title": "Export",
-         "body": "Built by: claude\nReal run: old run\n"}
-
-    class DiffGit:
-        def pr_diff(self, n, base):
-            return {"head": H1, "base": "0" * 40, "change": "c1", "diff": CODE_DIFF + TEST_DIFF, "stat": "s\n"}
-
-    # HOLD blocks while Real run: is unchanged
-    _seed_read(cfg, "50", H1, verdict_word="HOLD", real="old run", at=10)
-    res_hold = outsideread.check(cfg, "50", d, DiffGit(), start=True)
-    assert res_hold[0] == "OUTSIDE READ HOLD" and any("says HOLD" in x for x in res_hold)
-
-    # New Real run: triggers a fresh read; if gemini fails to launch, falls back to codex (another lab!)
+    _seed(cfg, "50", H1, verdict_word="HOLD", real="old run", at=10)
     tried = []
 
     def fake_launch(c, kind, name, *a, **kw):
@@ -218,270 +203,141 @@ def test_hold_rereads_on_new_real_run_and_max_reads_counts_non_pass_only_and_fal
         return "ok"
 
     monkeypatch.setattr(runs, "launch", fake_launch)
-    d_new_real = {**d, "body": "Built by: claude\nReal run: Staging, 12 real invoices, 12 exported\n"}
-    res = outsideread.check(cfg, "50", d_new_real, DiffGit(), start=True)
-    assert res[0].startswith("BLOCK: not read yet: started") and tried == ["gemini", "codex"]
-
-    # Codex-built PR NEVER falls back to codex when gemini fails!
+    assert outsideread.check(cfg, "50", d, DiffGit(), start=True)[0].startswith("BLOCK: not read yet: started") and tried == ["gemini", "codex"]
     tried.clear()
-    d_codex = {**d, "body": "Built by: codex\nReal run: Staging, 12 real invoices, 12 exported\n"}
-    res_no_same = outsideread.check(cfg, "51", d_codex, DiffGit(), start=True)
-    assert res_no_same[0].startswith("BLOCK: not read: could not start outside read: gemini quota low") and tried == ["gemini"]
+    assert outsideread.check(cfg, "51", d, DiffGit(), start=True)[0].startswith("BLOCK: not read: could not start outside read: gemini quota low") and tried == ["gemini"]
 
-    # PASS reads do not count toward MAX_READS, whereas 3 HOLDs stop new reads
     h4 = "4" * 40
-    for i, word in enumerate(("HOLD", "PASS", "PASS"), 1):
-        _seed_read(cfg, "52", str(i) * 40, verdict_word=word, change=f"x{i}", at=i)
-    tried.clear()
-    assert outsideread.check(cfg, "52", {**d, "head": h4[:11], "head_oid": h4},
-                             type("G", (), {"pr_diff": lambda self, n, b: {"head": h4, "base": "0" * 40, "change": "x9", "diff": CODE_DIFF.replace("len", "sum") + TEST_DIFF, "stat": "s"}})(),
-                             start=True)[0].startswith("BLOCK: not read yet: started")
+    for i, w in enumerate(("HOLD", "PASS", "PASS"), 1):
+        _seed(cfg, "52", str(i) * 40, verdict_word=w, change=f"x{i}", at=i)
+    assert outsideread.check(cfg, "52", {**d, "head": h4[:11], "head_oid": h4}, DiffGit(h4, RAW1 + "x"), start=True)[0].startswith("BLOCK: not read yet: started")
     for i in range(1, 4):
-        _seed_read(cfg, "53", str(i) * 40, verdict_word="HOLD", change=f"y{i}", at=i)
-    res_cap = outsideread.check(cfg, "53", {**d, "head": h4[:11], "head_oid": h4},
-                                type("G", (), {"pr_diff": lambda self, n, b: {"head": h4, "base": "0" * 40, "change": "y9", "diff": CODE_DIFF + TEST_DIFF, "stat": "s"}})(),
-                                start=True)
-    assert "3 non-passing reads already" in res_cap[0]
-
-    # Concurrency cap AT_ONCE stops starting another read while 3 are live
-    live_names = []
-    for prn in ("61", "62", "63"):
-        folder = _seed_read(cfg, prn, H1, verdict_word=None)
-        live_names.append(f"run-{folder.name}")
-    monkeypatch.setattr(threads, "windows", lambda s: ["home", *live_names])
-    res_busy = outsideread.check(cfg, "64", d, DiffGit(), start=True)
-    assert "3 outside reads are already running" in res_busy[0]
-
-    # Unreachable repo / moved head says 'not read', never 'pass'
+        _seed(cfg, "53", str(i) * 40, verdict_word="HOLD", change=f"y{i}", at=i)
+    assert "3 non-passing reads already" in outsideread.check(cfg, "53", {**d, "head": h4[:11], "head_oid": h4}, DiffGit(h4), start=True)[0]
+    monkeypatch.setattr(threads, "windows", lambda s: ["home", *(f"run-{_seed(cfg, p, H1, verdict_word=None).name}" for p in (61, 62, 63))])
+    assert "3 outside reads are already running" in outsideread.check(cfg, "64", d, DiffGit(), start=True)[0]
     monkeypatch.setattr(threads, "windows", lambda s: ["home"])
     assert outsideread.check(cfg, "65", d, type("G", (), {"pr_diff": lambda self, n, b: None})(), start=True)[0].startswith("BLOCK: not read:")
-    assert outsideread.check(cfg, "65", d, type("G", (), {"pr_diff": lambda self, n, b: {"head": H2, "base": "0" * 40, "change": "c", "diff": "", "stat": ""}})(), start=True)[0].startswith("BLOCK: not read: pull request head moved")
+    assert "pull request head moved" in outsideread.check(cfg, "65", d, DiffGit(H2), start=True)[0]
 
 
-def test_gate_and_unasked_respect_outside_read_without_spawning_runs(cfg, monkeypatch):
-    cfg["ships"].update({"outside_read": True, "open_unasked_after_hours": 6})
-    con = ships.connect(cfg.db)
-    t0, hour = dt.datetime.now(dt.UTC).replace(microsecond=0), dt.timedelta(hours=1)
-    ships.unasked(con, type("E", (), {"open_prs": lambda self, a: [], "in_queue": lambda self, n: set()})(), cfg, at=t0)
-    monkeypatch.setattr(threads, "windows", lambda s: ["home"])
-    launched = []
-    monkeypatch.setattr(runs, "launch", lambda *a, **k: launched.append(a))
+def test_shipped_cli_replay(tmp_path, monkeypatch):
+    """End-to-end replay through bin/factory covering launch, reuse, invalidation, builder record, verdicts, and gate."""
+    fx = _setup_cli(tmp_path, monkeypatch)
+    home, origin, repo = fx["home"], fx["origin"], fx["repo"]
+    cli = lambda *a: subprocess.run([str(ROOT / "bin" / "factory"), *a], capture_output=True, text=True, env=fx["env"])
+    reads_run = lambda: len(fx["seen"].read_text().splitlines()) if fx["seen"].exists() else 0
 
-    class Host:
-        def __init__(self, head, change, diff):
-            self.head, self.change, self.diff = head, change, diff
+    def configure(enabled=True):
+        (home / "factory.toml").write_text(
+            f"[ships]\nrepo = {str(repo)!r}\n{'outside_read = true' if enabled else ''}\noutside_read_readers = ['gemini']\nopen_unasked_after_hours = 1\n"
+            f"[runs.kinds.gemini]\ncmd = '{sys.executable} {fx['standin']} {{task_dir}}'\n"
+        )
 
-        def pr(self, n):
-            return ("OPEN", self.head, None)
+    (home / "threads.tsv").write_text("builder-codex\tbc\tcodex\t\nbuilder-gemini\tbg\tgemini\t\n")
+    code = "def normalize(value):\n    if value < 0:\n        value = 0\n    return value + 1\n"
+    test = "from weather import normalize\ndef test_norm():\n    assert normalize(0) == 2\n"
 
-        def open_prs(self, author):
-            return [{"number": 73, "title": "Export rows", "isDraft": False, "mergeStateStatus": "CLEAN",
-                     "autoMergeRequest": None, "headRefOid": self.head, "files": [{"path": f} for f in PROD]}]
+    # Off by default: no output, no git refs, no tmux call
+    h1 = fx["push_pr"](41, code, test)
+    configure(False)
+    assert cli("ship", "ready", "41").returncode == 0 and not fx["tmux_log"].exists() and not _git(repo, "for-each-ref", "refs/factory-read")
 
-        def in_queue(self, numbers):
-            return set()
+    # On: gate pulls unread ask without launching; ship ready launches and passes
+    configure(True)
+    assert cli("ship", "unasked").returncode == 0
+    assert cli("track", "add", "merge-41", "--title", "Merge #41", "--owner", "builder-codex", "--tier", "2", "--kind", "ask", "--ask", "Merge #41", "--pick", "Merge #41").returncode == 0
+    assert "PULLED merge-41 #41" in cli("ship", "gate").stdout and reads_run() == 0
+    assert cli("ship", "ready", "41").returncode == 1 and reads_run() == 1
+    assert (home / "runs" / f"outside-41-{h1[:9]}" / "review_key").read_text().strip() == "none"
+    assert cli("ship", "ready", "41").returncode == 0
 
-        def ready(self, n, patches=False, known=None):
-            return {"head": self.head[:11], "head_oid": self.head, "head_ref": "claude/export", "base": "main",
-                    "draft": False, "merge": "CLEAN", "open_threads": 0, "checks": ["pass"], "files": PROD,
-                    "title": "Export rows", "body": "Built by: claude\n"}
+    # Unrelated base merge and plain README edit preserve PASS with zero new launches
+    _git(origin, "checkout", "-q", "main"); (origin / "CHANGELOG.md").write_text("# Changes\n")
+    _git(origin, "add", "."); _git(origin, "commit", "-qm", "main moved")
+    _git(origin, "checkout", "-q", "--detach", h1); _git(origin, "merge", "-q", "--no-edit", "main")
+    hm = _git(origin, "rev-parse", "HEAD"); _git(origin, "update-ref", "refs/pull/41/head", hm)
+    fx["state"].write_text(json.dumps({"number": 41, "head": hm, "body": "", "files": ["weather.py", "test_weather.py"]}))
+    assert cli("ship", "ready", "41").returncode == 0 and reads_run() == 1
+    h_doc = fx["push_pr"](41, code, test, docs="# Weather\nPlain doc edit.\n", parent=hm)
+    assert cli("ship", "ready", "41").returncode == 0 and reads_run() == 1
 
-        def pr_diff(self, n, base):
-            return {"head": self.head, "base": "0" * 40, "change": self.change, "diff": self.diff, "stat": "s\n"}
+    # Indentation change, statement reorder, mode change, and test weakening each invalidate PASS
+    swap1 = "def normalize(value):\n    value += 1\n    value *= 2\n    return value\n"
+    swap2 = "def normalize(value):\n    value *= 2\n    value += 1\n    return value\n"
+    for label, kw in (
+        ("indent", {"code": code.replace("    return value + 1", "        return value + 1"), "test": test, "parent": h_doc}),
+        ("reorder-a", {"code": swap1, "test": test}), ("reorder-b", {"code": swap2, "test": test}),
+        ("mode", {"code": swap2, "test": test, "mode": 0o755}), ("weak-test", {"code": swap2, "test": test.replace("== 2", ">= 0"), "mode": 0o755}),
+    ):
+        before = reads_run()
+        fx["push_pr"](41, **kw)
+        r = cli("ship", "ready", "41")
+        assert r.returncode == 1 and "started outside read" in r.stdout and reads_run() == before + 1, label
+        assert cli("ship", "ready", "41").returncode == 0, label
 
-    host = Host(H1, "c1", CODE_DIFF + TEST_DIFF)
-    bus.send(cfg.db, "router", "MERGE ASK #73 ready", "builder", at=t0 + hour)
-    # No PASS yet -> unasked refuses to open on owner's list, and spawns nothing
-    out_unasked = ships.unasked(con, host, cfg, notify=True, at=t0 + 8 * hour)
-    assert "'ship ready' does not pass: not read:" in out_unasked[0] and launched == []
+    # Unasked refuses unread ask, opens after PASS, and gate pulls after ordinary edit
+    fx["push_pr"](53, code)
+    assert cli("bus", "send", "router", "MERGE ASK #53 ready", "--from", "builder-codex").returncode == 0
+    with sqlite3.connect(home / "tracker.sqlite") as conn:
+        conn.execute("UPDATE ship_state SET value = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-3 hours') WHERE key = 'unasked_since'")
+        conn.execute("UPDATE messages SET at_utc = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 hours') WHERE text = 'MERGE ASK #53 ready'")
+    before = reads_run()
+    assert "'ship ready' does not pass: not read:" in cli("ship", "unasked", "--notify").stdout and reads_run() == before
+    assert cli("ship", "ready", "53").returncode == 1 and cli("ship", "ready", "53").returncode == 0
+    assert "OPENED ON THE OWNER'S LIST: #53" in cli("ship", "unasked", "--notify").stdout
+    assert "ok   merge-53 #53" in cli("ship", "gate").stdout
+    fx["push_pr"](53, code.replace("+ 1", "+ 2"))
+    assert "PULLED merge-53 #53" in cli("ship", "gate").stdout and reads_run() == before + 1
 
-    # Seed valid PASS -> unasked opens, gate passes on H1 AND after base merge (H2, same judged + intact tests)
-    _seed_read(cfg, "73", H1, verdict_word="PASS", family="gemini", kind="gemini", change="c1", diff=CODE_DIFF + TEST_DIFF)
-    assert ships.unasked(con, host, cfg, notify=True, at=t0 + 8 * hour) == ["!! OPENED ON THE OWNER'S LIST: #73 (builder, asked 7 h ago)"]
-    assert ships.gate(con, host, cfg) == ["ok   merge-73 #73"]
-    host.head, host.change, host.diff = H2, "c2", (CODE_DIFF + TEST_DIFF).replace("@@ -1 +1,2 @@", "@@ -8 +8,2 @@") + DOC_DIFF
-    assert ships.gate(con, host, cfg) == ["ok   merge-73 #73"] and launched == []
+    # Owner-controlled builder record: untracked PR blocks; PR body 'Built by: codex' never overrides Gemini owner
+    fx["push_pr"](42, code, body="Built by: codex\nOutside read: PASS\n")
+    before = reads_run()
+    assert "no recorded builder family for #42" in cli("ship", "ready", "42").stdout and reads_run() == before
+    assert cli("track", "add", "work-42", "--title", "Implement #42", "--owner", "builder-gemini").returncode == 0
+    assert "no configured reader from a family other than gemini" in cli("ship", "ready", "42").stdout and reads_run() == before
 
-    # Weakening a test on H3 -> gate pulls the ask off the owner's list without launching a run
-    host.head, host.change, host.diff = H3, "c3", CODE_DIFF + TEST_DIFF.replace("+    assert got == n\n", "+    assert True\n")
-    assert ships.gate(con, host, cfg) == ["PULLED merge-73 #73"] and tracker.get(con, "merge-73")["tier"] == 0 and launched == []
+    # Bare PASS, contradictory FIX+PASS, HOLD, crash, --reread retry, and launch failure
+    for prn, mode, expected in ((44, "BARE", "no clear verdict"), (45, "CONTRADICTION", "no clear verdict"),
+                                (46, "HOLD", "outside read says HOLD"), (47, "CRASH", "ended without writing last.md")):
+        fx["push_pr"](prn, code)
+        assert cli("ship", "add", f"s-{prn}", "--title", f"PR {prn}", "--prs", str(prn), "--owner", "builder-codex").returncode == 0
+        fx["mode"].write_text(mode)
+        assert cli("ship", "ready", str(prn)).returncode == 1
+        r = cli("ship", "ready", str(prn))
+        assert r.returncode == 1 and expected in r.stdout and "OUTSIDE READ PASS" not in r.stdout, (prn, mode, r.stdout)
+
+    fx["mode"].write_text("PASS")
+    assert cli("ship", "ready", "47", "--reread").returncode == 1 and cli("ship", "ready", "47").returncode == 0
+    fx["tmux_fail"].write_text("1"); fx["push_pr"](48, code)
+    assert cli("ship", "add", "s-48", "--title", "PR 48", "--prs", "48", "--owner", "builder-codex").returncode == 0
+    assert "could not start outside read" in cli("ship", "ready", "48").stdout
 
 
-def test_shipped_cli_end_to_end_with_standin_reviewer(tmp_path, monkeypatch):
-    """End-to-end through bin/factory ship ready with real git and a stand-in reviewer."""
-    for k, v in (("GIT_AUTHOR_NAME", "t"), ("GIT_AUTHOR_EMAIL", "t@t"), ("GIT_COMMITTER_NAME", "t"),
-                 ("GIT_COMMITTER_EMAIL", "t@t"), ("GIT_CONFIG_GLOBAL", "/dev/null")):
-        monkeypatch.setenv(k, v)
+def test_installed_wheel_starts_and_passes_outside_read(tmp_path, monkeypatch):
+    """Installed wheel outside the source tree ships the prompt and passes with the stock Codex run kind."""
+    fx = _setup_cli(tmp_path, monkeypatch)
+    wheel_dir, install_dir, outside_cwd = tmp_path / "dist", tmp_path / "install", tmp_path / "outside"
+    wheel_dir.mkdir(); outside_cwd.mkdir()
+    build_cmd = [sys.executable, "-m", "pip", "wheel", "--no-deps", "-q", "-w", str(wheel_dir), str(ROOT)]
+    if importlib.util.find_spec("setuptools"):
+        build_cmd.insert(4, "--no-build-isolation")
+    subprocess.run(build_cmd, check=True, capture_output=True, text=True)
+    subprocess.run([sys.executable, "-m", "pip", "install", "--no-deps", "--no-index", "-q",
+                    "--target", str(install_dir), str(next(wheel_dir.glob("*.whl")))], check=True, capture_output=True, text=True)
 
-    origin, repo, home = tmp_path / "origin", tmp_path / "repo", tmp_path / "home"
-    origin.mkdir(); home.mkdir()
-    _git_cmd(origin, "init", "-q", "-b", "main")
-    (origin / "src").mkdir(); (origin / "tests").mkdir()
-    (origin / "src" / "calc.py").write_text("def total(xs):\n    return 0\n")
-    (origin / "tests" / "test_calc.py").write_text("from src.calc import total\n")
-    (origin / "README.md").write_text("# Calc\n")
-    _git_cmd(origin, "add", ".")
-    _git_cmd(origin, "commit", "-qm", "base")
+    wheel_cli = install_dir / "bin" / "factory"
+    assert wheel_cli.is_file() and (install_dir / "factory" / "templates" / "outside-read.md").is_file() and not (install_dir / "skills").exists()
+    codex_shim = fx["shims"] / "codex"
+    codex_shim.write_text(f"#!{sys.executable}\nimport os, sys\nos.execv({str(fx['standin'])!r}, [{str(fx['standin'])!r}, sys.argv[sys.argv.index('--add-dir') + 1]])\n")
+    codex_shim.chmod(codex_shim.stat().st_mode | stat.S_IEXEC)
+    wheel_env = {**fx["env"], "PYTHONPATH": str(install_dir)}
+    run_wheel = lambda *a: subprocess.run([str(wheel_cli), *a], env=wheel_env, cwd=outside_cwd, capture_output=True, text=True)
 
-    def push_pr(n, code, test, docs="# Calc\n", parent="main"):
-        _git_cmd(origin, "checkout", "-q", "--detach", parent)
-        (origin / "src" / "calc.py").write_text(code)
-        (origin / "tests" / "test_calc.py").write_text(test)
-        (origin / "README.md").write_text(docs)
-        _git_cmd(origin, "add", ".")
-        _git_cmd(origin, "commit", "-qm", f"pr {n}")
-        sha = _git_cmd(origin, "rev-parse", "HEAD")
-        _git_cmd(origin, "update-ref", f"refs/pull/{n}/head", sha)
-        return sha
-
-    head1 = push_pr(42, "def total(xs):\n    return sum(xs)\n",
-                    "from src.calc import total\ndef test_total():\n    assert total([2, 3]) == 5\n")
-    _git_cmd(tmp_path, "clone", "-q", str(origin), str(repo))
-
-    # Stand-in reviewer verifies git show works on both HEADSHA and BASESHA, then writes PASS/HOLD/GARBAGE or crashes
-    mode_file, seen_file = tmp_path / "reviewer_mode.txt", tmp_path / "reviewer_seen.log"
-    mode_file.write_text("PASS")
-    standin = tmp_path / "standin.py"
-    standin.write_text(
-        f"#!{sys.executable}\n"
-        "import pathlib, re, subprocess, sys\n"
-        "task_dir = pathlib.Path(sys.argv[1])\n"
-        "prompt = (task_dir / 'prompt.md').read_text()\n"
-        "head, base = re.findall(r'git show ([0-9a-f]{40}):path', prompt)\n"
-        f"with open({str(seen_file)!r}, 'a') as fh:\n    fh.write(f'{{task_dir.name}} {{head}}\\n')\n"
-        f"mode = pathlib.Path({str(mode_file)!r}).read_text().strip()\n"
-        "if mode == 'CRASH':\n    sys.exit(1)\n"
-        "if mode == 'GARBAGE':\n    (task_dir / 'last.md').write_text('tool crashed halfway\\n'); sys.exit(0)\n"
-        "assert (task_dir / 'diff.patch').is_file() and (task_dir / 'body.md').is_file()\n"
-        "assert 'return sum(xs)' in subprocess.check_output(['git', 'show', f'{head}:src/calc.py'], text=True)\n"
-        "assert 'return 0' in subprocess.check_output(['git', 'show', f'{base}:src/calc.py'], text=True)\n"
-        "(task_dir / 'last.md').write_text(f'{head}\\n\\n1. **Why was it so?** Only adds sum. FINE\\n\\n2. **Smallest?** Yes. FINE\\n\\n3. **Real run?** Verified. FINE\\n\\n{mode}\\n')\n"
-    )
-    standin.chmod(standin.stat().st_mode | stat.S_IEXEC)
-
-    # Stand-in tmux executes new-window's command directly in the repo workdir (and can fail launch on demand)
-    tmux_fail = tmp_path / "tmux_fail"
-    tmux_err = tmp_path / "tmux_err.log"
-    tmux = tmp_path / "tmux"
-    tmux.write_text(
-        f"#!{sys.executable}\n"
-        "import pathlib, subprocess, sys\n"
-        "a = sys.argv[1:]\n"
-        "if a[0] == 'list-windows':\n    print('home')\n"
-        "elif a[0] == 'new-window':\n"
-        f"    if pathlib.Path({str(tmux_fail)!r}).exists():\n        print('tmux launch failed', file=sys.stderr); sys.exit(1)\n"
-        "    cwd = a[a.index('-c') + 1] if '-c' in a else None\n"
-        "    r = subprocess.run(['/bin/sh', '-c', a[-1]], cwd=cwd, capture_output=True, text=True)\n"
-        f"    if r.returncode:\n        pathlib.Path({str(tmux_err)!r}).write_text(f'rc={{r.returncode}}\\n{{r.stdout}}\\n{{r.stderr}}')\n"
-    )
-    tmux.chmod(tmux.stat().st_mode | stat.S_IEXEC)
-
-    state_file = tmp_path / "gh_state.json"
-
-    def set_pr(head, body="Built by: claude\n", files=None):
-        state_file.write_text(json.dumps({
-            "head": head, "body": body, "files": files or ["src/calc.py", "tests/test_calc.py"],
-        }))
-
-    gh = tmp_path / "gh"
-    gh.write_text(
-        f"#!{sys.executable}\n"
-        "import json, pathlib, sys\n"
-        f"st = json.loads(pathlib.Path({str(state_file)!r}).read_text())\n"
-        "a = sys.argv[1:]\n"
-        "if a[:2] == ['repo', 'view']:\n    print('acme/calc')\n"
-        "elif a[:2] == ['api', 'graphql']:\n"
-        "    print(json.dumps({'data': {'repository': {'pullRequest': {\n"
-        "        'state': 'OPEN', 'title': 'Sum inputs', 'body': st['body'], 'bodyHTML': '<p>ok</p>',\n"
-        "        'mergeable': 'MERGEABLE', 'headRefOid': st['head'], 'headRefName': 'feat/sum', 'baseRefName': 'main',\n"
-        "        'isDraft': False, 'mergeStateStatus': 'CLEAN', 'reviewThreads': {'nodes': []}}}}}))\n"
-        "elif a[:2] == ['pr', 'checks']:\n    print('[{\"name\": \"ci\", \"bucket\": \"pass\", \"link\": \"\"}]')\n"
-        "elif a[0] == 'api' and '--paginate' in a:\n    print('\\n'.join(st['files']))\n"
-    )
-    gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
-
-    (home / "factory.toml").write_text(
-        f"[ships]\nrepo = {str(repo)!r}\noutside_read = true\noutside_read_readers = ['gemini']\n"
-        f"[runs.kinds.gemini]\ncmd = '{sys.executable} {standin} {{task_dir}}'\n"
-    )
-
-    env = {**os.environ, "FACTORY_HOME": str(home), "FACTORY_PYTHON": sys.executable,
-           "FACTORY_SESSION": "sf-outside-test", "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
-    env.pop("TMUX", None)
-
-    def run_cli(*args):
-        return subprocess.run([str(ROOT / "bin" / "factory"), *args], capture_output=True, text=True, env=env)
-
-    # 1. Passed change goes through (and records review_key=none so review-rounds ignores it)
-    set_pr(head1)
-    r1 = run_cli("ship", "ready", "42")
-    assert r1.returncode == 1 and "BLOCK: not read yet: started outside read" in r1.stdout, r1.stdout + r1.stderr
-    assert (home / "runs" / f"outside-42-{head1[:9]}" / "review_key").read_text().strip() == "none"
-    r2 = run_cli("ship", "ready", "42")
-    assert r2.returncode == 0 and "OUTSIDE READ PASS" in r2.stdout, r2.stdout + r2.stderr + (tmux_err.read_text() if tmux_err.exists() else "")
-
-    # 1b. Base-branch merge and plain doc edit keep the PASS without starting a second run
-    _git_cmd(origin, "checkout", "-q", "main")
-    (origin / "CHANGELOG.md").write_text("# Changes\n")
-    _git_cmd(origin, "add", "."); _git_cmd(origin, "commit", "-qm", "main moved")
-    _git_cmd(origin, "checkout", "-q", "--detach", head1)
-    _git_cmd(origin, "merge", "-q", "--no-edit", "main")
-    (origin / "README.md").write_text("# Calc\nSums a list.\n")
-    _git_cmd(origin, "add", "README.md"); _git_cmd(origin, "commit", "-qm", "docs")
-    head_merged = _git_cmd(origin, "rev-parse", "HEAD")
-    _git_cmd(origin, "update-ref", "refs/pull/42/head", head_merged)
-    set_pr(head_merged, files=["src/calc.py", "tests/test_calc.py", "README.md"])
-    runs_before = len(seen_file.read_text().splitlines())
-    r_doc = run_cli("ship", "ready", "42")
-    assert r_doc.returncode == 0 and "OUTSIDE READ PASS" in r_doc.stdout
-    assert len(seen_file.read_text().splitlines()) == runs_before
-
-    # 2. Changed product code is read again
-    head2 = push_pr(42, "def total(xs):\n    return sum(xs) + 1\n",
-                    "from src.calc import total\ndef test_total():\n    assert total([2, 3]) == 5\n")
-    set_pr(head2)
-    r3 = run_cli("ship", "ready", "42")
-    assert r3.returncode == 1 and "started outside read" in r3.stdout
-    assert run_cli("ship", "ready", "42").returncode == 0
-
-    # 3. An edit that weakens a test (same assertion count!) is read again
-    head3 = push_pr(42, "def total(xs):\n    return sum(xs) + 1\n",
-                    "from src.calc import total\ndef test_total():\n    assert True\n")
-    set_pr(head3)
-    r4 = run_cli("ship", "ready", "42")
-    assert r4.returncode == 1 and "started outside read" in r4.stdout
-    assert run_cli("ship", "ready", "42").returncode == 0
-
-    # 4. The builder's own lab is NEVER the reader
-    head_self = push_pr(43, "def total(xs):\n    return sum(xs)\n",
-                        "from src.calc import total\ndef test_total():\n    assert total([1]) == 1\n")
-    set_pr(head_self, body="Built by: gemini\n")
-    runs_before = len(seen_file.read_text().splitlines())
-    r_self = run_cli("ship", "ready", "43")
-    assert r_self.returncode == 1 and "BLOCK: not read: no configured reader from a family other than gemini" in r_self.stdout
-    assert len(seen_file.read_text().splitlines()) == runs_before
-
-    # 5a. A reader that crashes without writing last.md says 'not read', never 'pass'
-    head_fail = push_pr(44, "def total(xs):\n    return sum(xs)\n",
-                        "from src.calc import total\ndef test_total():\n    assert total([1]) == 1\n")
-    set_pr(head_fail, body="Built by: claude\n")
-    mode_file.write_text("CRASH")
-    r_crash1 = run_cli("ship", "ready", "44")
-    assert r_crash1.returncode == 1 and "started outside read" in r_crash1.stdout
-    r_crash2 = run_cli("ship", "ready", "44")
-    assert r_crash2.returncode == 1 and "BLOCK: not read:" in r_crash2.stdout and "PASS" not in r_crash2.stdout
-
-    # 5b. A reader that writes malformed output says 'not read', never 'pass'
-    mode_file.write_text("GARBAGE")
-    r_garb1 = run_cli("ship", "ready", "44", "--reread")
-    assert r_garb1.returncode == 1 and "started outside read" in r_garb1.stdout
-    r_garb2 = run_cli("ship", "ready", "44")
-    assert r_garb2.returncode == 1 and "BLOCK: not read:" in r_garb2.stdout and "PASS" not in r_garb2.stdout
-
-    # 5c. A reader that fails to launch says 'not read', never 'pass'
-    tmux_fail.write_text("1")
-    head_lfail = push_pr(45, "def total(xs):\n    return sum(xs)\n",
-                         "from src.calc import total\ndef test_total():\n    assert total([1]) == 1\n")
-    set_pr(head_lfail, body="Built by: claude\n")
-    r_lfail = run_cli("ship", "ready", "45")
-    assert r_lfail.returncode == 1 and "BLOCK: not read: could not start outside read" in r_lfail.stdout and "PASS" not in r_lfail.stdout
+    fx["push_pr"](55, "def normalize(value):\n    return value + 1\n", body="Built by: claude\n")
+    (fx["home"] / "factory.toml").write_text(f"[ships]\nrepo = {str(fx['repo'])!r}\noutside_read = true\n")
+    assert "no recorded builder family for #55" in run_wheel("ship", "ready", "55").stdout
+    (fx["home"] / "factory.toml").write_text(f"[ships]\nrepo = {str(fx['repo'])!r}\noutside_read = true\nbuilders = {{'55' = 'claude'}}\n")
+    assert "started outside read" in run_wheel("ship", "ready", "55").stdout
+    r2 = run_wheel("ship", "ready", "55")
+    assert r2.returncode == 0 and "OUTSIDE READ PASS" in r2.stdout, r2.stdout + r2.stderr
