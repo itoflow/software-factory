@@ -133,7 +133,7 @@
 ### A stacked pull request looked green
 **What happened.** CI ran its test workflows only on pull requests into the main branches. A pull request stacked on another feature branch showed one passing check and four skipped, so the merge-ready check passed it with its tests never run. Several pull requests sat in that state.
 **Rule.** A pull request is merge-ready only on a base CI tests. Retarget it once the one below merges, or link the two as a stack on the code host: GitHub tests every layer of a stack as if it went into the stack's base. Then bring the owner one request for the whole stack.
-**Check.** `factory ship ready` blocks any base outside `ships.ci_bases`. With `ships.stacks` on it accepts a layer of an open stack on one of them, and `factory ship stack` writes the one request.
+**Check.** `factory ship ready` blocks any base outside `ships.ci_bases`. With `ships.stacks` on it accepts a layer of an open stack on one of them (skipping only landed layers with `merged_at` set; a layer closed without merging blocks everything above it), and `factory ship stack N` writes the one request for stack N.
 
 ### A large change passed a check unread
 **What happened.** A pull request with 360 changed files passed a check that looks at which files changed. The file list it read stopped at the first 100.
@@ -304,13 +304,3 @@
 **What happened.** A check ran a repo's own tool on a merged tree. When the tool itself failed, the result had to mean something, and "fails" would have blamed a sound change while "fits" would have passed an untested one.
 **Rule.** A tool that fails says "not checked". It never says "failed", and never "fine".
 **Check.** `factory ship ready` blocks on exit 1 of `ships.try_merge_command` only; any other failure prints `not checked`.
-
-### Make the product more capable than the factory
-**What happened.** Agents testing the product reset a stuck run from outside, which no user can do, so the product stayed unable to free itself.
-**Rule.** Don't reset a stuck product run from outside. What the product lacks to free itself is the work.
-**Check.** Prompt rule.
-
-### A cache hid slow work
-**What happened.** Agents put a cache in front of a slow job and cut two hours to one. The fault was in how the job spread its work; done in batches, it took seconds.
-**Rule.** Before you add a cache, ask what makes the work slow: the algorithm, the way the data is fetched, or the concurrency. Fix that and time it again. A cache over work that is already done well is fine.
-**Check.** The [review bar](../../skills/factory-runs/templates/review-bar.md) asks for the time without the cache.

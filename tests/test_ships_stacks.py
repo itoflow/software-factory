@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from factory import __main__ as cli
-from factory import ships
+from factory import ships, tracker
 
 FAKE_GH = r'''import json, os, sys
 from pathlib import Path
@@ -48,9 +48,19 @@ elif args[:2] == ["api", "graphql"]:
         "mergeStateStatus": pr.get("merge", "CLEAN"),
         "reviewThreads": {"nodes": [{"isResolved": False}] * pr.get("open_threads", 0)},
     }}}}))
+elif args[:2] == ["pr", "view"]:
+    pr = state.get("prs", {}).get(args[2])
+    if pr is None:
+        sys.exit(1)
+    print(json.dumps({"state": pr.get("state", "OPEN"), "mergeCommit": pr.get("mergeCommit"), "mergedAt": pr.get("mergedAt")}))
 elif args[:2] == ["pr", "checks"]:
-    num = args[2]
-    pr = state.get("prs", {}).get(num, {})
+    pr = state.get("prs", {}).get(args[2], {})
+    if pr.get("checks_err"):
+        sys.stderr.write(pr["checks_err"])
+    if pr.get("checks_rc", 0):
+        if "checks_raw" in pr:
+            sys.stdout.write(pr["checks_raw"])
+        sys.exit(pr["checks_rc"])
     print(json.dumps(pr.get("checks", [{"name": "test", "bucket": "pass", "link": ""}])))
 elif args[0] == "api" and "--paginate" in args and any(a.endswith("/files") for a in args):
     num = next(a for a in args if a.endswith("/files")).split("/")[-2]
@@ -78,11 +88,15 @@ else:
 
 
 def stack_obj(number, *prs, base="main", is_open=True):
-    return {"number": number, "open": is_open, "base": {"ref": base},
-            "pull_requests": [{"number": n, "state": s} for n, s in prs]}
+    entries = []
+    for p in prs:
+        n, s = p[0], p[1]
+        merged_at = p[2] if len(p) > 2 else None
+        entries.append({"number": n, "state": s, "merged_at": merged_at})
+    return {"number": number, "open": is_open, "base": {"ref": base}, "pull_requests": entries}
 
 
-def run_cli(tmp_path, monkeypatch, state, argv, stacks_on=True, extra_ships=""):
+def run_cli(tmp_path, monkeypatch, state, argv, stacks_on=True, ci_bases='["main"]', extra_ships=""):
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     bin_dir = tmp_path / "bin"
@@ -98,9 +112,10 @@ def run_cli(tmp_path, monkeypatch, state, argv, stacks_on=True, extra_ships=""):
         log_file.unlink()
     repo = state.get("repo", str(tmp_path))
     cfg_file = home / "factory.toml"
-    cfg_file.write_text(f"[ships]\nrepo = {repo!r}\nci_bases = [\"main\"]\nstacks = {'true' if stacks_on else 'false'}\n{extra_ships}\n")
+    cfg_file.write_text(f"[ships]\nrepo = {repo!r}\nci_bases = {ci_bases}\nstacks = {'true' if stacks_on else 'false'}\n{extra_ships}\n")
     monkeypatch.setenv("FACTORY_HOME", str(home))
     monkeypatch.delenv("FACTORY_CONFIG", raising=False)
+    monkeypatch.setenv("FACTORY_WHO", "test")
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_GH_STATE", str(state_file))
     monkeypatch.setenv("FAKE_GH_LOG", str(log_file))
@@ -111,7 +126,7 @@ def run_cli(tmp_path, monkeypatch, state, argv, stacks_on=True, extra_ships=""):
 
 def _three_layer_state():
     return {
-        "stacks": [stack_obj(7, (1, "closed"), (2, "open"), (3, "open"), (4, "open"))],
+        "stacks": [stack_obj(7, (1, "closed", "2027-01-01T00:00:00Z"), (2, "open"), (3, "open"), (4, "open"))],
         "prs": {
             "2": {"base": "main"},
             "3": {"base": "feat-2"},
@@ -120,16 +135,17 @@ def _three_layer_state():
     }
 
 
-def test_find_stack_counts_only_open_layers_in_open_ci_base_stacks():
+def test_find_stack_skips_only_landed_layers_and_matches_stack_number():
     s = [
-        stack_obj(7, (1, "closed"), (2, "open"), (3, "open")),
+        stack_obj(7, (1, "closed", "2027-01-01T00:00:00Z"), (2, "open"), (3, "closed", None), (4, "open")),
         stack_obj(8, (9, "open"), base="feature"),
         stack_obj(9, (10, "open"), is_open=False),
-        stack_obj(10, (7, "open")),
+        stack_obj(4, (11, "open")),
     ]
-    assert ships.find_stack(s, "3", ["main"]) == {"number": "7", "base": "main", "prs": ["2", "3"]}
-    assert ships.find_stack(s, "7", ["main"], by_stack=True)["number"] == "7"
-    assert ships.find_stack(s, "7", ["main"], by_stack=False)["number"] == "10"
+    got = ships.find_stack(s, "4", ["main"])
+    assert got == {"number": "7", "base": "main", "prs": ["2"], "rest": ["3", "4"], "closed": "3"}
+    assert ships.find_stack(s, "4", ["main"], by_stack=True) == {"number": "4", "base": "main", "prs": ["11"], "rest": [], "closed": ""}
+    assert ships.find_stack(s, "11", ["main"], by_stack=True) == {}
     assert ships.find_stack(s, "1", ["main"]) == {}
     assert ships.find_stack(s, "9", ["main"]) == {}
     assert ships.find_stack(s, "10", ["main"]) == {}
@@ -153,13 +169,16 @@ def test_off_by_default(tmp_path, monkeypatch, capsys):
     assert rc == 2 and "stacks are off" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("key", ["7", "3"])
-def test_whole_ready_stack_gives_one_ask_naming_the_top(tmp_path, monkeypatch, capsys, key):
-    rc, _ = run_cli(tmp_path, monkeypatch, _three_layer_state(), ["ship", "stack", key])
+def test_whole_ready_stack_gives_one_ask_reads_once_and_takes_stack_number_only(tmp_path, monkeypatch, capsys):
+    rc, calls = run_cli(tmp_path, monkeypatch, _three_layer_state(), ["ship", "stack", "7"])
     out = capsys.readouterr().out
     assert rc == 0
-    assert "STACK 7, bottom first: #2 #3 #4, into main." in out
+    assert out.count("STACK 7, bottom first: #2 #3 #4, into main.") == 1
+    assert "factory ship stack" not in out
+    assert sum(c[:3] == ["api", "--paginate", "repos/acme/widgets/stacks"] for c in calls) == 1
     assert "MERGE ASK stack 7: #2, #3, #4. Merge the top one, #4; the ones below land with it, in order." in out
+    rc, _ = run_cli(tmp_path, monkeypatch, _three_layer_state(), ["ship", "stack", "3"])
+    assert rc == 2 and "no open stack #3" in capsys.readouterr().out
 
 
 def test_unready_layer_cuts_the_ask_and_stops_above_it(tmp_path, monkeypatch, capsys):
@@ -181,6 +200,46 @@ def test_nothing_ready_gives_no_ask(tmp_path, monkeypatch, capsys):
     assert rc == 1
     assert "MERGE ASK" not in out and "NOT YET: #2 #3 #4" in out
     assert not any("p=3" in c for c in calls)
+
+
+def test_closed_unmerged_layer_blocks_itself_and_above_in_stack_ready_and_gate(tmp_path, monkeypatch, capsys):
+    state = {
+        "stacks": [stack_obj(7, (1, "closed", "2027-01-01T00:00:00Z"), (2, "open"), (3, "closed", None), (4, "open"))],
+        "prs": {
+            "2": {"base": "main"},
+            "3": {"base": "feat-2", "state": "CLOSED"},
+            "4": {"base": "feat-3", "merge": "BLOCKED"},
+        },
+    }
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "stack", "7"])
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "NOT YET: #3 #4 (#3 closed without merging)" in out
+    assert "MERGE ASK stack 7: #2. Merge the top one, #2; the ones below land with it, in order." in out
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "ready", "4"])
+    assert rc == 1 and "BLOCK: stack 7 has #3 closed without merging below #4" in capsys.readouterr().out
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "ready", "2"])
+    assert rc == 0
+    capsys.readouterr()
+
+    # Original three-layer ask put on the owner's list before #3 closed must be pulled by ship gate.
+    ask = "MERGE ASK stack 7: #2, #3, #4. Merge the top one, #4; the ones below land with it, in order."
+    con = ships.connect(tmp_path / "home" / "tracker.sqlite")
+    tracker.add(con, "merge-stack-7", "test", "Merge stack 7", tier=1, owner="builder", ask=ask)
+    con.commit()
+    con.close()
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "gate"])
+    out = capsys.readouterr().out
+    assert rc == 0 and "PULLED merge-stack-7 #4" in out
+    con = ships.connect(tmp_path / "home" / "tracker.sqlite")
+    assert tracker.get(con, "merge-stack-7")["tier"] == 0
+    con.close()
+
+    # When the bottom unmerged layer itself is closed, ship stack emits no ask.
+    bottom = {"stacks": [stack_obj(7, (2, "closed", None), (3, "open"))], "prs": {"2": {"state": "CLOSED"}, "3": {"base": "feat-2"}}}
+    rc, _ = run_cli(tmp_path, monkeypatch, bottom, ["ship", "stack", "7"])
+    out = capsys.readouterr().out
+    assert rc == 1 and "MERGE ASK" not in out and "closed without merging" in out
 
 
 @pytest.mark.parametrize("stacks", [
@@ -213,20 +272,37 @@ def test_unreachable_stacks_api_never_counts_as_ready(tmp_path, monkeypatch, cap
     assert rc == 2 and "stacks could not be read" in capsys.readouterr().out
 
 
-def test_unreachable_layer_never_counts_as_ready(tmp_path, monkeypatch, capsys):
+def test_unreachable_layer_and_unreadable_checks_never_count_as_ready(tmp_path, monkeypatch, capsys):
     state = _three_layer_state()
-    del state["prs"]["3"]
+    state["prs"]["3"].update({"checks_rc": 1, "checks_err": "error connecting to host\n"})
     rc, calls = run_cli(tmp_path, monkeypatch, state, ["ship", "stack", "7"])
     out = capsys.readouterr().out
     assert rc == 2 and "could not read pull request 3" in out and "NOT YET: #3 #4" in out
     assert not any("p=4" in c for c in calls)
-    del state["prs"]["2"]
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "ready", "3"])
+    assert rc == 2
+    capsys.readouterr()
+
+    # A repo that genuinely has no checks exits 1 with "no checks reported" on stderr and keeps passing.
+    state["prs"]["3"]["checks_err"] = "no checks reported on the 'feat-3' branch\n"
     rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "stack", "7"])
-    out = capsys.readouterr().out
-    assert rc == 2 and "MERGE ASK" not in out
+    assert rc == 0 and "MERGE ASK stack 7: #2, #3, #4." in capsys.readouterr().out
+
+    # Gate leaves an existing ask on the list when the code host cannot be read.
+    ask = "MERGE ASK stack 7: #2, #3, #4. Merge the top one, #4; the ones below land with it, in order."
+    del state["prs"]["3"]
+    con = ships.connect(tmp_path / "home" / "tracker.sqlite")
+    tracker.add(con, "merge-stack-7", "test", "Merge stack 7", tier=1, owner="builder", ask=ask)
+    con.commit()
+    con.close()
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "gate"])
+    assert rc == 0 and "?? merge-stack-7 #3: could not read it with gh; left on the list" in capsys.readouterr().out
+    con = ships.connect(tmp_path / "home" / "tracker.sqlite")
+    assert tracker.get(con, "merge-stack-7")["tier"] == 1
+    con.close()
 
 
-def test_mid_stack_layer_checks_required_and_inherited_against_stack_base(tmp_path, monkeypatch, capsys):
+def test_inherited_failure_lines_are_carried_in_ask_and_kept_by_gate(tmp_path, monkeypatch, capsys):
     state = {
         "stacks": [stack_obj(7, (2, "open"), (3, "open"))],
         "prs": {
@@ -238,19 +314,32 @@ def test_mid_stack_layer_checks_required_and_inherited_against_stack_base(tmp_pa
         "required": {"main": ["test"], "feat-2": []},
         "base_commits": {"main": ["m1"], "feat-2": ["f1"]},
         "check_runs": {
-            "m1": [{"id": 21, "name": "lint", "status": "completed", "conclusion": "success", "completed_at": "2027-01-01T00:00:00Z"}],
-            "f1": [{"id": 22, "name": "lint", "status": "completed", "conclusion": "failure", "completed_at": "2027-01-01T00:00:00Z"}],
+            "m1": [{"id": 21, "name": "lint", "status": "completed", "conclusion": "failure", "completed_at": "2027-01-01T00:00:00Z"}],
+            "f1": [{"id": 22, "name": "lint", "status": "completed", "conclusion": "success", "completed_at": "2027-01-01T00:00:00Z"}],
         },
-        "logs": {"11": "ERROR src/other.py:1 bad", "22": "ERROR src/other.py:1 bad"},
+        "logs": {"11": "ERROR src/other.py:1 bad", "21": "ERROR src/other.py:1 bad"},
     }
-    rc, calls = run_cli(tmp_path, monkeypatch, state, ["ship", "ready", "3"], extra_ships="required_checks_ran = true")
+    rc, calls = run_cli(tmp_path, monkeypatch, state, ["ship", "stack", "7"], extra_ships="required_checks_ran = true")
     out = capsys.readouterr().out
-    assert rc == 1 and "BLOCK:" in out and "lint" in out
+    assert rc == 0
     assert any(c[:2] == ["api", "repos/acme/widgets/rules/branches/main"] for c in calls)
     assert not any("feat-2" in " ".join(c) for c in calls)
+    ask = next(ln for ln in out.splitlines() if ln.startswith("MERGE ASK stack 7:"))
+    assert "failed, not required by the queue, failing on the base too: lint." in ask
+
+    con = ships.connect(tmp_path / "home" / "tracker.sqlite")
+    tracker.add(con, "merge-stack-7", "test", "Merge stack 7", tier=1, owner="builder", ask=ask)
+    con.commit()
+    con.close()
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "gate"], extra_ships="required_checks_ran = true")
+    gate_out = capsys.readouterr().out
+    assert rc == 0 and "ok   merge-stack-7 #2" in gate_out and "ok   merge-stack-7 #3" in gate_out
+    con = ships.connect(tmp_path / "home" / "tracker.sqlite")
+    assert tracker.get(con, "merge-stack-7")["tier"] == 1
+    con.close()
 
 
-def test_mid_stack_layer_try_merge_runs_against_stack_base(tmp_path, monkeypatch, capsys):
+def _conflict_repo(tmp_path, monkeypatch):
     def git(cwd, *args):
         subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True)
 
@@ -267,6 +356,7 @@ def test_mid_stack_layer_try_merge_runs_against_stack_base(tmp_path, monkeypatch
     (origin / "two.txt").write_text("two\n")
     git(origin, "add", ".")
     git(origin, "commit", "-qm", "layer 2")
+    git(origin, "update-ref", "refs/pull/2/head", "HEAD")
     git(origin, "checkout", "-q", "-b", "feat-3")
     (origin / "shared.txt").write_text("stack\n")
     git(origin, "add", ".")
@@ -276,12 +366,17 @@ def test_mid_stack_layer_try_merge_runs_against_stack_base(tmp_path, monkeypatch
     (origin / "shared.txt").write_text("main moved\n")
     git(origin, "commit", "-qam", "main moved")
     git(tmp_path, "clone", "-q", str(origin), str(work))
+    return str(work)
 
+
+@pytest.mark.parametrize("ci_bases", ['["main"]', "[]"])
+def test_mid_stack_layer_try_merge_runs_against_stack_base(tmp_path, monkeypatch, capsys, ci_bases):
     state = {
-        "repo": str(work),
+        "repo": _conflict_repo(tmp_path, monkeypatch),
         "stacks": [stack_obj(7, (2, "open"), (3, "open"))],
-        "prs": {"3": {"base": "feat-2"}},
+        "prs": {"2": {"base": "main"}, "3": {"base": "feat-2"}},
     }
-    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "ready", "3"], extra_ships="try_merge = true")
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "stack", "7"], ci_bases=ci_bases, extra_ships="try_merge = true")
     out = capsys.readouterr().out
     assert rc == 1 and "BLOCK: conflicts with today's main: shared.txt" in out
+    assert "MERGE ASK stack 7: #2. Merge the top one, #2;" in out

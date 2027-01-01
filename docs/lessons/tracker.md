@@ -117,8 +117,3 @@ says when a date has passed.
 **What happened.** The ship sweep updated a row, then went on to ask the code host about the next ship while its write transaction was still open. Other programs that wrote to the tracker in that window waited, gave up with "database is locked", and two rows they were writing were lost until a later sweep made them again.
 **Rule.** Commit before any network call or child process. A database write is short and ends before the program waits on anything outside it.
 **Check.** `factory ship check` commits after each ship; a test writes from a second connection while the sweep is asking the code host.
-
-### One owner for each question
-**What happened.** The Router sent the same question to three leads at once. The owner called it waste.
-**Rule.** Send each question to one owning lead. That lead reads what it needs and answers; the critic reads the finished page afterwards.
-**Check.** Prompt rule in [factory-router](../../skills/factory-router/SKILL.md).
