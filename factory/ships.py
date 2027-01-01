@@ -408,7 +408,7 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
 
 
 def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = "",
-           cfg=None, con=None, start_read: bool = False, reread: bool = False) -> tuple[list[str], bool] | None:
+           cfg=None, start_read: bool = False, reread: bool = False) -> tuple[list[str], bool] | None:
     """One shared ready check for both 'ship ready' and 'ship gate', so both make the same decision."""
     text_cfg = ships_cfg if ships_cfg.get("agent_text_paths") else None
     d = git.ready(number, patches=bool(text_cfg or ships_cfg.get("size") or ships_cfg.get("terms")), known=ships_cfg.get("known_base_failures", {}))
@@ -621,7 +621,7 @@ def gate(con, git, cfg) -> list[str]:
             out.append(f"DONE {r['id']}: {merged} merged")
             continue
         for p in [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]:
-            res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg, con=con)
+            res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg)
             if res is None:
                 out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
                 continue
@@ -787,7 +787,7 @@ def _dealt_with(con, number: str) -> str | None:
 
 def _open_ask(con, git, cfg, number: str, title: str, first: dt.datetime, sender: str, text: str) -> str | None:
     """Put the merge ask on the owner's list in the asker's words. Returns why it did not."""
-    res = _ready(git, number, cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg, con=con)
+    res = _ready(git, number, cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg)
     if res is None:
         return "not checked: could not read it with gh"
     lines, ok = res
@@ -1039,7 +1039,7 @@ def main(argv=None, cfg=None, git=None) -> int:
         return 0
     if a.cmd == "ready":
         git = git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"])
-        res = _ready(git, a.number.lstrip("#"), cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg, con=con, start_read=True, reread=a.reread)
+        res = _ready(git, a.number.lstrip("#"), cfg["ships"], cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg, start_read=True, reread=a.reread)
         if res is None:
             print(f"could not read pull request {a.number} with gh", file=sys.stderr)
             return 2

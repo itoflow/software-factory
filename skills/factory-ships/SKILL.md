@@ -77,10 +77,11 @@ watching (the launch step was seen working), done.
   each `FINE`, and ends with `PASS`. The builder's family comes only from
   `ships.builders`; no body line, tracker row, ship row or bus message waives
   it or overrides the builder, and a failed or incomplete reader says
-  `not read`, never `pass`. A `PASS` holds only while reviewed files' paths,
-  content, order, indentation and modes between base and head are unchanged
-  (retargeting to a base that changes those files triggers a fresh read;
-  `--reread` retries a failed read).
+  `not read`, never `pass`. A `PASS` (and a `HOLD`) holds only while reviewed
+  files' paths, content, order, indentation and modes between base and head,
+  the title, and the proof claim stay unchanged (retargeting to a base that
+  changes those files or renaming a code file to a doc name triggers a fresh
+  read; `--reread` retries a failed read).
 - With `ships.size` set, `ship ready` prints the pull request's lines in five
   parts (production with its largest files, test with its ratio to
   production, generated and checked-in data, migrations, docs) and blocks a
