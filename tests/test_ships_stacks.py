@@ -635,3 +635,50 @@ def test_gate_pulls_draft_stack_ask_even_when_stacks_api_fails(tmp_path, monkeyp
     row = tracker.get(con, "merge-stack-7")
     assert row["tier"] == 0 and row["state"] == "waiting"
     con.close()
+
+
+@pytest.mark.parametrize("ci_bases", ['["main"]', "[]"])
+def test_gate_keeps_inherited_failure_ask_and_warns_on_healthy_one_layer_ask_when_stacks_api_fails(
+    tmp_path, monkeypatch, capsys, ci_bases,
+):
+    state = {
+        "stacks": [stack_obj(7, (2, "open"), (3, "open"))],
+        "prs": {
+            "2": {"base": "main", "checks": [{"name": "test", "bucket": "pass", "link": ""}]},
+            "3": {"base": "feat-2", "files": ["src/a.py"],
+                  "checks": [{"name": "test", "bucket": "pass", "link": ""},
+                             {"name": "lint", "bucket": "fail", "link": "https://example.invalid/job/11"}]},
+        },
+        "required": {"main": ["test"], "feat-2": []},
+        "base_commits": {"main": ["m1"], "feat-2": ["f1"]},
+        "check_runs": {
+            "m1": [{"id": 21, "name": "lint", "status": "completed", "conclusion": "failure", "completed_at": "2027-01-01T00:00:00Z"}],
+            "f1": [{"id": 22, "name": "lint", "status": "completed", "conclusion": "success", "completed_at": "2027-01-01T00:00:00Z"}],
+        },
+        "logs": {"11": "ERROR src/other.py:1 bad", "21": "ERROR src/other.py:1 bad"},
+    }
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "stack", "7"], ci_bases=ci_bases, extra_ships="required_checks_ran = true")
+    out = capsys.readouterr().out
+    assert rc == 0
+    ask = next(ln for ln in out.splitlines() if ln.startswith("MERGE ASK stack 7:"))
+
+    db = tmp_path / "home" / "tracker.sqlite"
+    con = ships.connect(db)
+    tracker.add(con, "merge-stack-7", "test", "Merge stack 7", tier=1, owner="builder", ask=ask)
+    tracker.add(con, "merge-stack-8", "test", "Merge stack 8", tier=1, owner="builder",
+                ask="MERGE ASK stack 8: #2. Merge the top one, #2; the ones below land with it, in order.")
+    con.commit()
+    con.close()
+
+    rc, calls = run_cli(tmp_path, monkeypatch, {**state, "stacks_rc": 1}, ["ship", "gate"],
+                        ci_bases=ci_bases, extra_ships="required_checks_ran = true")
+    gate_out = capsys.readouterr().out
+    assert rc == 0
+    assert "PULLED" not in gate_out
+    assert "?? merge-stack-7 stack 7: could not read stacks with gh; left on the list" in gate_out
+    assert "?? merge-stack-8 stack 8: could not read stacks with gh; left on the list" in gate_out
+    assert sum(c[:3] == ["api", "--paginate", "repos/acme/widgets/stacks"] for c in calls) == 1
+    con = ships.connect(db)
+    assert tracker.get(con, "merge-stack-7")["tier"] == 1
+    assert tracker.get(con, "merge-stack-8")["tier"] == 1
+    con.close()

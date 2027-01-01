@@ -443,7 +443,8 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     if counts.get("fail"):
         found = d.get("inherited")
         if not found:  # nothing judged the failures: they are this pull request's
-            lines.append("BLOCK: checks failing")
+            if not (st is None and not d.get("tested_on")):
+                lines.append("BLOCK: checks failing")
         else:
             lines += [line for _, line in found]
     if d["merge"] == "DIRTY" or d.get("mergeable") == "CONFLICTING":
@@ -749,16 +750,19 @@ def gate(con, git, cfg) -> list[str]:
                 continue
             open_prs = [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]
             stale_why = ""
+            stacks_unreadable_label = ""
             if s.get("stacks") and stack_match and open_prs and not closed_prs:
                 got = cached_stacks()
-                if got is not None:
+                if got is None:
+                    stacks_unreadable_label = f"stack {stack_match.group(1)}"
+                else:
                     st = find_stack(got, stack_match.group(1), s.get("ci_bases", []), by_stack=True)
                     top = named_list[-1]
                     if st and top in st["prs"]:
                         extra = [x for x in st["prs"][:st["prs"].index(top) + 1] if x not in named]
                         if extra:
                             stale_why = f"stack {stack_match.group(1)} now includes unchecked layer(s) {', '.join('#' + x for x in extra)}; run 'factory ship stack {stack_match.group(1)}'"
-            stacks_err_logged = False
+            pulled = False
             for p in open_prs + closed_prs:
                 if stale_why:
                     res = ([f"BLOCK: {stale_why}"], False)
@@ -778,10 +782,8 @@ def gate(con, git, cfg) -> list[str]:
                     continue
                 why = [x[7:] for x in lines if x.startswith("BLOCK: ")] + [f"the ask does not carry {m!r}" for m in missing]
                 if why == ["not checked: the code host's stacks could not be read; run again later"]:
-                    if not stacks_err_logged:
-                        label = f"stack {stack_match.group(1)}" if stack_match else f"#{p}"
-                        out.append(f"?? {r['id']} {label}: could not read stacks with gh; left on the list")
-                        stacks_err_logged = True
+                    if not stacks_unreadable_label:
+                        stacks_unreadable_label = f"stack {stack_match.group(1)}" if stack_match else f"#{p}"
                     continue
                 tracker.set_fields(con, r["id"], WHO, {"tier": 0, "state": "waiting"},
                                    note=f"off the owner's list: 'ship ready {p}' no longer passes: {'; '.join(why)[:600]}")
@@ -790,7 +792,10 @@ def gate(con, git, cfg) -> list[str]:
                     notices.append((r["owner"], f"MERGE GATE: {r['id']} came off the owner's list: #{p} {'; '.join(why)[:300]}. "
                                                 f"Fix it, then put the ask back."))
                 out.append(f"PULLED {r['id']} #{p}")
+                pulled = True
                 break
+            if not pulled and stacks_unreadable_label:
+                out.append(f"?? {r['id']} {stacks_unreadable_label}: could not read stacks with gh; left on the list")
     finally:
         if s.get("stacks") and orig_stacks is not None:
             git.stacks = orig_stacks
