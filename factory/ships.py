@@ -421,7 +421,7 @@ def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = 
             d["try_merge"] = git.try_merge(number, d["base"], ships_cfg.get("try_merge_command", ""), strip)
     lines, ok = ready_report(number, d, ships_cfg.get("pairs", []), ships_cfg.get("ci_bases", []), text_cfg, ships_cfg, shots_dir)
     if ships_cfg.get("outside_read") and cfg is not None and d.get("state", "OPEN") == "OPEN":
-        lines += outsideread.check(cfg, number, d, git, con=con, start=bool(start_read and ok), reread=reread)
+        lines += outsideread.check(cfg, number, d, git, start=bool(start_read and ok), reread=reread)
         ok = not any(x.startswith("BLOCK") for x in lines)
     return lines, ok
 

@@ -73,13 +73,14 @@ watching (the launch step was seen working), done.
   the review.
 - With `ships.outside_read` on, `ship ready` starts a read-only cross-family
   run of the exact diff once nothing else blocks, and blocks until another
-  model family than the recorded builder's marks all three answers `FINE` and
-  ends with `PASS`. The builder's family comes from `ships.builders` or the
-  PR's recorded owner in `threads.tsv`; no body line waives it or overrides the
-  builder, and a failed or incomplete reader says `not read`, never `pass`. A
-  `PASS` holds only while reviewed files' paths, content, order, indentation
-  and modes between base and head are unchanged (`--reread` retries a failed
-  read).
+  model family than the recorded builder's answers all three questions, marks
+  each `FINE`, and ends with `PASS`. The builder's family comes only from
+  `ships.builders`; no body line, tracker row, ship row or bus message waives
+  it or overrides the builder, and a failed or incomplete reader says
+  `not read`, never `pass`. A `PASS` holds only while reviewed files' paths,
+  content, order, indentation and modes between base and head are unchanged
+  (retargeting to a base that changes those files triggers a fresh read;
+  `--reread` retries a failed read).
 - With `ships.size` set, `ship ready` prints the pull request's lines in five
   parts (production with its largest files, test with its ratio to
   production, generated and checked-in data, migrations, docs) and blocks a

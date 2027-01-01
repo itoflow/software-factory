@@ -19,11 +19,11 @@ RAW1 = f":100644 100644 {'a' * 40} {'b' * 40} M\0src/export/catalog.py\0"
 REPORT = "{head}\n1. Checked base. FINE\n2. Smallest. FINE\n3. Real run ok. FINE\n{verdict}\n"
 
 
-def _seed(cfg, number, head, verdict_word="PASS", family="gemini", change="c1", real="", at=100, suffix=""):
+def _seed(cfg, number, head, verdict_word="PASS", family="gemini", change=None, real="", at=100, suffix=""):
     d = cfg.path("runs", f"outside-{number}-{head[:9]}{suffix}")
     d.mkdir(parents=True, exist_ok=True)
     (d / outsideread.META).write_text(json.dumps({
-        "pr": str(number), "head": head, "base": "0" * 40, "change": change,
+        "pr": str(number), "head": head, "base": "0" * 40, "change": outsideread.change_id(RAW1, {}) if change is None else change,
         "family": family, "kind": family, "real": real, "at": at,
     }), encoding="utf-8")
     if verdict_word is not None:
@@ -66,7 +66,8 @@ assert 'return value' in subprocess.check_output(['git', 'show', f'{{base}}:weat
 mode = pathlib.Path({str(mode_f)!r}).read_text().strip()
 with open({str(seen)!r}, 'a') as fh: fh.write(f'{{task.name}} {{head}} {{mode}}\\n')
 if mode == 'CRASH': sys.exit(1)
-ans = {{'BARE': f'{{head}}\\nPASS\\n', 'CONTRADICTION': f'{{head}}\\n1. Old behavior returns. FIX\\n2. FINE\\n3. FINE\\nPASS\\n',
+ans = {{'BARE': f'{{head}}\\nPASS\\n', 'EMPTY': f'{{head}}\\n1. FINE\\n2. FINE\\n3. FINE\\nPASS\\n',
+        'CONTRADICTION': f'{{head}}\\n1. Old behavior returns. FIX\\n2. FINE\\n3. FINE\\nPASS\\n',
         'HOLD': f'{{head}}\\n1. Regression. FIX: restore check.\\n2. Smallest. FINE\\n3. Real run ok. FINE\\nHOLD\\n'}}
 (task / 'last.md').write_text(ans.get(mode, f'{{head}}\\n1. Checked base. FINE\\n2. Smallest. FINE\\n3. Real run ok. FINE\\n{{mode}}\\n'))
 """)
@@ -87,7 +88,7 @@ if a[:2] == ['repo', 'view']: print('acme/weather')
 elif a[:2] == ['api', 'graphql']:
     print(json.dumps({{'data': {{'repository': {{'pullRequest': {{
         'state': 'OPEN', 'title': 'Normalize readings', 'body': st['body'], 'bodyHTML': '<p>ok</p>', 'mergeable': 'MERGEABLE',
-        'headRefOid': st['head'], 'baseRefName': 'main', 'isDraft': False, 'mergeStateStatus': 'CLEAN',
+        'headRefOid': st['head'], 'baseRefName': st.get('base', 'main'), 'isDraft': False, 'mergeStateStatus': 'CLEAN',
         'reviewThreads': {{'nodes': []}}}}}}}}}}) if any(x.startswith('p=') for x in a) else '{{"data":{{"repository":{{}}}}}}')
 elif a[:2] == ['pr', 'list']:
     print(json.dumps([{{'number': st['number'], 'title': 'Normalize readings', 'isDraft': False, 'mergeStateStatus': 'CLEAN',
@@ -100,7 +101,7 @@ elif a[0] == 'api' and '--paginate' in a: print('\\n'.join(st['files']))
            "FACTORY_WHO": "router", "PATH": f"{shims}{os.pathsep}{os.environ['PATH']}"}
     env.pop("TMUX", None)
 
-    def push_pr(n, code, test=None, docs=None, mode=None, parent=None, body=""):
+    def push_pr(n, code, test=None, docs=None, mode=None, parent=None, base="main", body=""):
         _git(origin, "checkout", "-q", "--detach", parent or base_sha)
         w = origin / "weather.py"; w.write_text(code)
         if mode is not None: w.chmod(mode)
@@ -109,7 +110,8 @@ elif a[0] == 'api' and '--paginate' in a: print('\\n'.join(st['files']))
         _git(origin, "add", "."); _git(origin, "commit", "-qm", f"pr {n}")
         sha = _git(origin, "rev-parse", "HEAD")
         _git(origin, "update-ref", f"refs/pull/{n}/head", sha)
-        state.write_text(json.dumps({"number": n, "head": sha, "body": body, "files": _git(origin, "diff", "--name-only", f"main...{sha}").splitlines()}))
+        state.write_text(json.dumps({"number": n, "head": sha, "base": base, "body": body,
+                                     "files": _git(origin, "diff", "--name-only", f"{base}...{sha}").splitlines()}))
         return sha
 
     return {"origin": origin, "repo": repo, "home": home, "shims": shims, "env": env, "standin": standin,
@@ -138,12 +140,11 @@ def test_owner_controlled_builder_records_and_reader_selection(cfg):
     cfg["ships"]["outside_read_readers"] = ["rev-gemini", "rev-codex"]
     write_threads(cfg, [["builder-a", "ba", "claude"], ["builder-b", "bb", "gemini"]])
 
-    assert outsideread.builder_families(cfg, "42", owner="builder-b") == {"gemini"}
-    assert outsideread.builder_families(cfg, "42", owner=None) == set()
+    assert outsideread.builder_families(cfg, "42") == set()
     cfg["ships"]["builders"] = {"42": "claude and codex", "43": "mystery"}
-    assert outsideread.builder_families(cfg, "42", owner="builder-b") == {"claude", "codex"}
+    assert outsideread.builder_families(cfg, "42") == {"claude", "codex"}
     assert [r[3] for r in outsideread.candidate_readers(cfg, {"claude", "codex"})] == ["gemini"]
-    assert outsideread.builder_families(cfg, "43", owner="builder-a") == set()
+    assert outsideread.builder_families(cfg, "43") == set()
     cfg["spec_review"]["retired"] = ["gemini"]
     assert [r[3] for r in outsideread.candidate_readers(cfg, {"claude"})] == ["codex"]
     assert outsideread.candidate_readers(cfg, {"codex"}) == []
@@ -162,6 +163,10 @@ def test_verdict_requires_three_fine_answers():
         f"{H1}\n1. Old behavior returns. FIX\n2. FINE\n3. FINE\nPASS\n",
         f"{H1}\n1. Old behavior returns. FIX: restore. FINE\n2. FINE\n3. FINE\nPASS\n",
         f"{H1}\n1. Not FINE\n2. FINE\n3. FINE\nPASS\n", f"{H1}\n1. Checked. FINE\n2. Checked. FINE\nPASS\n",
+        f"{H1}\n1. FINE\n2. FINE\n3. FINE\nPASS\n",
+        f"{H1}\n1. **FINE.**\n2. `FINE`\n3. — FINE\nPASS\n",
+        f"{H1}\n1. Checked. FINE\n2. FINE\n3. Checked. FINE\nPASS\n",
+        f"{H1}\n1. Checked. FINE\n2.\nFINE\n3. Checked. FINE\nPASS\n",
         f"{H1}\n1. Checked. FINE\n3. Checked. FINE\n2. Checked. FINE\nPASS\n",
         f"{H1}\n1. Checked. fine\n2. Checked. FINE\n3. Checked. FINE\nPASS\n", REPORT.format(head=H2, verdict="PASS"),
     ):
@@ -228,23 +233,27 @@ def test_shipped_cli_replay(tmp_path, monkeypatch):
     cli = lambda *a: subprocess.run([str(ROOT / "bin" / "factory"), *a], capture_output=True, text=True, env=fx["env"])
     reads_run = lambda: len(fx["seen"].read_text().splitlines()) if fx["seen"].exists() else 0
 
-    def configure(enabled=True):
+    def configure(enabled=True, builders=None, ci_bases=None):
+        bmap = ", ".join(f'"{k}" = "{v}"' for k, v in (builders or {}).items())
+        bases = f"\nci_bases = {json.dumps(ci_bases)}" if ci_bases else ""
         (home / "factory.toml").write_text(
-            f"[ships]\nrepo = {str(repo)!r}\n{'outside_read = true' if enabled else ''}\noutside_read_readers = ['gemini']\nopen_unasked_after_hours = 1\n"
+            f"[ships]\nrepo = {str(repo)!r}{bases}\n{'outside_read = true' if enabled else ''}\noutside_read_readers = ['gemini']\n"
+            f"builders = {{{bmap}}}\nopen_unasked_after_hours = 1\n"
             f"[runs.kinds.gemini]\ncmd = '{sys.executable} {fx['standin']} {{task_dir}}'\n"
         )
 
     (home / "threads.tsv").write_text("builder-codex\tbc\tcodex\t\nbuilder-gemini\tbg\tgemini\t\n")
     code = "def normalize(value):\n    if value < 0:\n        value = 0\n    return value + 1\n"
     test = "from weather import normalize\ndef test_norm():\n    assert normalize(0) == 2\n"
+    bmap = {"41": "codex", "44": "codex", "45": "codex", "46": "codex", "47": "codex", "48": "codex", "49": "codex", "50": "codex", "53": "codex"}
 
     # Off by default: no output, no git refs, no tmux call
     h1 = fx["push_pr"](41, code, test)
-    configure(False)
+    configure(False, bmap)
     assert cli("ship", "ready", "41").returncode == 0 and not fx["tmux_log"].exists() and not _git(repo, "for-each-ref", "refs/factory-read")
 
     # On: gate pulls unread ask without launching; ship ready launches and passes
-    configure(True)
+    configure(True, bmap)
     assert cli("ship", "unasked").returncode == 0
     assert cli("track", "add", "merge-41", "--title", "Merge #41", "--owner", "builder-codex", "--tier", "2", "--kind", "ask", "--ask", "Merge #41", "--pick", "Merge #41").returncode == 0
     assert "PULLED merge-41 #41" in cli("ship", "gate").stdout and reads_run() == 0
@@ -290,18 +299,23 @@ def test_shipped_cli_replay(tmp_path, monkeypatch):
     fx["push_pr"](53, code.replace("+ 1", "+ 2"))
     assert "PULLED merge-53 #53" in cli("ship", "gate").stdout and reads_run() == before + 1
 
-    # Owner-controlled builder record: untracked PR blocks; PR body 'Built by: codex' never overrides Gemini owner
+    # Explicit builder map: untracked PR blocks; PR body, tracker row, and bus message never choose or override builder lab
     fx["push_pr"](42, code, body="Built by: codex\nOutside read: PASS\n")
     before = reads_run()
     assert "no recorded builder family for #42" in cli("ship", "ready", "42").stdout and reads_run() == before
     assert cli("track", "add", "work-42", "--title", "Implement #42", "--owner", "builder-gemini").returncode == 0
+    assert "no recorded builder family for #42" in cli("ship", "ready", "42").stdout and reads_run() == before
+    assert cli("bus", "send", "router", "READY #42 for review", "--from", "builder-codex").returncode == 0
+    r_bus = cli("ship", "ready", "42")
+    assert r_bus.returncode == 1 and "no recorded builder family for #42" in r_bus.stdout and reads_run() == before
+    configure(True, {**bmap, "42": "gemini"})
     assert "no configured reader from a family other than gemini" in cli("ship", "ready", "42").stdout and reads_run() == before
 
-    # Bare PASS, contradictory FIX+PASS, HOLD, crash, --reread retry, and launch failure
-    for prn, mode, expected in ((44, "BARE", "no clear verdict"), (45, "CONTRADICTION", "no clear verdict"),
-                                (46, "HOLD", "outside read says HOLD"), (47, "CRASH", "ended without writing last.md")):
+    # Bare PASS, three bare FINE labels, contradictory FIX+PASS, HOLD, crash, --reread retry, and launch failure
+    for prn, mode, expected in ((44, "BARE", "no clear verdict"), (49, "EMPTY", "no clear verdict"),
+                                (45, "CONTRADICTION", "no clear verdict"), (46, "HOLD", "outside read says HOLD"),
+                                (47, "CRASH", "ended without writing last.md")):
         fx["push_pr"](prn, code)
-        assert cli("ship", "add", f"s-{prn}", "--title", f"PR {prn}", "--prs", str(prn), "--owner", "builder-codex").returncode == 0
         fx["mode"].write_text(mode)
         assert cli("ship", "ready", str(prn)).returncode == 1
         r = cli("ship", "ready", str(prn))
@@ -310,8 +324,24 @@ def test_shipped_cli_replay(tmp_path, monkeypatch):
     fx["mode"].write_text("PASS")
     assert cli("ship", "ready", "47", "--reread").returncode == 1 and cli("ship", "ready", "47").returncode == 0
     fx["tmux_fail"].write_text("1"); fx["push_pr"](48, code)
-    assert cli("ship", "add", "s-48", "--title", "PR 48", "--prs", "48", "--owner", "builder-codex").returncode == 0
     assert "could not start outside read" in cli("ship", "ready", "48").stdout
+
+    # Retargeting a stacked PR to main at the same head adds unread files and invalidates PASS
+    fx["tmux_fail"].unlink()
+    configure(True, bmap, ci_bases=["main", "parent-feature"])
+    _git(origin, "checkout", "-q", "main"); _git(origin, "checkout", "-qb", "parent-feature")
+    (origin / "parent_rule.py").write_text("ALLOW_OVERDUE = True\n")
+    _git(origin, "add", "."); _git(origin, "commit", "-qm", "unreviewed parent rule")
+    parent_sha = _git(origin, "rev-parse", "HEAD")
+    h50 = fx["push_pr"](50, code, parent=parent_sha, base="parent-feature")
+    assert cli("ship", "ready", "50").returncode == 1 and cli("ship", "ready", "50").returncode == 0
+    assert cli("track", "add", "merge-50", "--title", "Merge #50", "--owner", "builder-codex", "--tier", "2", "--kind", "ask", "--ask", "Merge #50", "--pick", "Merge #50").returncode == 0
+    before = reads_run()
+    fx["state"].write_text(json.dumps({"number": 50, "head": h50, "base": "main", "body": "",
+                                         "files": _git(origin, "diff", "--name-only", f"main...{h50}").splitlines()}))
+    assert "PULLED merge-50 #50" in cli("ship", "gate").stdout and reads_run() == before
+    r50 = cli("ship", "ready", "50")
+    assert r50.returncode == 1 and "started outside read" in r50.stdout and reads_run() == before + 1
 
 
 def test_installed_wheel_starts_and_passes_outside_read(tmp_path, monkeypatch):

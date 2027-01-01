@@ -1,8 +1,8 @@
 """Outside read before a merge: a model from another lab reads the exact code and says PASS or HOLD.
 
-Builder family comes from ships.builders[PR] or the PR's owner in threads.tsv (never PR body or branch). A model from
-another family answers three questions (factory/templates/outside-read.md); PASS requires all three marked FINE, and
-holds while reviewed files' paths, content, order, indentation and modes between base and head stay unchanged.
+Builder family comes only from ships.builders[PR] in factory.toml (never PR body, branch, tracker row, or bus). A model
+from another family answers three questions (factory/templates/outside-read.md); PASS requires all three answered and
+marked FINE, and holds while reviewed files' paths, content, order, indentation and modes between base and head stay unchanged.
 """
 from __future__ import annotations
 
@@ -18,12 +18,11 @@ from importlib import resources
 from pathlib import Path
 
 from . import realrun, runs, size, threads
-from .timeutil import now
 
 MAX_READS, AT_ONCE, STALE_S, META = 3, 3, 2400, "outside-read.json"
 AGENT_DOC = re.compile(r"(?:^|/)(?:claude|agents)\.md$|skill|prompt|template", re.I)
 ITEM = re.compile(r"(?m)^(?:#+[ \t]*)?[*_]*([123])\.[*_]*(?:[ \t]+|$)")
-FINE_TAIL = re.compile(r"(?:^|[^A-Za-z0-9_])FINE[*_`.!)\]]*$")
+FINE_TAIL = re.compile(r"[A-Za-z0-9].*[^A-Za-z0-9_]FINE[*_`.!)\]]*$", re.S)
 NOT_FINE = re.compile(r"\b(?:not|no)\s+[*_`]*FINE[*_`.!)\]]*$", re.I)
 HAS_FIX = re.compile(r"(?<![A-Za-z0-9_])FIX(?![A-Za-z0-9_])")
 
@@ -54,15 +53,10 @@ def families_in(text: str, cfg) -> set[str]:
             if pat and re.search(rf"(?<![a-z0-9])(?:{pat})(?![a-z0-9])", text or "", re.I)}
 
 
-def builder_families(cfg, number: str, owner: str | None = None) -> set[str]:
-    """Owner-controlled builder families: ships.builders[PR], else the PR's owner thread in threads.tsv."""
+def builder_families(cfg, number: str) -> set[str]:
+    """Owner-controlled builder families from ships.builders[PR]."""
     builders = cfg["ships"].get("builders") or {}
-    if str(number) in builders:
-        return families_in(str(builders[str(number)]), cfg)
-    for t in (threads.load_threads(cfg.threads_file) if owner else ()):
-        if t.name.lower() == owner.lower():
-            return families_in(f"{t.agent} {t.model}", cfg)
-    return set()
+    return families_in(str(builders[str(number)]), cfg) if str(number) in builders else set()
 
 
 def candidate_readers(cfg, builder_fams: set[str]) -> list[tuple[str, str, str | None, str]]:
@@ -122,7 +116,7 @@ def _summary(answer: str) -> list[str]:
     return [f"{i}. {' '.join(a.split())}"[:330] for i, a in enumerate(_answers(answer), 1)]
 
 
-def start_read(cfg, number: str, d: dict, diff_info: dict, change: str, builder_fams: set[str], owner: str | None,
+def start_read(cfg, number: str, d: dict, diff_info: dict, change: str, builder_fams: set[str],
                old: list[dict], live: list[str] | None) -> tuple[bool, str]:
     if not (candidates := candidate_readers(cfg, builder_fams)):
         return False, f"no configured reader from a family other than {', '.join(sorted(builder_fams))} (check [runs.kinds], ships.outside_read_readers, and [spec_review.families])"
@@ -148,7 +142,7 @@ def start_read(cfg, number: str, d: dict, diff_info: dict, change: str, builder_
         for kind, model, effort, fam in candidates:
             try:
                 runs.launch(cfg, kind, name, workdir, str(pf), effort=effort, model=model,
-                            owner=owner or cfg["router"]["name"], bar="off", pr="none", extra_files=extras)
+                            owner=cfg["router"]["name"], bar="off", pr="none", extra_files=extras)
                 (task_dir / META).write_text(json.dumps({"pr": str(number), "head": head, "base": base, "change": change,
                                                          "family": fam, "kind": kind, "real": real_line(body), "at": int(time.time())}), encoding="utf-8")
                 return True, f"started outside read {name} ({kind}); wait for {task_dir / 'last.md'} and run 'factory ship ready {number}' again"
@@ -159,20 +153,15 @@ def start_read(cfg, number: str, d: dict, diff_info: dict, change: str, builder_
     return False, f"could not start outside read: {last_err}"
 
 
-def check(cfg, number: str, d: dict, git, con=None, start: bool = False, reread: bool = False) -> list[str]:
+def check(cfg, number: str, d: dict, git, start: bool = False, reread: bool = False) -> list[str]:
     """Return display and BLOCK lines for 'ship ready'. Off unless ships.outside_read is truthy."""
     ships_cfg = cfg["ships"]
     if not ships_cfg.get("outside_read") or not any(needs_read(f, ships_cfg) for f in d.get("files") or []):
         return []
-    head, body, owner = d.get("head_oid") or d.get("head") or "", d.get("body") or "", None
-    if con is not None:
-        from . import ships
-        owner = ships.pr_owners(con, now())(number)
-    builder_fams, retired = builder_families(cfg, number, owner=owner), set(cfg.get("spec_review", {}).get("retired") or [])
+    head, body = d.get("head_oid") or d.get("head") or "", d.get("body") or ""
+    builder_fams, retired = builder_families(cfg, number), set(cfg.get("spec_review", {}).get("retired") or [])
     if not builder_fams:
-        why = (f"unknown builder family for #{number} (owner {owner!r} has no model family in threads.tsv; list its agent/model there or set ships.builders[{number!r}] in factory.toml)"
-               if owner else f"no recorded builder family for #{number} (assign #{number} on a ship or tracker row to a thread in threads.tsv, or set ships.builders[{number!r}] in factory.toml)")
-        return [f"BLOCK: not read: {why}"]
+        return [f"BLOCK: not read: no recorded builder family for #{number} (set ships.builders[{number!r}] in factory.toml; check [spec_review.families])"]
     old, live, diff_box = reads(cfg, number), threads.windows(cfg.session), []
 
     def get_diff() -> tuple[dict | None, str]:
@@ -185,8 +174,8 @@ def check(cfg, number: str, d: dict, git, con=None, start: bool = False, reread:
             diff_box.append((info, err))
         return diff_box[0]
 
-    now_read = next((r for r in reversed(old) if r["head"] == head), None)
-    if not now_read and old:
+    now_read = None
+    if old:
         info, err = get_diff()
         if not info:
             return [f"BLOCK: not read: {err}"]
@@ -221,5 +210,5 @@ def check(cfg, number: str, d: dict, git, con=None, start: bool = False, reread:
     info, err = get_diff()
     if not info:
         return [f"BLOCK: not read: {err}"]
-    ok, msg = start_read(cfg, number, d, info, change_id(info.get("raw") or "", ships_cfg), builder_fams, owner, old, live)
+    ok, msg = start_read(cfg, number, d, info, change_id(info.get("raw") or "", ships_cfg), builder_fams, old, live)
     return [f"BLOCK: {'not read yet' if ok else 'not read'}: {msg}"]
