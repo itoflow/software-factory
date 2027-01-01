@@ -19,12 +19,12 @@ RAW1 = f":100644 100644 {'a' * 40} {'b' * 40} M\0src/export/catalog.py\0"
 REPORT = "{head}\n1. Checked base. FINE\n2. Smallest. FINE\n3. Real run ok. FINE\n{verdict}\n"
 
 
-def _seed(cfg, number, head, verdict_word="PASS", family="gemini", change=None, title="Export", claim="", at=100, suffix=""):
+def _seed(cfg, number, head, verdict_word="PASS", family="gemini", change=None, title="Export", body="", at=100, suffix=""):
     d = cfg.path("runs", f"outside-{number}-{head[:9]}{suffix}")
     d.mkdir(parents=True, exist_ok=True)
     (d / outsideread.META).write_text(json.dumps({
         "pr": str(number), "head": head, "base": "0" * 40, "change": outsideread.change_id(RAW1, {}) if change is None else change,
-        "family": family, "kind": family, "title": title, "claim": claim, "at": at,
+        "family": family, "kind": family, "said": outsideread.said_id({"title": title, "body": body}), "at": at,
     }), encoding="utf-8")
     if verdict_word is not None:
         (d / "last.md").write_text(REPORT.format(head=head, verdict=verdict_word), encoding="utf-8")
@@ -193,15 +193,15 @@ def test_limits_real_run_and_fallback(cfg, monkeypatch):
 
     _seed(cfg, "42", H1, family="claude")
     assert outsideread.check(cfg, "42", d, DiffGit())[0].startswith("BLOCK: not read: previous pass was by claude")
-    _seed(cfg, "42", H1, family="gemini", claim=outsideread.proof_claim("Real run: Staging, 10 rows", {}), at=200, suffix="-2")
-    assert outsideread.check(cfg, "42", {**d, "body": "Real run: Synthetic fixture\n"}, DiffGit())[0].startswith("BLOCK: not read: the proof claim changed")
+    _seed(cfg, "42", H1, family="gemini", body="Real run: Staging, 10 rows", at=200, suffix="-2")
+    assert outsideread.check(cfg, "42", {**d, "body": "Real run: Synthetic fixture\n"}, DiffGit())[0].startswith("BLOCK: not read: the title or description changed")
 
     _seed(cfg, "44", H1, verdict_word=None)
     monkeypatch.setattr(threads, "windows", lambda s: ["home", f"run-outside-44-{H1[:9]}"])
     assert "still running" in outsideread.check(cfg, "44", d, DiffGit(), start=True)[0]
     monkeypatch.setattr(threads, "windows", lambda s: ["home"])
 
-    _seed(cfg, "50", H1, verdict_word="HOLD", claim="old run", at=10)
+    _seed(cfg, "50", H1, verdict_word="HOLD", body="old run", at=10)
     tried = []
 
     def fake_launch(c, kind, name, *a, **kw):
@@ -377,147 +377,57 @@ def test_installed_wheel_starts_and_passes_outside_read(tmp_path, monkeypatch):
     assert r2.returncode == 0 and "OUTSIDE READ PASS" in r2.stdout, r2.stdout + r2.stderr
 
 
-def test_title_claim_and_rename_invalidation(tmp_path, monkeypatch):
-    """Through bin/factory: title, proof claim (real_run off/on, PASS/HOLD), and code->doc rename all bind the read."""
+def test_title_description_and_rename_start_a_fresh_read(tmp_path, monkeypatch):
+    """Through bin/factory: a verdict covers the title and the whole description, and a code file renamed to a doc needs a read."""
     fx = _setup_cli(tmp_path, monkeypatch)
     home, origin, repo = fx["home"], fx["origin"], fx["repo"]
     cli = lambda *a: subprocess.run([str(ROOT / "bin" / "factory"), *a], capture_output=True, text=True, env=fx["env"])
     reads_run = lambda: len(fx["seen"].read_text().splitlines()) if fx["seen"].exists() else 0
-    bmap = ", ".join(f'"{n}" = "codex"' for n in range(70, 80))
+    code, title, said = "def normalize(value):\n    return value + 1\n", "Normalize readings", "## Verification\nReal run: Staging, 10 rows passed\n"
 
-    def configure(real_run=False):
+    builders = ", ".join(f'"{n}" = "codex"' for n in range(70, 90))
+
+    def configure(real_run):
         (home / "factory.toml").write_text(
             f"[ships]\nrepo = {str(repo)!r}\noutside_read = true\nreal_run = {str(real_run).lower()}\n"
-            f"outside_read_readers = ['gemini']\nbuilders = {{{bmap}}}\n"
-            f"[runs.kinds.gemini]\ncmd = '{sys.executable} {fx['standin']} {{task_dir}}'\n"
-        )
+            f"outside_read_readers = ['gemini']\nbuilders = {{{builders}}}\n"
+            f"[runs.kinds.gemini]\ncmd = '{sys.executable} {fx['standin']} {{task_dir}}'\n")
 
-    def set_pr(n, sha, title, body, files=None):
-        st = json.loads(fx["state"].read_text())
-        fx["state"].write_text(json.dumps({"number": n, "head": sha, "base": "main", "title": title, "body": body,
-                                           "files": st["files"] if files is None else files}))
-
-    def pass_pr(n, body, title="Normalize readings"):
-        sha = fx["push_pr"](n, "def normalize(value):\n    return value + 1\n", body=body, title=title)
-        fx["mode"].write_text("PASS")
-        assert cli("ship", "ready", str(n)).returncode == 1
-        assert cli("ship", "ready", str(n)).returncode == 0
-        return sha
-
-    def hold_pr(n, body, title="Normalize readings"):
-        sha = fx["push_pr"](n, "def normalize(value):\n    return value + 1\n", body=body, title=title)
-        fx["mode"].write_text("HOLD")
-        assert cli("ship", "ready", str(n)).returncode == 1
+    def ready(n, **changed):
+        fx["state"].write_text(json.dumps({**json.loads(fx["state"].read_text()), **changed}))
+        before = reads_run()
         r = cli("ship", "ready", str(n))
-        assert r.returncode == 1 and "OUTSIDE READ HOLD" in r.stdout
-        fx["mode"].write_text("PASS")
-        return sha
+        return r.returncode, r.stdout, reads_run() - before
 
-    configure(real_run=False)
-    # Title change after PASS and after HOLD; spelling fix outside proof keeps PASS
-    h70 = pass_pr(70, "## Summary\nFixes a tpyo.\n\nReal run: Staging, 10 rows passed\n")
-    before = reads_run()
-    set_pr(70, h70, "Normalize readings", "## Summary\nFixes a typo.\n\nReal run: Staging, 10 rows passed\n")
-    assert cli("ship", "ready", "70").returncode == 0 and reads_run() == before
-    set_pr(70, h70, "Normalize all readings", "## Summary\nFixes a typo.\n\nReal run: Staging, 10 rows passed\n")
-    r = cli("ship", "ready", "70")
-    assert r.returncode == 1 and "started outside read" in r.stdout and reads_run() == before + 1
-    assert cli("ship", "ready", "70").returncode == 0
-    # Rewriting Real run to "none" or emptying it with real_run off starts a fresh read
-    for label, new_body in (("none", "## Summary\nFixes a typo.\n\nReal run: none\n"), ("empty", "## Summary\nFixes a typo.\n")):
-        before = reads_run()
-        set_pr(70, h70, "Normalize all readings", new_body)
-        r = cli("ship", "ready", "70")
-        assert r.returncode == 1 and "started outside read" in r.stdout and reads_run() == before + 1, label
-        assert cli("ship", "ready", "70").returncode == 0, label
+    n = 70
+    for real_run in (False, True):
+        configure(real_run)
+        for mode, code_back in (("PASS", 0), ("HOLD", 1)):
+            for changed in ({"title": "Normalize all readings"}, {"body": said.replace("10 rows passed", "20 rows passed")},
+                            {"body": said + "\nThe rows were mocked.\n"}):
+                fx["push_pr"](n, code, body=said, title=title)
+                fx["mode"].write_text(mode)
+                assert ready(n)[2] == 1
+                rc, out, started = ready(n, body=said.replace("\n", "\r\n"))  # line endings alone are no change
+                assert (rc, started) == (code_back, 0) and f"OUTSIDE READ {mode}" in out, out
+                rc, out, started = ready(n, **changed)
+                assert (rc, started) == (1, 1) and "started outside read" in out, (real_run, mode, changed, out)
+                n += 1
+    configure(False)
+    fx["push_pr"](n, code, body="", title=title)  # from no description to one, and back
+    fx["mode"].write_text("PASS")
+    assert ready(n)[2] == 1 and ready(n)[0] == 0
+    assert ready(n, body="Real run: none\n")[2] == 1 and ready(n)[0] == 0
 
-    # Empty Real run on PASS: adding "Real run: none" starts a fresh read; typo fix keeps PASS
-    h71 = pass_pr(71, "## Summary\nFixes a tpyo.\n")
-    before = reads_run()
-    set_pr(71, h71, "Normalize readings", "## Summary\nFixes a typo.\n")
-    assert cli("ship", "ready", "71").returncode == 0 and reads_run() == before
-    set_pr(71, h71, "Normalize readings", "## Summary\nFixes a typo.\n\nReal run: none\n")
-    r = cli("ship", "ready", "71")
-    assert r.returncode == 1 and "started outside read" in r.stdout and reads_run() == before + 1
-
-    # No Real run line, Testing section present: typo fix outside Testing keeps PASS; rewrite/empty starts fresh read
-    h72 = pass_pr(72, "## Summary\nFixes a tpyo.\n\n## Testing\nStaging, 10 rows passed.\n")
-    before = reads_run()
-    set_pr(72, h72, "Normalize readings", "## Summary\nFixes a typo.\n\n## Testing\nStaging, 10 rows passed.\n")
-    assert cli("ship", "ready", "72").returncode == 0 and reads_run() == before
-    for label, new_body in (("none", "## Summary\nFixes a typo.\n\n## Testing\nnone\n"),
-                            ("empty", "## Summary\nFixes a typo.\n\n## Testing\n\n")):
-        before = reads_run()
-        set_pr(72, h72, "Normalize readings", new_body)
-        r = cli("ship", "ready", "72")
-        assert r.returncode == 1 and "started outside read" in r.stdout and reads_run() == before + 1, label
-        assert cli("ship", "ready", "72").returncode == 0, label
-
-    # HOLD with Real run emptied, HOLD with empty claim updated, HOLD with Testing updated, HOLD with title changed
-    h73 = hold_pr(73, "Real run: Staging, 10 rows passed\n")
-    before = reads_run()
-    set_pr(73, h73, "Normalize readings", "")
-    r = cli("ship", "ready", "73")
-    assert r.returncode == 1 and "started outside read" in r.stdout and reads_run() == before + 1
-    assert cli("ship", "ready", "73").returncode == 0
-
-    h74 = hold_pr(74, "")
-    before = reads_run()
-    set_pr(74, h74, "Normalize readings", "Real run: Staging, 10 rows passed\n")
-    r = cli("ship", "ready", "74")
-    assert r.returncode == 1 and "started outside read" in r.stdout and reads_run() == before + 1
-
-    h75 = hold_pr(75, "## Testing\nUnit tests only.\n")
-    before = reads_run()
-    set_pr(75, h75, "Normalize readings", "## Testing\nStaging, 10 rows passed.\n")
-    r = cli("ship", "ready", "75")
-    assert r.returncode == 1 and "started outside read" in r.stdout and reads_run() == before + 1
-
-    h76 = hold_pr(76, "Real run: Staging, 10 rows passed\n")
-    before = reads_run()
-    set_pr(76, h76, "Normalize positive readings", "Real run: Staging, 10 rows passed\n")
-    r = cli("ship", "ready", "76")
-    assert r.returncode == 1 and "started outside read" in r.stdout and reads_run() == before + 1
-
-    # real_run on: title/Real run change re-reads; Real run rewritten to none/empty blocks (not stuck on PASS or HOLD)
-    configure(real_run=True)
-    h77 = pass_pr(77, "## Summary\nFixes a tpyo.\n\nReal run: Staging, 10 rows passed\n")
-    before = reads_run()
-    set_pr(77, h77, "Normalize readings", "## Summary\nFixes a typo.\n\nReal run: Staging, 10 rows passed\n")
-    assert cli("ship", "ready", "77").returncode == 0 and reads_run() == before
-    set_pr(77, h77, "Normalize readings", "## Summary\nFixes a typo.\n\nReal run: none\n")
-    r = cli("ship", "ready", "77")
-    assert r.returncode == 1 and "self-exempted" in r.stdout and "not read:" in r.stdout and reads_run() == before
-    set_pr(77, h77, "Normalize readings", "## Summary\nFixes a typo.\n")
-    r = cli("ship", "ready", "77")
-    assert r.returncode == 1 and "no 'Real run:' line" in r.stdout and "not read:" in r.stdout and reads_run() == before
-    set_pr(77, h77, "Normalize readings", "## Summary\nFixes a typo.\n\nReal run: Staging, 20 rows passed\n")
-    r = cli("ship", "ready", "77")
-    assert r.returncode == 1 and "started outside read" in r.stdout and reads_run() == before + 1
-    assert cli("ship", "ready", "77").returncode == 0
-    before = reads_run()
-    set_pr(77, h77, "Normalize all readings", "## Summary\nFixes a typo.\n\nReal run: Staging, 20 rows passed\n")
-    r = cli("ship", "ready", "77")
-    assert r.returncode == 1 and "started outside read" in r.stdout and reads_run() == before + 1
-
-    h79 = hold_pr(79, "Real run: Staging, 10 rows passed\n")
-    set_pr(79, h79, "Normalize readings", "")
-    r = cli("ship", "ready", "79")
-    assert r.returncode == 1 and "OUTSIDE READ HOLD" not in r.stdout and "not read:" in r.stdout
-
-    # Renaming a code file to a documentation name deletes production code and still triggers a read
-    configure(real_run=False)
     _git(origin, "checkout", "-q", "main")
     _git(origin, "checkout", "-qb", "rename-doc")
     (origin / "docs").mkdir(exist_ok=True)
     _git(origin, "mv", "weather.py", "docs/weather.md")
     _git(origin, "commit", "-qm", "rename code to doc")
-    h78 = _git(origin, "rev-parse", "HEAD")
-    _git(origin, "update-ref", "refs/pull/78/head", h78)
-    files_78 = _git(origin, "diff", "--name-only", f"main...{h78}").splitlines()
-    assert files_78 == ["docs/weather.md"], files_78
-    fx["state"].write_text(json.dumps({"number": 78, "head": h78, "base": "main", "title": "Docs update", "body": "", "files": files_78}))
-    before = reads_run()
-    r = cli("ship", "ready", "78")
-    assert r.returncode == 1 and "started outside read" in r.stdout and reads_run() == before + 1
-    assert "weather.py" in (home / "runs" / f"outside-78-{h78[:9]}" / "diff.patch").read_text()
+    renamed = _git(origin, "rev-parse", "HEAD")
+    _git(origin, "update-ref", "refs/pull/89/head", renamed)
+    files = _git(origin, "diff", "--name-only", f"main...{renamed}").splitlines()
+    assert files == ["docs/weather.md"]  # what the code host lists
+    rc, out, started = ready(89, number=89, head=renamed, title="Docs update", body="", files=files)
+    assert (rc, started) == (1, 1) and "started outside read" in out, out
+    assert "weather.py" in (home / "runs" / f"outside-89-{renamed[:9]}" / "diff.patch").read_text()

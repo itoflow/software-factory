@@ -79,7 +79,7 @@ watching (the launch step was seen working), done.
   it or overrides the builder, and a failed or incomplete reader says
   `not read`, never `pass`. A `PASS` (and a `HOLD`) holds only while reviewed
   files' paths, content, order, indentation and modes between base and head,
-  the title, and the proof claim stay unchanged (retargeting to a base that
+  the title and the description stay unchanged (retargeting to a base that
   changes those files or renaming a code file to a doc name triggers a fresh
   read; `--reread` retries a failed read).
 - With `ships.size` set, `ship ready` prints the pull request's lines in five

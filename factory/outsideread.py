@@ -3,8 +3,8 @@
 Builder family comes only from ships.builders[PR] in factory.toml (never PR body, branch, tracker row, or bus). A model
 from another family answers three questions (factory/templates/outside-read.md); PASS requires all three answered and
 marked FINE, and holds (like HOLD) while reviewed files' paths, content, order, indentation and modes between base and
-head, the pull request title, and the proof claim stay unchanged. Whether a pull request needs a read comes from the
-no-renames git diff, not the code host's file list.
+head, the title and the description stay unchanged. Whether a pull request needs a read comes from the no-renames git
+diff, not the code host's file list.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ import time
 from importlib import resources
 from pathlib import Path
 
-from . import proof, realrun, runs, size, threads
+from . import runs, size, threads
 
 MAX_READS, AT_ONCE, STALE_S, META = 3, 3, 2400, "outside-read.json"
 AGENT_DOC = re.compile(r"(?:^|/)(?:claude|agents)\.md$|skill|prompt|template", re.I)
@@ -80,22 +80,13 @@ def candidate_readers(cfg, builder_fams: set[str]) -> list[tuple[str, str, str |
     return out
 
 
-def real_line(body: str) -> str:
-    m = realrun.SAID.search(body or "")
-    return " ".join(m.group(1).split()) if m else ""
+def described(d: dict) -> str:
+    """The title and description as the reader gets them (body.md)."""
+    return f"# {d.get('title') or ''}\n\n{d.get('body') or ''}\n"
 
 
-def proof_claim(body: str, ships_cfg: dict) -> str:
-    """What question 3 judges: the 'Real run:' line, or testing/proof sections when there is none."""
-    if line := real_line(body):
-        return f"real:{line}"
-    headings = dict.fromkeys((ships_cfg.get("walk_heading") or "Local stack walk", ships_cfg.get("call_heading") or "Real call proof",
-                              "Testing", "Tests", "Test plan", "How you know", "Proof"))
-    return "\n".join(f"{h}:{' '.join(sec.split())}" for h in headings if (sec := proof.section(body or "", h)) is not None)
-
-
-def _bound(d: dict, ships_cfg: dict) -> tuple[str, str]:
-    return " ".join((d.get("title") or "").split()), proof_claim(d.get("body") or "", ships_cfg)
+def said_id(d: dict) -> str:
+    return hashlib.sha256(" ".join(described(d).split()).encode("utf-8")).hexdigest()
 
 
 def reads(cfg, number: str) -> list[dict]:
@@ -146,14 +137,14 @@ def start_read(cfg, number: str, d: dict, diff_info: dict, change: str, builder_
                   if (p / META).is_file() and not (p / "last.md").is_file() and (p / META).stat().st_mtime >= cutoff and f"run-{p.name}" in live)
     if running >= AT_ONCE:
         return False, f"{AT_ONCE} outside reads are already running; run 'factory ship ready {number}' again shortly"
-    head, base, body = diff_info["head"], diff_info["base"], d.get("body") or ""
+    head, base = diff_info["head"], diff_info["base"]
     stem, name, n = f"outside-{number}-{head[:9]}", f"outside-{number}-{head[:9]}", 1
     while cfg.path("runs", name).exists() or bool(live and f"run-{name}" in live):
         n += 1; name = f"{stem}-{n}"
     task_dir, workdir = cfg.path("runs", name), os.path.abspath(os.path.expanduser(cfg["ships"]["repo"]))
     prompt = (resources.files("factory").joinpath("templates", "outside-read.md").read_text(encoding="utf-8")
               .replace("FOLDER", str(task_dir)).replace("REPO", workdir).replace("HEADSHA", head).replace("BASESHA", base))
-    extras = {"body.md": f"# {d.get('title') or ''}\n\n{body}\n", "diff.patch": diff_info["diff"], "files.txt": diff_info["stat"]}
+    extras = {"body.md": described(d), "diff.patch": diff_info["diff"], "files.txt": diff_info["stat"]}
     last_err = ""
     with tempfile.TemporaryDirectory(prefix="factory-outside-") as tmp:
         pf = Path(tmp) / "prompt.md"
@@ -162,9 +153,8 @@ def start_read(cfg, number: str, d: dict, diff_info: dict, change: str, builder_
             try:
                 runs.launch(cfg, kind, name, workdir, str(pf), effort=effort, model=model,
                             owner=cfg["router"]["name"], bar="off", pr="none", extra_files=extras)
-                title, claim = _bound(d, cfg["ships"])
                 (task_dir / META).write_text(json.dumps({"pr": str(number), "head": head, "base": base, "change": change,
-                                                         "family": fam, "kind": kind, "title": title, "claim": claim, "at": int(time.time())}), encoding="utf-8")
+                                                         "family": fam, "kind": kind, "said": said_id(d), "at": int(time.time())}), encoding="utf-8")
                 return True, f"started outside read {name} ({kind}); wait for {task_dir / 'last.md'} and run 'factory ship ready {number}' again"
             except (ValueError, OSError, subprocess.SubprocessError) as e:
                 shutil.rmtree(task_dir, ignore_errors=True)
@@ -192,7 +182,6 @@ def check(cfg, number: str, d: dict, git, start: bool = False, reread: bool = Fa
     if not builder_fams:
         return [f"BLOCK: not read: no recorded builder family for #{number} (set ships.builders[{number!r}] in factory.toml; check [spec_review.families])"]
     old, live, change = reads(cfg, number), threads.windows(cfg.session), change_id(raw, ships_cfg)
-    title, claim = _bound(d, ships_cfg)
     now_read = next((r for r in reversed(old) if change and r.get("change") == change), None)
 
     need_why = ""
@@ -208,15 +197,13 @@ def check(cfg, number: str, d: dict, git, start: bool = False, reread: bool = Fa
                 return [f"BLOCK: not read: outside read {why}"]
             need_why = f"outside read {why}"
         elif v == "HOLD":
-            if now_read.get("title") == title and now_read.get("claim") == claim:
+            if now_read.get("said") == said_id(d):
                 return ["OUTSIDE READ HOLD", *_summary(ans), f"BLOCK: outside read says HOLD ({now_read['dir'] / 'last.md'})"]
-            need_why = "outside read said HOLD and the title or proof claim changed"
+            need_why = "outside read said HOLD and the title or description changed"
         elif not now_read.get("family") or now_read["family"] in builder_fams | retired:
             need_why = f"previous pass was by {now_read.get('family') or 'an unknown family'}, not another lab than {', '.join(sorted(builder_fams))}"
-        elif now_read.get("title") != title:
-            need_why = "the pull request title changed since the last outside read"
-        elif now_read.get("claim") != claim:
-            need_why = "the proof claim changed since the last outside read"
+        elif now_read.get("said") != said_id(d):
+            need_why = "the title or description changed since the last outside read"
         else:
             return ["OUTSIDE READ PASS", *_summary(ans)]
 
