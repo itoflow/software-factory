@@ -165,7 +165,7 @@ class Git:
         if pr.get("state", "OPEN") == "OPEN" and (stack is not None or (stack_bases is not None and base not in stack_bases)):
             found = stack if stack is not None else (None if (got := self.stacks()) is None else find_stack(got, number, stack_bases))
             extra = {"stack": found}
-            tested = (found["base"] if number in found["prs"] else "") if found else ("" if stack_bases or found is None else base)
+            tested = (found["base"] if number in found["prs"] else "") if found else ("" if (stack_bases and base not in stack_bases) or found is None else base)
         failing = [c for c in cks if c["bucket"] == "fail"]
         found_inh = inherited.verdicts(failing, self.required(repo, tested), set(file_list), known or {},
                                        lambda link: self.job_log(repo, link), lambda name: self.base_run(repo, tested, name)) if failing and tested else []
@@ -429,7 +429,7 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
         lines.append("BLOCK: not checked: the code host's stacks could not be read; run again later")
     elif st and st.get("closed") and number not in st["prs"]:
         lines.append(f"BLOCK: stack {st['number']} has #{st['closed']} closed without merging below #{number}; reopen or rebase it")
-    elif ci_bases and d.get("base") and d["base"] not in ci_bases:
+    elif (ci_bases and d.get("base") and d["base"] not in ci_bases) or (st and d.get("base") and d["base"] != st["base"]):
         if st:
             lines.append(f"STACK {st['number']}, bottom first: {' '.join('#' + p for p in st['prs'])}, into {st['base']}. "
                          f"One ask for all of them: 'factory ship stack {st['number']}'")
@@ -477,7 +477,9 @@ def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = 
            cfg=None, start_read: bool = False, reread: bool = False, stack: dict | None = None) -> tuple[list[str], bool] | None:
     """One shared ready check for both 'ship ready' and 'ship gate', so both make the same decision."""
     text_cfg = ships_cfg if ships_cfg.get("agent_text_paths") else None
-    extra = {"stack": stack} if stack is not None else ({"stack_bases": ships_cfg.get("ci_bases", [])} if ships_cfg.get("stacks") else {})
+    extra = {"stack": stack} if stack is not None else {}
+    if ships_cfg.get("stacks"):
+        extra["stack_bases"] = ships_cfg.get("ci_bases", [])
     d = git.ready(number, patches=bool(text_cfg or ships_cfg.get("size") or ships_cfg.get("terms")),
                   known=ships_cfg.get("known_base_failures", {}), **extra)
     if d is None:
@@ -682,6 +684,7 @@ def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict 
 
 MERGE_WORD = re.compile(r"\b(merge|queue)\b", re.IGNORECASE)   # "merged" and "queued" do not match
 PR_NUM = re.compile(r"#(\d+)\b")
+STACK_ASK = re.compile(r"\bMERGE ASK stack (\d+):([^\n.]*)")
 
 
 def merge_prs(row) -> list[str]:
@@ -716,6 +719,7 @@ def gate(con, git, cfg) -> list[str]:
     push or a new thread takes the row off (tier 0, waiting) and tells its owner; a merged pull request closes it."""
     out, notices = [], []
     s = cfg["ships"]
+    all_stacks, stacks_read = None, False
     for r in con.execute("SELECT * FROM items WHERE tier > 0 AND state IN ('open','waiting')").fetchall():
         prs = merge_prs(r)
         if not prs:
@@ -727,13 +731,29 @@ def gate(con, git, cfg) -> list[str]:
             con.commit()
             out.append(f"DONE {r['id']}: {merged} merged")
             continue
-        for p in [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]:
-            res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg)
+        text = f"{r['title']}\n{r['ask'] or ''}"
+        stack_match = STACK_ASK.search(text)
+        named = set(PR_NUM.findall(stack_match.group(2))) if stack_match else set()
+        open_prs = [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]
+        closed_prs = [p for p, st in states.items() if st == "CLOSED" and p in named]
+        if s.get("stacks") and not stacks_read and stack_match and len(open_prs) > 1:
+            all_stacks, stacks_read = git.stacks(), True
+        if s.get("stacks") and stacks_read and all_stacks is None and stack_match and len(open_prs) > 1:
+            if not closed_prs:
+                out.append(f"?? {r['id']} stack {stack_match.group(1)}: could not read stacks with gh; left on the list")
+            open_prs = []
+        for p in open_prs + closed_prs:
+            if p in closed_prs:
+                res = (["BLOCK: closed, not open"], False)
+            else:
+                p_stack = (find_stack(all_stacks, p, s.get("ci_bases", []))
+                           if s.get("stacks") and stacks_read and all_stacks is not None else None)
+                res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg, stack=p_stack)
             if res is None:
                 out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
                 continue
             lines, ok = res
-            missing = missing_lines(lines, f"{r['title']}\n{r['ask'] or ''}")
+            missing = missing_lines(lines, text)
             if ok and not missing:
                 out.append(f"ok   {r['id']} #{p}")
                 continue
@@ -900,6 +920,9 @@ def _open_ask(con, git, cfg, number: str, title: str, first: dt.datetime, sender
     lines, ok = res
     if not ok:
         return "'ship ready' does not pass: " + next((x[7:] for x in lines if x.startswith("BLOCK: ")), "")[:120]
+    if cfg["ships"].get("stacks") and (stack := next((x for x in lines if x.startswith("STACK ")), "")):
+        n = stack.split(",", 1)[0].removeprefix("STACK ").strip()
+        return f"upper layer of stack {n}: run 'factory ship stack {n}'"
 
     def alone(words: str) -> str:   # the merge gate takes every other #number in a merge row for one to check
         return re.sub(rf"#(?!{number}\b)(?=\d)", "", " ".join(words.split()))

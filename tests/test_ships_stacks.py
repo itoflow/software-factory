@@ -31,7 +31,24 @@ elif args[:3] == ["api", "--paginate", "repos/acme/widgets/stacks"]:
         sys.stdout.write(state["stacks_raw"])
     else:
         print(json.dumps(state.get("stacks", [])))
+elif args[:2] == ["pr", "list"]:
+    prs = []
+    for num, pr in state.get("prs", {}).items():
+        if pr.get("state", "OPEN") == "OPEN":
+            prs.append({
+                "number": int(num),
+                "title": pr.get("title", f"PR {num}"),
+                "isDraft": pr.get("draft", False),
+                "mergeStateStatus": pr.get("merge", "CLEAN"),
+                "autoMergeRequest": None,
+                "headRefOid": pr.get("head", "a" * 40),
+                "files": [{"path": f} for f in pr.get("files", ["src/a.py"])],
+            })
+    print(json.dumps(prs))
 elif args[:2] == ["api", "graphql"]:
+    if any("isInMergeQueue" in a for a in args):
+        print(json.dumps({"data": {"repository": {}}}))
+        sys.exit(0)
     num = next(a.split("=", 1)[1] for a in args if a.startswith("p="))
     pr = state.get("prs", {}).get(num)
     if pr is None:
@@ -380,3 +397,132 @@ def test_mid_stack_layer_try_merge_runs_against_stack_base(tmp_path, monkeypatch
     out = capsys.readouterr().out
     assert rc == 1 and "BLOCK: conflicts with today's main: shared.txt" in out
     assert "MERGE ASK stack 7: #2. Merge the top one, #2;" in out
+
+
+@pytest.mark.parametrize("ci_bases", ['["main"]', "[]"])
+def test_auto_open_skips_upper_layer_stack_pr_and_points_to_ship_stack(tmp_path, monkeypatch, capsys, ci_bases):
+    import datetime as dt
+
+    from factory import bus
+    from factory.timeutil import fmt_s, now
+
+    state = {
+        "stacks": [stack_obj(7, (2, "open"), (3, "open"), (4, "open"))],
+        "prs": {
+            "2": {"base": "main", "body": ""},
+            "3": {"base": "feat-2", "body": "Real run: checked locally."},
+            "4": {"base": "feat-3", "body": "Real run: checked locally."},
+        },
+    }
+    extra = "real_run = true\nopen_unasked_after_hours = 1"
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "stack", "7"], ci_bases=ci_bases, extra_ships=extra)
+    out = capsys.readouterr().out
+    assert rc == 1 and "NOT YET: #2 #3 #4" in out and "MERGE ASK" not in out
+
+    db = tmp_path / "home" / "tracker.sqlite"
+    con = ships.connect(db)
+    t = now()
+    ships._state(con, "unasked_since", fmt_s(t - dt.timedelta(hours=3)))
+    con.close()
+    bus.send(db, "router", "MERGE ASK #4", "builder", at=t - dt.timedelta(hours=2))
+
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "unasked", "--notify"], ci_bases=ci_bases, extra_ships=extra)
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "OPENED ON THE OWNER'S LIST: #4" not in out
+    assert "factory ship stack 7" in out
+    con = ships.connect(db)
+    assert tracker.find(con, "merge-4") is None
+    assert any("factory ship stack 7" in m["text"] for m in bus.inbox(db, "router", peek=True))
+    con.close()
+
+    # The bottom layer targeting the stack base can still auto-open when it passes on its own.
+    state["prs"]["2"]["body"] = "Real run: checked locally."
+    bus.send(db, "router", "MERGE ASK #2", "builder", at=t - dt.timedelta(hours=2))
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "unasked", "--notify"], ci_bases=ci_bases, extra_ships=extra)
+    out = capsys.readouterr().out
+    assert rc == 0 and "OPENED ON THE OWNER'S LIST: #2" in out
+    assert "OPENED ON THE OWNER'S LIST: #4" not in out
+    con = ships.connect(db)
+    assert tracker.find(con, "merge-2") is not None and tracker.find(con, "merge-4") is None
+    con.close()
+
+
+def test_gate_pulls_stack_ask_when_top_layer_closes_without_merging(tmp_path, monkeypatch, capsys):
+    from factory import bus
+
+    state = {
+        "stacks": [stack_obj(7, (2, "open"), (3, "open"), (4, "closed", None))],
+        "prs": {
+            "2": {"base": "main"},
+            "3": {"base": "feat-2"},
+            "4": {"base": "feat-3", "state": "CLOSED"},
+        },
+    }
+    ask = "MERGE ASK stack 7: #2, #3, #4. Merge the top one, #4; the ones below land with it, in order."
+    (tmp_path / "home").mkdir(exist_ok=True)
+    db = tmp_path / "home" / "tracker.sqlite"
+    con = ships.connect(db)
+    tracker.add(con, "merge-stack-7", "test", "Merge stack 7", tier=1, owner="builder", ask=ask)
+    con.commit()
+    con.close()
+
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "gate"])
+    out = capsys.readouterr().out
+    assert rc == 0 and "PULLED merge-stack-7 #4" in out
+    con = ships.connect(db)
+    row = tracker.get(con, "merge-stack-7")
+    assert row["tier"] == 0 and row["state"] == "waiting"
+    event = con.execute("SELECT text FROM events WHERE item_id='merge-stack-7' ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+    assert "closed, not open" in event
+    assert any("MERGE GATE: merge-stack-7" in m["text"] and "#4" in m["text"] for m in bus.inbox(db, "builder", peek=True))
+    con.close()
+
+
+def test_gate_fetches_stacks_once_for_multi_layer_stack_ask(tmp_path, monkeypatch, capsys):
+    state = {
+        "stacks": [
+            stack_obj(7, (1, "closed", "2027-01-01T00:00:00Z"), (2, "open"), (3, "open"), (4, "open")),
+            stack_obj(8, (5, "open"), (6, "open")),
+        ],
+        "prs": {
+            "2": {"base": "main"},
+            "3": {"base": "feat-2"},
+            "4": {"base": "feat-3"},
+            "5": {"base": "main"},
+            "6": {"base": "feat-5"},
+        },
+    }
+    (tmp_path / "home").mkdir(exist_ok=True)
+    db = tmp_path / "home" / "tracker.sqlite"
+    con = ships.connect(db)
+    tracker.add(con, "merge-stack-7", "test", "Merge stack 7", tier=1, owner="builder",
+                ask="MERGE ASK stack 7: #2, #3, #4. Merge the top one, #4; the ones below land with it, in order.")
+    tracker.add(con, "merge-stack-8", "test", "Merge stack 8", tier=1, owner="builder",
+                ask="MERGE ASK stack 8: #5, #6. Merge the top one, #6; the ones below land with it, in order.")
+    con.commit()
+    con.close()
+
+    rc, calls = run_cli(tmp_path, monkeypatch, state, ["ship", "gate"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    for line in ("ok   merge-stack-7 #2", "ok   merge-stack-7 #3", "ok   merge-stack-7 #4",
+                 "ok   merge-stack-8 #5", "ok   merge-stack-8 #6"):
+        assert line in out, out
+    assert sum(c[:3] == ["api", "--paginate", "repos/acme/widgets/stacks"] for c in calls) == 1
+
+    # Unreadable stacks API reads once and leaves the ask on the list with ??.
+    rc, calls = run_cli(tmp_path, monkeypatch, {**state, "stacks_rc": 1}, ["ship", "gate"])
+    out = capsys.readouterr().out
+    assert rc == 0 and "?? merge-stack-7 stack 7: could not read stacks with gh; left on the list" in out
+    assert sum(c[:3] == ["api", "--paginate", "repos/acme/widgets/stacks"] for c in calls) == 1
+    con = ships.connect(db)
+    assert tracker.get(con, "merge-stack-7")["tier"] == 1
+    con.close()
+
+    # Empty stack list pulls loose upper layers without reading required checks on the feature branch.
+    rc, calls = run_cli(tmp_path, monkeypatch, {**state, "stacks": []}, ["ship", "gate"], extra_ships="required_checks_ran = true")
+    out = capsys.readouterr().out
+    assert rc == 0 and "PULLED merge-stack-7 #3" in out
+    assert sum(c[:3] == ["api", "--paginate", "repos/acme/widgets/stacks"] for c in calls) == 1
+    assert not any("rules/branches/feat-2" in " ".join(c) for c in calls)
