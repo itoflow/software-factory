@@ -2,9 +2,8 @@
 
 Builder family comes only from ships.builders[PR] in factory.toml (never PR body, branch, tracker row, or bus). A model
 from another family answers three questions (factory/templates/outside-read.md); PASS requires all three answered and
-marked FINE, and holds (like HOLD) while reviewed files' paths, content, order, indentation and modes between base and
-head, the title and the description stay unchanged. Whether a pull request needs a read comes from the no-renames git
-diff, not the code host's file list.
+marked FINE. A verdict is good for what was read and nothing else: one head commit, its merge base, the title and the
+description. Whether a pull request needs a read comes from git, not the code host's file list.
 """
 from __future__ import annotations
 
@@ -29,29 +28,11 @@ NOT_FINE = re.compile(r"\b(?:not|no)\s+[*_`]*FINE[*_`.!)\]]*$", re.I)
 HAS_FIX = re.compile(r"(?<![A-Za-z0-9_])FIX(?![A-Za-z0-9_])")
 
 
-def judged(path: str, ships_cfg: dict) -> bool:
-    """Everything a PASS relies on: code, tests, migrations, snapshots, prompts, skills and templates (not plain docs)."""
-    size_cfg = ships_cfg.get("size") if isinstance(ships_cfg.get("size"), dict) else None
-    if size.kind(path, size_cfg) != "docs":
-        return True
-    return bool(AGENT_DOC.search(path) or any(re.search(p, path) for p in (ships_cfg.get("agent_text_paths") or [])))
-
-
 def needs_read(path: str, ships_cfg: dict) -> bool:
-    """True for files that change behaviour (judged files excluding tests)."""
-    size_cfg = ships_cfg.get("size") if isinstance(ships_cfg.get("size"), dict) else None
-    return judged(path, ships_cfg) and size.kind(path, size_cfg) != "test"
-
-
-def _raw_entries(raw: str) -> list[tuple[str, str]]:
-    parts = raw.split("\0")
-    return [(m, p) for m, p in zip(parts[0::2], parts[1::2], strict=False) if m.startswith(":") and p]
-
-
-def change_id(raw: str, ships_cfg: dict) -> str:
-    """Digest of paths, modes and object ids for every judged file in 'git diff-tree -r --raw --no-renames -z'."""
-    kept = [f"{m}\0{p}\0" for m, p in _raw_entries(raw) if judged(p, ships_cfg)]
-    return hashlib.sha256("".join(sorted(kept)).encode("utf-8")).hexdigest() if kept else ""
+    """True for a file that changes behaviour: all but tests and plain documents (prompts, skills and templates count)."""
+    kind = size.kind(path, ships_cfg.get("size") if isinstance(ships_cfg.get("size"), dict) else None)
+    return kind not in ("docs", "test") or kind == "docs" and bool(
+        AGENT_DOC.search(path) or any(re.search(p, path) for p in (ships_cfg.get("agent_text_paths") or [])))
 
 
 def families_in(text: str, cfg) -> set[str]:
@@ -126,7 +107,7 @@ def _summary(answer: str) -> list[str]:
     return [f"{i}. {' '.join(a.split())}"[:330] for i, a in enumerate(_answers(answer), 1)]
 
 
-def start_read(cfg, number: str, d: dict, diff_info: dict, change: str, builder_fams: set[str],
+def start_read(cfg, number: str, d: dict, diff_info: dict, builder_fams: set[str],
                old: list[dict], live: list[str] | None) -> tuple[bool, str]:
     if not (candidates := candidate_readers(cfg, builder_fams)):
         return False, f"no configured reader from a family other than {', '.join(sorted(builder_fams))} (check [runs.kinds], ships.outside_read_readers, and [spec_review.families])"
@@ -153,7 +134,7 @@ def start_read(cfg, number: str, d: dict, diff_info: dict, change: str, builder_
             try:
                 runs.launch(cfg, kind, name, workdir, str(pf), effort=effort, model=model,
                             owner=cfg["router"]["name"], bar="off", pr="none", extra_files=extras)
-                (task_dir / META).write_text(json.dumps({"pr": str(number), "head": head, "base": base, "change": change,
+                (task_dir / META).write_text(json.dumps({"pr": str(number), "head": head, "base": base,
                                                          "family": fam, "kind": kind, "said": said_id(d), "at": int(time.time())}), encoding="utf-8")
                 return True, f"started outside read {name} ({kind}); wait for {task_dir / 'last.md'} and run 'factory ship ready {number}' again"
             except (ValueError, OSError, subprocess.SubprocessError) as e:
@@ -175,14 +156,13 @@ def check(cfg, number: str, d: dict, git, start: bool = False, reread: bool = Fa
         return ["BLOCK: not read: could not fetch pull request diff from git"]
     if head and ((len(head) == 40 and info["head"] != head) or not info["head"].startswith(head)):
         return ["BLOCK: not read: pull request head moved while checking; run again"]
-    raw = info.get("raw") or ""
-    if not any(needs_read(p, ships_cfg) for _, p in _raw_entries(raw)):
+    if not any(needs_read(p, ships_cfg) for p in info["files"]):
         return []
     builder_fams, retired = builder_families(cfg, number), set(cfg.get("spec_review", {}).get("retired") or [])
     if not builder_fams:
         return [f"BLOCK: not read: no recorded builder family for #{number} (set ships.builders[{number!r}] in factory.toml; check [spec_review.families])"]
-    old, live, change = reads(cfg, number), threads.windows(cfg.session), change_id(raw, ships_cfg)
-    now_read = next((r for r in reversed(old) if change and r.get("change") == change), None)
+    old, live, now = reads(cfg, number), threads.windows(cfg.session), (info["head"], info["base"], said_id(d))
+    now_read = next((r for r in reversed(old) if (r.get("head"), r.get("base"), r.get("said")) == now), None)
 
     need_why = ""
     if now_read is not None:
@@ -197,17 +177,13 @@ def check(cfg, number: str, d: dict, git, start: bool = False, reread: bool = Fa
                 return [f"BLOCK: not read: outside read {why}"]
             need_why = f"outside read {why}"
         elif v == "HOLD":
-            if now_read.get("said") == said_id(d):
-                return ["OUTSIDE READ HOLD", *_summary(ans), f"BLOCK: outside read says HOLD ({now_read['dir'] / 'last.md'})"]
-            need_why = "outside read said HOLD and the title or description changed"
+            return ["OUTSIDE READ HOLD", *_summary(ans), f"BLOCK: outside read says HOLD ({now_read['dir'] / 'last.md'})"]
         elif not now_read.get("family") or now_read["family"] in builder_fams | retired:
             need_why = f"previous pass was by {now_read.get('family') or 'an unknown family'}, not another lab than {', '.join(sorted(builder_fams))}"
-        elif now_read.get("said") != said_id(d):
-            need_why = "the title or description changed since the last outside read"
         else:
             return ["OUTSIDE READ PASS", *_summary(ans)]
 
     if not start:
-        return [f"BLOCK: not read: {need_why or ('the change or its tests moved since the last outside read' if old else 'no outside read for this code yet')}"]
-    ok, msg = start_read(cfg, number, d, info, change, builder_fams, old, live)
+        return [f"BLOCK: not read: {need_why or ('the commit, its base, the title or the description changed since the last outside read' if old else 'no outside read for this code yet')}"]
+    ok, msg = start_read(cfg, number, d, info, builder_fams, old, live)
     return [f"BLOCK: {'not read yet' if ok else 'not read'}: {msg}"]

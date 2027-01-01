@@ -142,7 +142,7 @@ class Git:
         return first if first in self._run("git", "remote")[1].split() else "origin"
 
     def pr_diff(self, number: str, base: str) -> dict | None:
-        """Fetch the pull request and its base without touching any checkout; return head, base, raw, diff, stat."""
+        """Fetch the pull request and its base without touching any checkout; return head, base, files, diff, stat."""
         ns = f"refs/factory-read/{number}"
         try:
             if self._run("git", "fetch", "-q", "--no-tags", self._remote(),
@@ -156,8 +156,9 @@ class Git:
                 return subprocess.run(["git", *a], cwd=self.repo, capture_output=True, text=True, errors="replace", timeout=60)
             # diff-tree, not diff: a display setting (textconv, an ignored submodule) must not hide a change from the reader
             tree = lambda *a: run("diff-tree", "-r", "--ignore-submodules=none", *a, merge_base, head)
-            r, d, s = tree("--raw", "--no-renames", "-z"), tree("-M", "-p"), tree("-M", "--stat")
-            return None if r.returncode or d.returncode or s.returncode else {"head": head, "base": merge_base, "raw": r.stdout, "diff": d.stdout, "stat": s.stdout}
+            f, d, s = tree("--name-only", "--no-renames", "-z"), tree("-M", "-p"), tree("-M", "--stat")
+            return None if f.returncode or d.returncode or s.returncode else {
+                "head": head, "base": merge_base, "files": [p for p in f.stdout.split("\0") if p], "diff": d.stdout, "stat": s.stdout}
         except (OSError, subprocess.SubprocessError):
             return None
 

@@ -14,15 +14,14 @@ from tests.conftest import write_threads
 ROOT = Path(__file__).resolve().parent.parent
 H1, H2 = "1" * 40, "2" * 40
 PROD = ["src/export/catalog.py", "tests/test_catalog.py"]
-RAW1 = f":100644 100644 {'a' * 40} {'b' * 40} M\0src/export/catalog.py\0"
 REPORT = "{head}\n1. Checked base. FINE\n2. Smallest. FINE\n3. Real run ok. FINE\n{verdict}\n"
 
 
-def _seed(cfg, number, head, verdict_word="PASS", family="gemini", change=None, title="Export", body="", at=100, suffix=""):
+def _seed(cfg, number, head, verdict_word="PASS", family="gemini", title="Export", body="Real run: Staging, 10 rows\n", at=100, suffix=""):
     d = cfg.path("runs", f"outside-{number}-{head[:9]}{suffix}")
     d.mkdir(parents=True, exist_ok=True)
     (d / outsideread.META).write_text(json.dumps({
-        "pr": str(number), "head": head, "base": "0" * 40, "change": outsideread.change_id(RAW1, {}) if change is None else change,
+        "pr": str(number), "head": head, "base": "0" * 40,
         "family": family, "kind": family, "said": outsideread.said_id({"title": title, "body": body}), "at": at,
     }), encoding="utf-8")
     if verdict_word is not None:
@@ -121,19 +120,16 @@ def test_off_by_default_and_path_classification(cfg):
     d = {"head": H1[:11], "head_oid": H1, "base": "main", "files": PROD, "body": ""}
     assert config.DEFAULTS["ships"]["outside_read"] is False and outsideread.check(cfg, "42", d, None) == []
     cfg["ships"]["outside_read"] = True
-    docs_raw = f":100644 100644 {'a' * 40} {'b' * 40} M\0docs/guide.md\0:100644 100644 {'a' * 40} {'b' * 40} M\0tests/test_a.py\0"
-    rename_raw = f":100644 000000 {'a' * 40} {'0' * 40} D\0src/app.py\0:000000 100644 {'0' * 40} {'a' * 40} A\0docs/guide.md\0"
-    fake = lambda raw: type("G", (), {"pr_diff": lambda self, n, b: {"head": H1, "base": "0" * 40, "raw": raw, "diff": "", "stat": ""}})()
-    assert outsideread.check(cfg, "42", {**d, "files": ["docs/guide.md", "tests/test_a.py"]}, fake(docs_raw)) == []
-    assert outsideread.check(cfg, "42", {**d, "files": ["docs/guide.md"]}, fake(rename_raw))[0].startswith("BLOCK: not read:")
+    fake = lambda *files: type("G", (), {"pr_diff": lambda self, n, b: {"head": H1, "base": "0" * 40, "files": list(files), "diff": "", "stat": ""}})()
+    assert outsideread.check(cfg, "42", {**d, "files": ["docs/guide.md", "tests/test_a.py"]}, fake("docs/guide.md", "tests/test_a.py")) == []
+    assert outsideread.check(cfg, "42", {**d, "files": ["docs/guide.md"]}, fake("src/app.py", "docs/guide.md"))[0].startswith("BLOCK: not read:")
     ships_cfg = {"agent_text_paths": [r"^guides/"]}
-    for path, needs, is_judged in (
-        ("src/app.py", True, True), ("db/migrations/010_init.sql", True, True), ("tests/__snapshots__/app.snap", True, True),
-        ("skills/review/SKILL.md", True, True), ("prompts/system.md", True, True), ("templates/brief.md", True, True),
-        ("CLAUDE.md", True, True), ("AGENTS.md", True, True), ("guides/agent.md", True, True),
-        ("tests/test_app.py", False, True), ("src/app.test.ts", False, True), ("docs/guide.md", False, False), ("README.md", False, False),
+    for path, needs in (
+        ("src/app.py", True), ("db/migrations/010_init.sql", True), ("tests/__snapshots__/app.snap", True), ("skills/review/SKILL.md", True),
+        ("prompts/system.md", True), ("templates/brief.md", True), ("CLAUDE.md", True), ("AGENTS.md", True), ("guides/agent.md", True),
+        ("tests/test_app.py", False), ("src/app.test.ts", False), ("docs/guide.md", False), ("README.md", False),
     ):
-        assert (outsideread.needs_read(path, ships_cfg), outsideread.judged(path, ships_cfg)) == (needs, is_judged), path
+        assert outsideread.needs_read(path, ships_cfg) == needs, path
 
 
 def test_owner_controlled_builder_records_and_reader_selection(cfg):
@@ -180,16 +176,16 @@ def test_limits_real_run_and_fallback(cfg, monkeypatch):
     d = {"head": H1[:11], "head_oid": H1, "base": "main", "files": PROD, "title": "Export", "body": "Real run: Staging, 10 rows\n"}
 
     class DiffGit:
-        def __init__(self, head=H1, raw=RAW1):
-            self.head, self.raw = head, raw
+        def __init__(self, head=H1):
+            self.head = head
 
         def pr_diff(self, n, base):
-            return {"head": self.head, "base": "0" * 40, "raw": self.raw, "diff": "", "stat": ""}
+            return {"head": self.head, "base": "0" * 40, "files": PROD, "diff": "", "stat": ""}
 
     _seed(cfg, "42", H1, family="claude")
     assert outsideread.check(cfg, "42", d, DiffGit())[0].startswith("BLOCK: not read: previous pass was by claude")
-    _seed(cfg, "42", H1, family="gemini", body="Real run: Staging, 10 rows", at=200, suffix="-2")
-    assert outsideread.check(cfg, "42", {**d, "body": "Real run: Synthetic fixture\n"}, DiffGit())[0].startswith("BLOCK: not read: the title or description changed")
+    _seed(cfg, "42", H1, family="gemini", at=200, suffix="-2")
+    assert outsideread.check(cfg, "42", {**d, "body": "Real run: Synthetic fixture\n"}, DiffGit())[0].startswith("BLOCK: not read: the commit, its base, the title or the description changed")
 
     _seed(cfg, "44", H1, verdict_word=None)
     monkeypatch.setattr(threads, "windows", lambda s: ["home", f"run-outside-44-{H1[:9]}"])
@@ -213,10 +209,10 @@ def test_limits_real_run_and_fallback(cfg, monkeypatch):
 
     h4 = "4" * 40
     for i, w in enumerate(("HOLD", "PASS", "PASS"), 1):
-        _seed(cfg, "52", str(i) * 40, verdict_word=w, change=f"x{i}", at=i)
-    assert outsideread.check(cfg, "52", {**d, "head": h4[:11], "head_oid": h4}, DiffGit(h4, RAW1 + "x"), start=True)[0].startswith("BLOCK: not read yet: started")
+        _seed(cfg, "52", str(i) * 40, verdict_word=w, at=i)
+    assert outsideread.check(cfg, "52", {**d, "head": h4[:11], "head_oid": h4}, DiffGit(h4), start=True)[0].startswith("BLOCK: not read yet: started")
     for i in range(1, 4):
-        _seed(cfg, "53", str(i) * 40, verdict_word="HOLD", change=f"y{i}", at=i)
+        _seed(cfg, "53", str(i) * 40, verdict_word="HOLD", at=i)
     assert "3 non-passing reads already" in outsideread.check(cfg, "53", {**d, "head": h4[:11], "head_oid": h4}, DiffGit(h4), start=True)[0]
     monkeypatch.setattr(threads, "windows", lambda s: ["home", *(f"run-{_seed(cfg, p, H1, verdict_word=None).name}" for p in (61, 62, 63))])
     assert "3 outside reads are already running" in outsideread.check(cfg, "64", d, DiffGit(), start=True)[0]
@@ -260,26 +256,19 @@ def test_shipped_cli_replay(tmp_path, monkeypatch):
     assert (home / "runs" / f"outside-41-{h1[:9]}" / "review_key").read_text().strip() == "none"
     assert cli("ship", "ready", "41").returncode == 0
 
-    # Unrelated base merge and plain README edit preserve PASS with zero new launches
-    _git(origin, "checkout", "-q", "main"); (origin / "CHANGELOG.md").write_text("# Changes\n")
+    # A verdict is good for one commit: a merge of the base, a document and a weaker test each need a fresh read
+    _git(origin, "checkout", "-q", "main"); (origin / "cap.py").write_text("DAILY_CAP = 25\n")
     _git(origin, "add", "."); _git(origin, "commit", "-qm", "main moved")
+    assert cli("ship", "ready", "41").returncode == 0 and reads_run() == 1   # the base moved on, the pull request did not
     _git(origin, "checkout", "-q", "--detach", h1); _git(origin, "merge", "-q", "--no-edit", "main")
     hm = _git(origin, "rev-parse", "HEAD"); _git(origin, "update-ref", "refs/pull/41/head", hm)
     fx["state"].write_text(json.dumps({"number": 41, "head": hm, "body": "", "files": ["weather.py", "test_weather.py"]}))
-    assert cli("ship", "ready", "41").returncode == 0 and reads_run() == 1
-    h_doc = fx["push_pr"](41, code, test, docs="# Weather\nPlain doc edit.\n", parent=hm)
-    assert cli("ship", "ready", "41").returncode == 0 and reads_run() == 1
-
-    # Indentation change, statement reorder, mode change, and test weakening each invalidate PASS
-    swap1 = "def normalize(value):\n    value += 1\n    value *= 2\n    return value\n"
-    swap2 = "def normalize(value):\n    value *= 2\n    value += 1\n    return value\n"
-    for label, kw in (
-        ("indent", {"code": code.replace("    return value + 1", "        return value + 1"), "test": test, "parent": h_doc}),
-        ("reorder-a", {"code": swap1, "test": test}), ("reorder-b", {"code": swap2, "test": test}),
-        ("mode", {"code": swap2, "test": test, "mode": 0o755}), ("weak-test", {"code": swap2, "test": test.replace("== 2", ">= 0"), "mode": 0o755}),
-    ):
+    assert cli("track", "add", "merge-41b", "--title", "Merge #41", "--owner", "builder-codex", "--tier", "2", "--kind", "ask", "--ask", "Merge #41", "--pick", "Merge #41").returncode == 0
+    assert "PULLED merge-41b #41" in cli("ship", "gate").stdout
+    for label, kw in (("base merge", None), ("document", {"test": test, "docs": "# Weather\nA new line.\n"}), ("weak test", {"test": test.replace("== 2", ">= 0")})):
         before = reads_run()
-        fx["push_pr"](41, **kw)
+        if kw:
+            fx["push_pr"](41, code, parent=hm, **kw)
         r = cli("ship", "ready", "41")
         assert r.returncode == 1 and "started outside read" in r.stdout and reads_run() == before + 1, label
         assert cli("ship", "ready", "41").returncode == 0, label
