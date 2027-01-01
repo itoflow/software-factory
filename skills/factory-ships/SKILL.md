@@ -71,6 +71,15 @@ watching (the launch step was seen working), done.
   `ship ready` and automatic merge asks. Missing local data is not a reason to
   skip proof; self-exemptions block, and any exception is a person's decision in
   the review.
+- With `ships.outside_read` on, `ship ready` starts a read-only cross-family
+  run of the exact diff once nothing else blocks, and blocks until another
+  model family than the recorded builder's answers all three questions, marks
+  each `FINE`, and ends with `PASS`. The builder's family comes only from
+  `ships.builders`; no body line, tracker row, ship row or bus message waives
+  it or overrides the builder, and a failed or incomplete reader says
+  `not read`, never `pass`. A verdict is good for one head
+  commit, its merge base, the title and the description: finish the change
+  and its description first, then ask (`--reread` retries a failed read).
 - With `ships.size` set, `ship ready` prints the pull request's lines in five
   parts (production with its largest files, test with its ratio to
   production, generated and checked-in data, migrations, docs) and blocks a

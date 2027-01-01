@@ -164,7 +164,8 @@ def accept_trust_prompt_bg(
 
 def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: str | None = None,
            model: str = "", owner: str | None = None, bar: str = "auto", pr: str | None = None,
-           triage_file: str | None = None, smell: str = "") -> str:
+           triage_file: str | None = None, smell: str = "",
+           extra_files: dict[str, str] | None = None) -> str:
     effort = effort or cfg["runs"]["default_effort"]
     if effort not in cfg["runs"]["efforts"]:
         raise ValueError(f"effort must be one of {', '.join(cfg['runs']['efforts'])}")
@@ -197,6 +198,8 @@ def launch(cfg, kind: str, name: str, workdir: str, prompt_file: str, effort: st
         except review_rounds.Refused as e:
             raise ValueError(str(e)) from None
     task_dir.mkdir(parents=True)
+    for fname, content in (extra_files or {}).items():
+        (task_dir / fname).write_text(content, encoding="utf-8")
     (task_dir / "prompt.md").write_text(prompt_text(cfg, name, brief, bar, task_dir, rounds["text"], bar_text=bar_text))
     if rounds["key"]:
         review_rounds.record(str(task_dir), rounds["key"], rounds["round"], triage, smell, rounds["text"])

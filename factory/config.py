@@ -127,7 +127,7 @@ DEFAULTS: dict = {
                     "retired": []},
     "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": [], "ci_bases": ["main"],
               "agent_text_paths": [], "tool_description_files": [], "agent_text_recipes": False, "agent_text_allow": [], "known_base_failures": {},
-              "ui_paths": [], "user_paths": [], "interface_paths": [], "activity_paths": [], "activity_view": "", "flag_excuse": False, "this_pr_proof": False, "real_run": False, "own_screenshots": False, "call_heading": "Real call proof", "local_paths": [], "ask_waits_for_spec": False, "size": {}, "description": {}, "staging": True, "staging_since": "", "image_hosts": "", "walk_heading": "Local stack walk", "walk_lines": [], "terms": [],
+              "ui_paths": [], "user_paths": [], "interface_paths": [], "activity_paths": [], "activity_view": "", "flag_excuse": False, "this_pr_proof": False, "real_run": False, "outside_read": False, "outside_read_readers": [], "builders": {}, "own_screenshots": False, "call_heading": "Real call proof", "local_paths": [], "ask_waits_for_spec": False, "size": {}, "description": {}, "staging": True, "staging_since": "", "image_hosts": "", "walk_heading": "Local stack walk", "walk_lines": [], "terms": [],
               "author": "@me", "handed_off": {},
               "open_unasked_after_hours": 0, "hold_days": 3, "try_merge": False, "try_merge_command": "", "required_checks_ran": False,
               "stalled_ready_hours": 6, "stalled_draft_hours": 24, "parked_label": "parked"},
