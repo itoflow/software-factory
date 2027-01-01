@@ -526,3 +526,86 @@ def test_gate_fetches_stacks_once_for_multi_layer_stack_ask(tmp_path, monkeypatc
     assert rc == 0 and "PULLED merge-stack-7 #3" in out
     assert sum(c[:3] == ["api", "--paginate", "repos/acme/widgets/stacks"] for c in calls) == 1
     assert not any("rules/branches/feat-2" in " ".join(c) for c in calls)
+
+
+def test_gate_pulls_stack_ask_when_bottom_merged_and_top_closed_without_merging(tmp_path, monkeypatch, capsys):
+    state = {
+        "stacks": [stack_obj(7, (2, "closed", "2027-01-01T00:00:00Z"), (3, "closed", None))],
+        "prs": {
+            "2": {"base": "main", "state": "MERGED"},
+            "3": {"base": "feat-2", "state": "CLOSED"},
+        },
+    }
+    ask = "MERGE ASK stack 7: #2, #3. Merge the top one, #3; the ones below land with it, in order."
+    (tmp_path / "home").mkdir(exist_ok=True)
+    db = tmp_path / "home" / "tracker.sqlite"
+    con = ships.connect(db)
+    tracker.add(con, "merge-stack-7", "test", "Merge stack 7", tier=1, owner="builder", ask=ask)
+    con.commit()
+    con.close()
+
+    rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "gate"])
+    out = capsys.readouterr().out
+    assert rc == 0 and "PULLED merge-stack-7 #3" in out and "DONE" not in out
+    con = ships.connect(db)
+    row = tracker.get(con, "merge-stack-7")
+    assert row["tier"] == 0 and row["state"] == "waiting"
+    con.close()
+
+
+def test_gate_pulls_stack_ask_when_new_lower_layer_is_inserted(tmp_path, monkeypatch, capsys):
+    state = {
+        "stacks": [stack_obj(7, (2, "open"), (4, "open"), (3, "open"))],
+        "prs": {
+            "2": {"base": "main"},
+            "4": {"base": "feat-2"},
+            "3": {"base": "feat-4"},
+        },
+    }
+    ask = "MERGE ASK stack 7: #2, #3. Merge the top one, #3; the ones below land with it, in order."
+    (tmp_path / "home").mkdir(exist_ok=True)
+    db = tmp_path / "home" / "tracker.sqlite"
+    con = ships.connect(db)
+    tracker.add(con, "merge-stack-7", "test", "Merge stack 7", tier=1, owner="builder", ask=ask)
+    con.commit()
+    con.close()
+
+    rc, calls = run_cli(tmp_path, monkeypatch, state, ["ship", "gate"])
+    out = capsys.readouterr().out
+    assert rc == 0 and "PULLED merge-stack-7 #2" in out
+    assert sum(c[:3] == ["api", "--paginate", "repos/acme/widgets/stacks"] for c in calls) == 1
+    con = ships.connect(db)
+    row = tracker.get(con, "merge-stack-7")
+    assert row["tier"] == 0 and row["state"] == "waiting"
+    event = con.execute("SELECT text FROM events WHERE item_id='merge-stack-7' ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+    assert "#4" in event and "factory ship stack 7" in event
+    con.close()
+
+
+def test_gate_caches_stacks_for_single_layer_ask_with_empty_ci_bases(tmp_path, monkeypatch, capsys):
+    state = {
+        "stacks": [
+            stack_obj(7, (2, "open"), (3, "open")),
+            stack_obj(8, (5, "open"), (6, "open")),
+        ],
+        "prs": {
+            "2": {"base": "main"},
+            "3": {"base": "feat-2"},
+            "5": {"base": "main"},
+            "6": {"base": "feat-5"},
+        },
+    }
+    (tmp_path / "home").mkdir(exist_ok=True)
+    db = tmp_path / "home" / "tracker.sqlite"
+    con = ships.connect(db)
+    tracker.add(con, "merge-stack-7", "test", "Merge stack 7", tier=1, owner="builder",
+                ask="MERGE ASK stack 7: #2. Merge the top one, #2; the ones below land with it, in order.")
+    tracker.add(con, "merge-stack-8", "test", "Merge stack 8", tier=1, owner="builder",
+                ask="MERGE ASK stack 8: #5, #6. Merge the top one, #6; the ones below land with it, in order.")
+    con.commit()
+    con.close()
+
+    rc, calls = run_cli(tmp_path, monkeypatch, state, ["ship", "gate"], ci_bases="[]")
+    out = capsys.readouterr().out
+    assert rc == 0 and "ok   merge-stack-7 #2" in out and "ok   merge-stack-8 #6" in out
+    assert sum(c[:3] == ["api", "--paginate", "repos/acme/widgets/stacks"] for c in calls) == 1

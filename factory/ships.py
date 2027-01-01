@@ -720,52 +720,75 @@ def gate(con, git, cfg) -> list[str]:
     out, notices = [], []
     s = cfg["ships"]
     all_stacks, stacks_read = None, False
-    for r in con.execute("SELECT * FROM items WHERE tier > 0 AND state IN ('open','waiting')").fetchall():
-        prs = merge_prs(r)
-        if not prs:
-            continue
-        states = {p: git.pr(p)[0] for p in prs}
-        if all(st in ("MERGED", "CLOSED") for st in states.values()) and "MERGED" in states.values():
-            merged = ", ".join(f"#{p}" for p, st in states.items() if st == "MERGED")
-            tracker.close(con, r["id"], WHO, "done", f"merged on GitHub: {merged}")
-            con.commit()
-            out.append(f"DONE {r['id']}: {merged} merged")
-            continue
-        text = f"{r['title']}\n{r['ask'] or ''}"
-        stack_match = STACK_ASK.search(text)
-        named = set(PR_NUM.findall(stack_match.group(2))) if stack_match else set()
-        open_prs = [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]
-        closed_prs = [p for p, st in states.items() if st == "CLOSED" and p in named]
-        if s.get("stacks") and not stacks_read and stack_match and len(open_prs) > 1:
-            all_stacks, stacks_read = git.stacks(), True
-        if s.get("stacks") and stacks_read and all_stacks is None and stack_match and len(open_prs) > 1:
-            if not closed_prs:
-                out.append(f"?? {r['id']} stack {stack_match.group(1)}: could not read stacks with gh; left on the list")
-            open_prs = []
-        for p in open_prs + closed_prs:
-            if p in closed_prs:
-                res = (["BLOCK: closed, not open"], False)
-            else:
-                p_stack = (find_stack(all_stacks, p, s.get("ci_bases", []))
-                           if s.get("stacks") and stacks_read and all_stacks is not None else None)
-                res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg, stack=p_stack)
-            if res is None:
-                out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
+    orig_stacks = getattr(git, "stacks", None)
+
+    def cached_stacks():
+        nonlocal all_stacks, stacks_read
+        if not stacks_read:
+            all_stacks, stacks_read = orig_stacks(), True
+        return all_stacks
+
+    if s.get("stacks") and orig_stacks is not None:
+        git.stacks = cached_stacks
+    try:
+        for r in con.execute("SELECT * FROM items WHERE tier > 0 AND state IN ('open','waiting')").fetchall():
+            prs = merge_prs(r)
+            if not prs:
                 continue
-            lines, ok = res
-            missing = missing_lines(lines, text)
-            if ok and not missing:
-                out.append(f"ok   {r['id']} #{p}")
+            states = {p: git.pr(p)[0] for p in prs}
+            text = f"{r['title']}\n{r['ask'] or ''}"
+            stack_match = STACK_ASK.search(text)
+            named_list = PR_NUM.findall(stack_match.group(2)) if stack_match else []
+            named = set(named_list)
+            closed_prs = [p for p, st in states.items() if st == "CLOSED" and p in named]
+            if not closed_prs and all(st in ("MERGED", "CLOSED") for st in states.values()) and "MERGED" in states.values():
+                merged = ", ".join(f"#{p}" for p, st in states.items() if st == "MERGED")
+                tracker.close(con, r["id"], WHO, "done", f"merged on GitHub: {merged}")
+                con.commit()
+                out.append(f"DONE {r['id']}: {merged} merged")
                 continue
-            why = [x[7:] for x in lines if x.startswith("BLOCK: ")] + [f"the ask does not carry {m!r}" for m in missing]
-            tracker.set_fields(con, r["id"], WHO, {"tier": 0, "state": "waiting"},
-                               note=f"off the owner's list: 'ship ready {p}' no longer passes: {'; '.join(why)[:600]}")
-            con.commit()
-            if r["owner"]:
-                notices.append((r["owner"], f"MERGE GATE: {r['id']} came off the owner's list: #{p} {'; '.join(why)[:300]}. "
-                                            f"Fix it, then put the ask back."))
-            out.append(f"PULLED {r['id']} #{p}")
-            break
+            open_prs = [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]
+            stale_why = ""
+            if s.get("stacks") and stack_match and open_prs and not closed_prs:
+                got = cached_stacks()
+                if got is None:
+                    out.append(f"?? {r['id']} stack {stack_match.group(1)}: could not read stacks with gh; left on the list")
+                    continue
+                st = find_stack(got, stack_match.group(1), s.get("ci_bases", []), by_stack=True)
+                top = named_list[-1]
+                if st and top in st["prs"]:
+                    extra = [x for x in st["prs"][:st["prs"].index(top) + 1] if x not in named]
+                    if extra:
+                        stale_why = f"stack {stack_match.group(1)} now includes unchecked layer(s) {', '.join('#' + x for x in extra)}; run 'factory ship stack {stack_match.group(1)}'"
+            for p in open_prs + closed_prs:
+                if stale_why:
+                    res = ([f"BLOCK: {stale_why}"], False)
+                elif p in closed_prs:
+                    res = (["BLOCK: closed, not open"], False)
+                else:
+                    p_stack = (find_stack(all_stacks, p, s.get("ci_bases", []))
+                               if s.get("stacks") and stacks_read and all_stacks is not None else None)
+                    res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg, stack=p_stack)
+                if res is None:
+                    out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
+                    continue
+                lines, ok = res
+                missing = missing_lines(lines, text)
+                if ok and not missing:
+                    out.append(f"ok   {r['id']} #{p}")
+                    continue
+                why = [x[7:] for x in lines if x.startswith("BLOCK: ")] + [f"the ask does not carry {m!r}" for m in missing]
+                tracker.set_fields(con, r["id"], WHO, {"tier": 0, "state": "waiting"},
+                                   note=f"off the owner's list: 'ship ready {p}' no longer passes: {'; '.join(why)[:600]}")
+                con.commit()
+                if r["owner"]:
+                    notices.append((r["owner"], f"MERGE GATE: {r['id']} came off the owner's list: #{p} {'; '.join(why)[:300]}. "
+                                                f"Fix it, then put the ask back."))
+                out.append(f"PULLED {r['id']} #{p}")
+                break
+    finally:
+        if s.get("stacks") and orig_stacks is not None:
+            git.stacks = orig_stacks
     con.commit()
     if notices:
         from . import bus
