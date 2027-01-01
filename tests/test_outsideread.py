@@ -398,10 +398,13 @@ def test_title_description_rename_and_hidden_change_start_a_fresh_read(tmp_path,
                 assert (rc, started) == (1, 1) and "started outside read" in out, (real_run, mode, changed, out)
                 n += 1
     configure(False)
-    fx["push_pr"](n, code, body="", title=title)  # from no description to one, and back
+    fx["push_pr"](n, code, body="", title=title)  # a HOLD on a new description is not undone by taking the old one back
     fx["mode"].write_text("PASS")
     assert ready(n)[2] == 1 and ready(n)[0] == 0
-    assert ready(n, body="Real run: none\n")[2] == 1 and ready(n)[0] == 0
+    fx["mode"].write_text("HOLD")
+    assert ready(n, body="Real run: none\n")[2] == 1 and "OUTSIDE READ HOLD" in ready(n)[1]
+    rc, out, started = ready(n, body="")
+    assert (rc, started) == (1, 1) and "OUTSIDE READ PASS" not in out, out
 
     # Display settings of the checkout hide a submodule upgrade and a converted file from 'git diff', not from the reader
     (repo / ".gitmodules").write_text('[submodule "engine"]\n\tpath = engine\n\turl = ../engine\n\tignore = all\n')

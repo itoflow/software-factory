@@ -135,7 +135,7 @@ def start_read(cfg, number: str, d: dict, diff_info: dict, builder_fams: set[str
                 runs.launch(cfg, kind, name, workdir, str(pf), effort=effort, model=model,
                             owner=cfg["router"]["name"], bar="off", pr="none", extra_files=extras)
                 (task_dir / META).write_text(json.dumps({"pr": str(number), "head": head, "base": base,
-                                                         "family": fam, "kind": kind, "said": said_id(d), "at": int(time.time())}), encoding="utf-8")
+                                                         "family": fam, "kind": kind, "said": said_id(d), "at": time.time()}), encoding="utf-8")
                 return True, f"started outside read {name} ({kind}); wait for {task_dir / 'last.md'} and run 'factory ship ready {number}' again"
             except (ValueError, OSError, subprocess.SubprocessError) as e:
                 shutil.rmtree(task_dir, ignore_errors=True)
@@ -162,7 +162,7 @@ def check(cfg, number: str, d: dict, git, start: bool = False, reread: bool = Fa
     if not builder_fams:
         return [f"BLOCK: not read: no recorded builder family for #{number} (set ships.builders[{number!r}] in factory.toml; check [spec_review.families])"]
     old, live, now = reads(cfg, number), threads.windows(cfg.session), (info["head"], info["base"], said_id(d))
-    now_read = next((r for r in reversed(old) if (r.get("head"), r.get("base"), r.get("said")) == now), None)
+    now_read = old[-1] if old and (old[-1].get("head"), old[-1].get("base"), old[-1].get("said")) == now else None   # the newest only: no way back to a PASS behind a HOLD
 
     need_why = ""
     if now_read is not None:
