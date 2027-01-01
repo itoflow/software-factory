@@ -304,3 +304,13 @@
 **What happened.** A check ran a repo's own tool on a merged tree. When the tool itself failed, the result had to mean something, and "fails" would have blamed a sound change while "fits" would have passed an untested one.
 **Rule.** A tool that fails says "not checked". It never says "failed", and never "fine".
 **Check.** `factory ship ready` blocks on exit 1 of `ships.try_merge_command` only; any other failure prints `not checked`.
+
+### Make the product more capable than the factory
+**What happened.** Agents testing the product reset a stuck run from outside, which no user can do, so the product stayed unable to free itself.
+**Rule.** Don't reset a stuck product run from outside. What the product lacks to free itself is the work.
+**Check.** Prompt rule.
+
+### A cache hid slow work
+**What happened.** Agents put a cache in front of a slow job and cut two hours to one. The fault was in how the job spread its work; done in batches, it took seconds.
+**Rule.** Before you add a cache, ask what makes the work slow: the algorithm, the way the data is fetched, or the concurrency. Fix that and time it again. A cache over work that is already done well is fine.
+**Check.** The [review bar](../../skills/factory-runs/templates/review-bar.md) asks for the time without the cache.
