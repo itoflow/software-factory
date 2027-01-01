@@ -751,15 +751,14 @@ def gate(con, git, cfg) -> list[str]:
             stale_why = ""
             if s.get("stacks") and stack_match and open_prs and not closed_prs:
                 got = cached_stacks()
-                if got is None:
-                    out.append(f"?? {r['id']} stack {stack_match.group(1)}: could not read stacks with gh; left on the list")
-                    continue
-                st = find_stack(got, stack_match.group(1), s.get("ci_bases", []), by_stack=True)
-                top = named_list[-1]
-                if st and top in st["prs"]:
-                    extra = [x for x in st["prs"][:st["prs"].index(top) + 1] if x not in named]
-                    if extra:
-                        stale_why = f"stack {stack_match.group(1)} now includes unchecked layer(s) {', '.join('#' + x for x in extra)}; run 'factory ship stack {stack_match.group(1)}'"
+                if got is not None:
+                    st = find_stack(got, stack_match.group(1), s.get("ci_bases", []), by_stack=True)
+                    top = named_list[-1]
+                    if st and top in st["prs"]:
+                        extra = [x for x in st["prs"][:st["prs"].index(top) + 1] if x not in named]
+                        if extra:
+                            stale_why = f"stack {stack_match.group(1)} now includes unchecked layer(s) {', '.join('#' + x for x in extra)}; run 'factory ship stack {stack_match.group(1)}'"
+            stacks_err_logged = False
             for p in open_prs + closed_prs:
                 if stale_why:
                     res = ([f"BLOCK: {stale_why}"], False)
@@ -778,6 +777,12 @@ def gate(con, git, cfg) -> list[str]:
                     out.append(f"ok   {r['id']} #{p}")
                     continue
                 why = [x[7:] for x in lines if x.startswith("BLOCK: ")] + [f"the ask does not carry {m!r}" for m in missing]
+                if why == ["not checked: the code host's stacks could not be read; run again later"]:
+                    if not stacks_err_logged:
+                        label = f"stack {stack_match.group(1)}" if stack_match else f"#{p}"
+                        out.append(f"?? {r['id']} {label}: could not read stacks with gh; left on the list")
+                        stacks_err_logged = True
+                    continue
                 tracker.set_fields(con, r["id"], WHO, {"tier": 0, "state": "waiting"},
                                    note=f"off the owner's list: 'ship ready {p}' no longer passes: {'; '.join(why)[:600]}")
                 con.commit()

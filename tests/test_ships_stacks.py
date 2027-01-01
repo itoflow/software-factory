@@ -609,3 +609,29 @@ def test_gate_caches_stacks_for_single_layer_ask_with_empty_ci_bases(tmp_path, m
     out = capsys.readouterr().out
     assert rc == 0 and "ok   merge-stack-7 #2" in out and "ok   merge-stack-8 #6" in out
     assert sum(c[:3] == ["api", "--paginate", "repos/acme/widgets/stacks"] for c in calls) == 1
+
+
+@pytest.mark.parametrize("ci_bases", ['["main"]', "[]"])
+def test_gate_pulls_draft_stack_ask_even_when_stacks_api_fails(tmp_path, monkeypatch, capsys, ci_bases):
+    state = {
+        "stacks_rc": 1,
+        "prs": {
+            "2": {"base": "main", "draft": True},
+        },
+    }
+    ask = "MERGE ASK stack 7: #2. Merge the top one, #2; the ones below land with it, in order."
+    (tmp_path / "home").mkdir(exist_ok=True)
+    db = tmp_path / "home" / "tracker.sqlite"
+    con = ships.connect(db)
+    tracker.add(con, "merge-stack-7", "test", "Merge stack 7", tier=1, owner="builder", ask=ask)
+    con.commit()
+    con.close()
+
+    rc, calls = run_cli(tmp_path, monkeypatch, state, ["ship", "gate"], ci_bases=ci_bases)
+    out = capsys.readouterr().out
+    assert rc == 0 and "PULLED merge-stack-7 #2" in out
+    assert sum(c[:3] == ["api", "--paginate", "repos/acme/widgets/stacks"] for c in calls) == 1
+    con = ships.connect(db)
+    row = tracker.get(con, "merge-stack-7")
+    assert row["tier"] == 0 and row["state"] == "waiting"
+    con.close()
