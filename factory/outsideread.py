@@ -86,7 +86,7 @@ def described(d: dict) -> str:
 
 
 def said_id(d: dict) -> str:
-    return hashlib.sha256(" ".join(described(d).split()).encode("utf-8")).hexdigest()
+    return hashlib.sha256(described(d).encode("utf-8")).hexdigest()
 
 
 def reads(cfg, number: str) -> list[dict]:

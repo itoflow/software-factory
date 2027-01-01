@@ -903,9 +903,6 @@ def pr_owners(con, at: dt.datetime):
     name it. A thread that only waits for a pull request names it too, so a mention is the weakest sign."""
     rows = con.execute("SELECT * FROM items WHERE state IN ('open','waiting') AND owner IS NOT NULL "
                        "ORDER BY updated_utc DESC").fetchall()
-    ship_rows = con.execute("SELECT prs, owner FROM ships WHERE stage != 'done' AND owner != '' "
-                            "ORDER BY updated_utc DESC").fetchall() if con.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ships'").fetchone() else []
     sent = []
     if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages'").fetchone():
         sent = con.execute("SELECT sender, text FROM messages WHERE at_utc >= ? AND sender != ? ORDER BY id DESC",
@@ -915,7 +912,6 @@ def pr_owners(con, at: dt.datetime):
     def owner(n: str) -> str | None:
         names = re.compile(rf"#{n}\b")
         return next((r["owner"] for r in rows if (r["tier"] or 0) > 0 and n in merge_prs(r)), None) \
-            or next((r["owner"] for r in ship_rows if n in [p.strip().lstrip("#") for p in r["prs"].split(",") if p.strip()]), None) \
             or next((s for s, asked in asks if asked == n), None) \
             or next((r["owner"] for r in rows if names.search(f"{r['title']} {r['ask'] or ''}")), None) \
             or next((r["owner"] for r in rows if names.search(r["notes"] or "")), None)

@@ -1,5 +1,4 @@
 """outsideread.py: cross-lab outside read of the exact diff before merge."""
-import datetime as dt
 import importlib.util
 import json
 import os
@@ -9,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from factory import config, outsideread, runs, ships, threads
+from factory import config, outsideread, runs, threads
 from tests.conftest import write_threads
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -152,10 +151,6 @@ def test_owner_controlled_builder_records_and_reader_selection(cfg):
     cfg["spec_review"]["retired"] = ["gemini"]
     assert [r[3] for r in outsideread.candidate_readers(cfg, {"claude"})] == ["codex"]
     assert outsideread.candidate_readers(cfg, {"codex"}) == []
-    con = ships.connect(cfg.db)
-    con.execute("INSERT INTO ships (id, title, prs, owner) VALUES ('feat', 'Feat', '#99', 'builder-a')")
-    con.commit()
-    assert ships.pr_owners(con, dt.datetime.now(dt.UTC))("99") == "builder-a"
 
 
 def test_verdict_requires_three_fine_answers():
@@ -404,11 +399,11 @@ def test_title_description_and_rename_start_a_fresh_read(tmp_path, monkeypatch):
         configure(real_run)
         for mode, code_back in (("PASS", 0), ("HOLD", 1)):
             for changed in ({"title": "Normalize all readings"}, {"body": said.replace("10 rows passed", "20 rows passed")},
-                            {"body": said + "\nThe rows were mocked.\n"}):
+                            {"body": said + "\nThe rows were mocked.\n"}, {"body": "  " + said}):  # indentation can change what a proof's code does
                 fx["push_pr"](n, code, body=said, title=title)
                 fx["mode"].write_text(mode)
                 assert ready(n)[2] == 1
-                rc, out, started = ready(n, body=said.replace("\n", "\r\n"))  # line endings alone are no change
+                rc, out, started = ready(n)
                 assert (rc, started) == (code_back, 0) and f"OUTSIDE READ {mode}" in out, out
                 rc, out, started = ready(n, **changed)
                 assert (rc, started) == (1, 1) and "started outside read" in out, (real_run, mode, changed, out)
