@@ -131,9 +131,9 @@
 **Check.** `factory pre-ready` (`run_gate`), with a test of a step that uses functions, the temp folder and a failing pipe.
 
 ### A stacked pull request looked green
-**What happened.** CI ran its test workflows only on pull requests into the main branches. A pull request stacked on another feature branch showed one passing check and four skipped, so the merge-ready check passed it with its tests never run. Several pull requests sat in that state.
-**Rule.** A pull request is merge-ready only on a base CI tests. Retarget it once the one below merges, then read the checks again.
-**Check.** `factory ship ready` blocks any base outside `ships.ci_bases`.
+**What happened.** CI ran its test workflows only on pull requests into the main branches. A pull request on another feature branch showed one passing check and four skipped, so the merge-ready check passed it with its tests never run. Later, GitHub's native stacks evaluated every layer against the stack's base branch and ran those `pull_request` workflows on each layer (`docs.github.com`, stacked pull requests).
+**Rule.** A pull request is merge-ready only when CI tests it against a base in `ships.ci_bases`: directly, or as a layer of an open code-host stack based on one. A pull request on a loose branch outside a stack stays blocked; link it as a stack or retarget it once the one below merges. Bring one stack as one ask, merging the highest ready layer so the ones below land with it in order.
+**Check.** `factory ship ready` blocks any base outside `ships.ci_bases` unless `ships.stacks = true` and the pull request sits in an open stack based on `ships.ci_bases` (an unreadable stack list blocks; required checks, inherited failures and `try_merge` run against the stack's base). `factory ship stack N` checks every open layer bottom first and gives one ask up to the highest ready layer.
 
 ### A large change passed a check unread
 **What happened.** A pull request with 360 changed files passed a check that looks at which files changed. The file list it read stopped at the first 100.
@@ -304,3 +304,8 @@
 **What happened.** A check ran a repo's own tool on a merged tree. When the tool itself failed, the result had to mean something, and "fails" would have blamed a sound change while "fits" would have passed an untested one.
 **Rule.** A tool that fails says "not checked". It never says "failed", and never "fine".
 **Check.** `factory ship ready` blocks on exit 1 of `ships.try_merge_command` only; any other failure prints `not checked`.
+
+### Make the product more capable than the factory
+**What happened.** Agents testing the product reset a stuck run from outside, which no user can do, so the product stayed unable to free itself.
+**Rule.** Don't reset a stuck product run from outside. What the product lacks to free itself is the work.
+**Check.** Prompt rule.

@@ -107,6 +107,9 @@ retired = []                    # families that may neither write nor review a s
 repo = "."                      # the product repo whose pull requests you ship
 release_ref = "origin/main"     # a merge commit here counts as released
 watch_days = 7
+# Code-host stacks: true lets 'ship ready' accept layers of an open stack based on ci_bases (evaluating required checks,
+# inherited failures and try_merge against the stack's base) and enables 'factory ship stack'. A loose branch stays blocked.
+stacks = false
 # Text an agent reads (prompts, skills, guides): a PR that adds some must say how it was tried on prompts the
 # builder did not tune against. 'ship ready' lists the added lines, warns on ones fitted to the test, and blocks
 # without a 'Held-out prompts:' line in the PR body. [] turns the check off.

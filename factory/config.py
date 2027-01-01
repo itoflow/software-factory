@@ -104,7 +104,10 @@ DEFAULTS: dict = {
         },
     },
     # pairs: [{touch = "regex", need = "regex", line = "Prefix:"}] for 'ship ready' (see ships.pair_blocks).
-    # ci_bases: the base branches CI tests pull requests into; 'ship ready' blocks any other base. [] turns it off.
+    # ci_bases: the base branches CI tests pull requests into; 'ship ready' blocks any other base (unless ships.stacks is
+    #   true and the pull request sits in an open code-host stack based on ci_bases). [] turns it off.
+    # stacks: true lets 'ship ready' accept a layer of an open code-host stack based on ci_bases (evaluating checks,
+    #   inherited failures and try_merge against the stack's base) and enables 'factory ship stack'. Off by default.
     # agent_text_paths: regexes for the paths that hold text an agent reads (prompts, skills, guides). 'ship ready' then lists the
     #   added lines, warns on lines that look fitted to the tests, and blocks until the PR body has a 'Held-out prompts:' line.
     #   [] turns the check off.
@@ -125,7 +128,7 @@ DEFAULTS: dict = {
                     "families": {"claude": "claude|opus|sonnet|haiku", "codex": "codex|gpt[-.0-9a-z]*",
                                  "gemini": "gemini"},
                     "retired": []},
-    "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": [], "ci_bases": ["main"],
+    "ships": {"repo": ".", "release_ref": "origin/main", "watch_days": 7, "pairs": [], "ci_bases": ["main"], "stacks": False,
               "agent_text_paths": [], "tool_description_files": [], "agent_text_recipes": False, "agent_text_allow": [], "known_base_failures": {},
               "ui_paths": [], "user_paths": [], "interface_paths": [], "activity_paths": [], "activity_view": "", "flag_excuse": False, "this_pr_proof": False, "real_run": False, "outside_read": False, "outside_read_readers": [], "builders": {}, "own_screenshots": False, "call_heading": "Real call proof", "local_paths": [], "ask_waits_for_spec": False, "size": {}, "description": {}, "staging": True, "staging_since": "", "image_hosts": "", "walk_heading": "Local stack walk", "walk_lines": [], "terms": [],
               "author": "@me", "handed_off": {},
