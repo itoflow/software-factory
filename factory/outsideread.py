@@ -49,7 +49,7 @@ def _raw_entries(raw: str) -> list[tuple[str, str]]:
 
 
 def change_id(raw: str, ships_cfg: dict) -> str:
-    """Digest of paths, modes and object ids for every judged file in 'git diff --raw --no-abbrev --no-renames -z'."""
+    """Digest of paths, modes and object ids for every judged file in 'git diff-tree -r --raw --no-renames -z'."""
     kept = [f"{m}\0{p}\0" for m, p in _raw_entries(raw) if judged(p, ships_cfg)]
     return hashlib.sha256("".join(sorted(kept)).encode("utf-8")).hexdigest() if kept else ""
 

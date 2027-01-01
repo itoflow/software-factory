@@ -154,8 +154,9 @@ class Git:
                 return None
             def run(*a):
                 return subprocess.run(["git", *a], cwd=self.repo, capture_output=True, text=True, errors="replace", timeout=60)
-            r = run("-c", "diff.renames=false", "diff", "--no-ext-diff", "--raw", "--no-abbrev", "--no-renames", "-z", merge_base, head)
-            d, s = run("diff", "--no-ext-diff", merge_base, head), run("diff", "--stat", merge_base, head)
+            # diff-tree, not diff: a display setting (textconv, an ignored submodule) must not hide a change from the reader
+            tree = lambda *a: run("diff-tree", "-r", "--ignore-submodules=none", *a, merge_base, head)
+            r, d, s = tree("--raw", "--no-renames", "-z"), tree("-M", "-p"), tree("-M", "--stat")
             return None if r.returncode or d.returncode or s.returncode else {"head": head, "base": merge_base, "raw": r.stdout, "diff": d.stdout, "stat": s.stdout}
         except (OSError, subprocess.SubprocessError):
             return None

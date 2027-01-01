@@ -372,7 +372,7 @@ def test_installed_wheel_starts_and_passes_outside_read(tmp_path, monkeypatch):
     assert r2.returncode == 0 and "OUTSIDE READ PASS" in r2.stdout, r2.stdout + r2.stderr
 
 
-def test_title_description_and_rename_start_a_fresh_read(tmp_path, monkeypatch):
+def test_title_description_rename_and_hidden_change_start_a_fresh_read(tmp_path, monkeypatch):
     """Through bin/factory: a verdict covers the title and the whole description, and a code file renamed to a doc needs a read."""
     fx = _setup_cli(tmp_path, monkeypatch)
     home, origin, repo = fx["home"], fx["origin"], fx["repo"]
@@ -413,6 +413,22 @@ def test_title_description_and_rename_start_a_fresh_read(tmp_path, monkeypatch):
     fx["mode"].write_text("PASS")
     assert ready(n)[2] == 1 and ready(n)[0] == 0
     assert ready(n, body="Real run: none\n")[2] == 1 and ready(n)[0] == 0
+
+    # Display settings of the checkout hide a submodule upgrade and a converted file from 'git diff', not from the reader
+    (repo / ".gitmodules").write_text('[submodule "engine"]\n\tpath = engine\n\turl = ../engine\n\tignore = all\n')
+    (repo / ".git" / "info" / "attributes").write_text("*.py diff=same\n")
+    _git(repo, "config", "diff.same.textconv", "echo same #")
+    _git(origin, "checkout", "-q", "main")
+    _git(origin, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},engine")
+    _git(origin, "commit", "-qm", "upgrade the engine")
+    engine = _git(origin, "rev-parse", "HEAD")
+    _git(origin, "update-ref", "refs/pull/88/head", engine)
+    _git(origin, "reset", "-q", "--hard", "HEAD~1")
+    assert ready(88, number=88, head=engine, title="Upgrade the engine", body="", files=["engine"])[2] == 1
+    assert "Subproject commit" in (home / "runs" / f"outside-88-{engine[:9]}" / "diff.patch").read_text()
+    fx["push_pr"](87, code, body="", title=title)
+    assert ready(87)[2] == 1
+    assert "return value + 1" in next((home / "runs").glob("outside-87-*/diff.patch")).read_text()
 
     _git(origin, "checkout", "-q", "main")
     _git(origin, "checkout", "-qb", "rename-doc")
