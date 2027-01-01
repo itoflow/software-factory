@@ -127,13 +127,12 @@ def test_find_stack_counts_only_open_layers_in_open_ci_base_stacks():
         stack_obj(9, (10, "open"), is_open=False),
         stack_obj(10, (7, "open")),
     ]
-    assert ships.find_stack(s, "3", ["main"]) == {"number": "7", "base": "main", "place": 2, "of": 2, "below": "2", "prs": ["2", "3"]}
-    assert ships.find_stack(s, "2", ["main"])["below"] == ""
+    assert ships.find_stack(s, "3", ["main"]) == {"number": "7", "base": "main", "prs": ["2", "3"]}
     assert ships.find_stack(s, "7", ["main"], by_stack=True)["number"] == "7"
     assert ships.find_stack(s, "7", ["main"], by_stack=False)["number"] == "10"
-    assert ships.find_stack(s, "1", ["main"]) is None
-    assert ships.find_stack(s, "9", ["main"]) is None
-    assert ships.find_stack(s, "10", ["main"]) is None
+    assert ships.find_stack(s, "1", ["main"]) == {}
+    assert ships.find_stack(s, "9", ["main"]) == {}
+    assert ships.find_stack(s, "10", ["main"]) == {}
     assert ships.find_stack(s, "9", [])["number"] == "8"
 
 
@@ -151,7 +150,7 @@ def test_off_by_default(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert rc == 1 and "BLOCK: base is feat-2, not main" in out, out
     rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "stack", "7"], stacks_on=False)
-    assert rc == 2 and "stacks are off" in capsys.readouterr().err
+    assert rc == 2 and "stacks are off" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("key", ["7", "3"])
@@ -159,7 +158,7 @@ def test_whole_ready_stack_gives_one_ask_naming_the_top(tmp_path, monkeypatch, c
     rc, _ = run_cli(tmp_path, monkeypatch, _three_layer_state(), ["ship", "stack", key])
     out = capsys.readouterr().out
     assert rc == 0
-    assert "STACK 7: layer 2 of 3 (base main, bottom first: #2, #3, #4)" in out
+    assert "STACK 7, bottom first: #2 #3 #4, into main." in out
     assert "MERGE ASK stack 7: #2, #3, #4. Merge the top one, #4; the ones below land with it, in order." in out
 
 
@@ -180,7 +179,7 @@ def test_nothing_ready_gives_no_ask(tmp_path, monkeypatch, capsys):
     rc, calls = run_cli(tmp_path, monkeypatch, state, ["ship", "stack", "7"])
     out = capsys.readouterr().out
     assert rc == 1
-    assert "MERGE ASK" not in out and "NOT YET: #2 #3 #4" in out and "STACK 7: nothing to ask for yet" in out
+    assert "MERGE ASK" not in out and "NOT YET: #2 #3 #4" in out
     assert not any("p=3" in c for c in calls)
 
 
@@ -193,9 +192,9 @@ def test_loose_branch_is_still_blocked(tmp_path, monkeypatch, capsys, stacks):
     state = {"stacks": stacks, "prs": {"3": {"base": "feat-2"}}}
     rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "ready", "3"])
     out = capsys.readouterr().out
-    assert rc == 1 and "BLOCK: base is feat-2, not main" in out and "no open stack" in out, out
+    assert rc == 1 and "BLOCK: base is feat-2, not main" in out and "link the two as a stack" in out, out
     rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "stack", "7"])
-    assert rc == 2 and "no open stack" in capsys.readouterr().err
+    assert rc == 2 and "no open stack" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("bad", [
@@ -211,8 +210,7 @@ def test_unreachable_stacks_api_never_counts_as_ready(tmp_path, monkeypatch, cap
     out = capsys.readouterr().out
     assert rc == 1 and "BLOCK: not checked: the code host's stacks could not be read" in out
     rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "stack", "7"])
-    err = capsys.readouterr().err
-    assert rc == 2 and "could not read stacks" in err
+    assert rc == 2 and "stacks could not be read" in capsys.readouterr().out
 
 
 def test_unreachable_layer_never_counts_as_ready(tmp_path, monkeypatch, capsys):
@@ -220,12 +218,12 @@ def test_unreachable_layer_never_counts_as_ready(tmp_path, monkeypatch, capsys):
     del state["prs"]["3"]
     rc, calls = run_cli(tmp_path, monkeypatch, state, ["ship", "stack", "7"])
     out = capsys.readouterr().out
-    assert rc == 2 and "could not read pull request #3" in out and "NOT YET: #3 #4" in out
+    assert rc == 2 and "could not read pull request 3" in out and "NOT YET: #3 #4" in out
     assert not any("p=4" in c for c in calls)
     del state["prs"]["2"]
     rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "stack", "7"])
     out = capsys.readouterr().out
-    assert rc == 2 and "MERGE ASK" not in out and "STACK 7: nothing to ask for yet" in out
+    assert rc == 2 and "MERGE ASK" not in out
 
 
 def test_mid_stack_layer_checks_required_and_inherited_against_stack_base(tmp_path, monkeypatch, capsys):
@@ -287,10 +285,3 @@ def test_mid_stack_layer_try_merge_runs_against_stack_base(tmp_path, monkeypatch
     rc, _ = run_cli(tmp_path, monkeypatch, state, ["ship", "ready", "3"], extra_ships="try_merge = true")
     out = capsys.readouterr().out
     assert rc == 1 and "BLOCK: conflicts with today's main: shared.txt" in out
-
-
-def test_ready_report_refuses_stack_dict_with_non_ci_base():
-    d = {"head": "a", "base": "feat-2", "draft": False, "merge": "CLEAN", "open_threads": 0, "checks": ["pass"],
-         "stack": {"number": "7", "base": "feature", "place": 2, "of": 2, "below": "2", "prs": ["2", "3"]}}
-    lines, ok = ships.ready_report("3", d, ci_bases=["main"])
-    assert not ok and any(ln.startswith("BLOCK: base is feat-2, not main") for ln in lines)

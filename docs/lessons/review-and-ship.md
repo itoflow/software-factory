@@ -131,9 +131,9 @@
 **Check.** `factory pre-ready` (`run_gate`), with a test of a step that uses functions, the temp folder and a failing pipe.
 
 ### A stacked pull request looked green
-**What happened.** CI ran its test workflows only on pull requests into the main branches. A pull request on another feature branch showed one passing check and four skipped, so the merge-ready check passed it with its tests never run. Later, GitHub's native stacks evaluated every layer against the stack's base branch and ran those `pull_request` workflows on each layer (`docs.github.com`, stacked pull requests).
-**Rule.** A pull request is merge-ready only when CI tests it against a base in `ships.ci_bases`: directly, or as a layer of an open code-host stack based on one. A pull request on a loose branch outside a stack stays blocked; link it as a stack or retarget it once the one below merges. Bring one stack as one ask, merging the highest ready layer so the ones below land with it in order.
-**Check.** `factory ship ready` blocks any base outside `ships.ci_bases` unless `ships.stacks = true` and the pull request sits in an open stack based on `ships.ci_bases` (an unreadable stack list blocks; required checks, inherited failures and `try_merge` run against the stack's base). `factory ship stack N` checks every open layer bottom first and gives one ask up to the highest ready layer.
+**What happened.** CI ran its test workflows only on pull requests into the main branches. A pull request stacked on another feature branch showed one passing check and four skipped, so the merge-ready check passed it with its tests never run. Several pull requests sat in that state.
+**Rule.** A pull request is merge-ready only on a base CI tests. Retarget it once the one below merges, or link the two as a stack on the code host: GitHub tests every layer of a stack as if it went into the stack's base. Then bring the owner one request for the whole stack.
+**Check.** `factory ship ready` blocks any base outside `ships.ci_bases`. With `ships.stacks` on it accepts a layer of an open stack on one of them, and `factory ship stack` writes the one request.
 
 ### A large change passed a check unread
 **What happened.** A pull request with 360 changed files passed a check that looks at which files changed. The file list it read stopped at the first 100.
@@ -309,3 +309,8 @@
 **What happened.** Agents testing the product reset a stuck run from outside, which no user can do, so the product stayed unable to free itself.
 **Rule.** Don't reset a stuck product run from outside. What the product lacks to free itself is the work.
 **Check.** Prompt rule.
+
+### A cache hid slow work
+**What happened.** Agents put a cache in front of a slow job and cut two hours to one. The fault was in how the job spread its work; done in batches, it took seconds.
+**Rule.** Before you add a cache, ask what makes the work slow: the algorithm, the way the data is fetched, or the concurrency. Fix that and time it again. A cache over work that is already done well is fine.
+**Check.** The [review bar](../../skills/factory-runs/templates/review-bar.md) asks for the time without the cache.

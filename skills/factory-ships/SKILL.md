@@ -142,7 +142,7 @@ watching (the launch step was seen working), done.
 - During a move from one runtime to another, list the pair in `ships.pairs`:
   `ship ready` then blocks a change to the old side alone unless the PR body
   says why the new side needs nothing.
-- With `ships.stacks` on, `factory ship stack STACK_OR_PR` checks every open layer of a code-host stack bottom first against the same bar as `ship ready` (required checks, inherited failures and `try_merge` run against the stack's base branch). It gives one merge ask up to the highest ready layer, so the ones below land with it in order; a loose branch outside a stack and an unreadable stack list both block.
+- With `ships.stacks` on, bring linked pull requests as one request: `factory ship stack N` checks each open layer by the bar of `ship ready`, bottom first, and writes one ask for those that pass.
 - After a batch of merges, check that every change you queued merged or is
   still queued. A merge queue can drop an entry when others merge first.
 - You own what you build through production. Add the ship row with

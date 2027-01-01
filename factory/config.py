@@ -104,10 +104,8 @@ DEFAULTS: dict = {
         },
     },
     # pairs: [{touch = "regex", need = "regex", line = "Prefix:"}] for 'ship ready' (see ships.pair_blocks).
-    # ci_bases: the base branches CI tests pull requests into; 'ship ready' blocks any other base (unless ships.stacks is
-    #   true and the pull request sits in an open code-host stack based on ci_bases). [] turns it off.
-    # stacks: true lets 'ship ready' accept a layer of an open code-host stack based on ci_bases (evaluating checks,
-    #   inherited failures and try_merge against the stack's base) and enables 'factory ship stack'. Off by default.
+    # ci_bases: the base branches CI tests pull requests into; 'ship ready' blocks any other base. [] turns it off.
+    # stacks: true lets a layer of an open stack on one of them through, judged against the stack's base, and turns on 'ship stack'.
     # agent_text_paths: regexes for the paths that hold text an agent reads (prompts, skills, guides). 'ship ready' then lists the
     #   added lines, warns on lines that look fitted to the tests, and blocks until the PR body has a 'Held-out prompts:' line.
     #   [] turns the check off.
