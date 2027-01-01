@@ -120,5 +120,5 @@ says when a date has passed.
 
 ### One owner for each question
 **What happened.** The Router sent the same question to three leads at once. The owner called it waste.
-**Rule.** Send each question to one owning lead. That lead reads what it needs and answers; the critic reads the finished page afterwards.
+**Rule.** Send each question to one owning lead (or one read-only run when no lane owns it). That owner reads what it needs and answers; independent review follows when the work calls for it.
 **Check.** Prompt rule in [factory-router](../../skills/factory-router/SKILL.md).

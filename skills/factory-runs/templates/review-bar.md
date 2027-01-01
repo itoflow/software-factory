@@ -26,7 +26,7 @@ more areas express the same concept (Rule of Two) with no single owner, design
 and extract the shared component now — or require a neutral seam plus a filed
 consolidation row when sweeping every caller exceeds scope.
 
-**A cache must not hide slow work.** When a change adds a cache or makes one larger, ask for the time of the work without it and what makes it slow: the algorithm, the way the data is fetched, or the concurrency. A FIX: batching, a better query or a better algorithm would make the cache unnecessary. Name that version, and time it where it takes minutes. A cache over work that is already done well is fine.
+**A cache must not hide slow work.** When a change adds a cache or makes one larger, ask for the time of the work without it and what makes it slow: the algorithm, the way the data is fetched, or the concurrency. A FIX: a representative uncached measurement shows that batching, a better query, or a better algorithm already meets the workload's performance bar without the cache. A cache over work that is already done well is fine.
 
 **Feature working, not code working.** Passing unit tests and a helper that runs prove the code, not the feature. The pull request shows the feature working end to end for its target user or agent on a real path. A helper, tool, prompt line, hook or control added to fix a recurring problem shows a real run that takes every shipped path, with the problem measurably better. A path that rests on unit tests, or an agent that ignores the new tool, is a hold: the pull request stays draft and the fix is rethought (a different lever, or less code), never shipped as speculative bloat.
 

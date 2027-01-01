@@ -45,7 +45,9 @@ Every hour (a cron line or your own timer types "run the scan" into your pane):
 
 ## Who gets what
 
-Send each question or piece of work to one owning lane; the critic reads the finished page afterwards. The design lane (Architecture)
+Send each question or piece of work to one owning lane (or one read-only run
+when no lane owns it); independent review follows when the work calls for it.
+The design lane (Architecture)
 gets only what needs design judgment: a design ruling, a cross-system invariant,
 a cross-family spec review. It never gets a diff lookup, a grant check, or
 operational triage. Those go to the lane that owns that area (release health
