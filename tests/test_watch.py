@@ -798,3 +798,75 @@ def test_watch_main_skips_cleanly_when_lock_is_held(setup, monkeypatch):
     assert ran == []
     assert watch.main([], cfg=cfg) == 0
     assert ran == [True]
+
+
+def test_inline_burst_schedules_short_cooldown_for_unshown_messages(setup, monkeypatch):
+    import textwrap
+    monkeypatch.setattr(watch, "TOOK_WAITS", (0,))
+    cfg = setup
+    cfg["bus"].update({"inline_mail": ["builder"], "nudge_after_s": 5, "nudge_cooldown_s": 600, "new_mail_cooldown_s": 15})
+    t0 = bus.now_s()
+    # 4 ordinary messages (~607 chars each): only #1 fits whole in inline.LIMIT (780 chars), leaving #2-#4 unshown.
+    for i in range(1, 5):
+        bus.send(cfg.db, "builder", f"item {i} " + ("x" * 600), sender="router", at=t0)
+
+    def nudge_at(offset_s):
+        typed, screen = [], [IDLE_CLAUDE]
+
+        def send_fn(_t, line):
+            typed.append(line)
+            screen[0] = "❯ " + "\n  ".join(textwrap.wrap(line, 70)) + "\n" + IDLE_CLAUDE
+
+        w = Watcher(cfg, capture_fn=lambda t: screen[0], windows_fn=lambda: ["builder", "router"],
+                    send_fn=send_fn, notify_fn=lambda *a: None, clock=Clock(t0.timestamp() + offset_s),
+                    mode_fn=lambda t: False)
+        w.run(full=False)
+        return typed, w
+
+    typed1, w1 = nudge_at(10)
+    assert len(typed1) == 1 and "#1 router:" in typed1[0] and "#2" not in typed1[0]
+    assert [m["id"] for m in bus.inbox(cfg.db, "builder", peek=True)] == [2, 3, 4]
+    assert w1.next_delay_s() == pytest.approx(15.0)
+
+    # At +25s (15s later, NOT 600s): #2 is delivered and marked read.
+    typed2, w2 = nudge_at(25)
+    assert len(typed2) == 1 and "#2 router:" in typed2[0]
+    assert [m["id"] for m in bus.inbox(cfg.db, "builder", peek=True)] == [3, 4]
+    assert w2.next_delay_s() == pytest.approx(15.0)
+
+    # Drain remaining, then verify a long previewed message (#5) + unshown (#6) stays on full 600s cooldown.
+    bus.inbox(cfg.db, "builder")
+    bus.send(cfg.db, "builder", "z" * 900, sender="router", at=t0 + dt.timedelta(seconds=30))
+    bus.send(cfg.db, "builder", "after long", sender="router", at=t0 + dt.timedelta(seconds=30))
+    typed3, w3 = nudge_at(45)
+    assert len(typed3) == 1 and "«zzz" in typed3[0]
+    assert w3.next_delay_s() is None
+    typed4, _ = nudge_at(70)
+    assert typed4 == []  # #5 was previewed and stays unread -> full 600s ceiling holds
+
+
+def test_inbox_read_wakes_loop_for_ready_board_work(setup):
+    from factory import board
+    cfg = setup
+    cfg["bus"].update({"nudge_after_s": 5, "nudge_cooldown_s": 600})
+    cfg["watch"].update({"loop_poll_s": 1, "loop_full_s": 120})
+    t0 = bus.now_s()
+    bus.send(cfg.db, "builder", "urgent note", sender="router", at=t0)
+    board.post(board.connect(cfg.db), "router", "builder", "queued board task", at=t0)
+    clk = Clock(t0.timestamp() + 5)
+    sent = []
+
+    def runner(full):
+        w = make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, clk, sent)
+        return w.run(full=full), w.next_delay_s()
+
+    def fake_sleep(dt_s):
+        clk.t += dt_s
+        if len(sent) == 1 and clk.t >= t0.timestamp() + 7:
+            bus.inbox(cfg.db, "builder")
+
+    watch.watch_loop(cfg, runner=runner, clock=clk, sleep_fn=fake_sleep, max_passes=2, on_lines=lambda _: None)
+    assert len(sent) == 2
+    assert sent[0][1] == nudge_line("builder")
+    assert sent[1][1] == watch.board_line("builder", 1)
+    assert clk.t < t0.timestamp() + 15  # woke right after inbox read, not at +120s full pass

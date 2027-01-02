@@ -84,9 +84,9 @@ The watcher never types into a busy pane or one showing a menu. While any
 previously nudged message stays unread, it nudges each thread at most once per
 `bus.nudge_cooldown_s` (default 10 minutes); once prior mail has been read,
 brand-new mail uses `bus.new_mail_cooldown_s` (default 15 seconds). For
-sub-10-second delivery instead of 2-minute cron ticks, set `bus.nudge_after_s = 5`
-and run `factory watch --loop`, which wakes on `.bus_wake` writes from `bus send`
-and `board post`. Mail stuck for an
+sub-10-second delivery when a pane is idle and past its cooldown (instead of
+2-minute cron ticks), set `bus.nudge_after_s = 5` and run `factory watch --loop`,
+which wakes on `.bus_wake` writes from `bus send`, `bus inbox`, and `board post`. Mail stuck for an
 hour gets an alert to the Router; the Router's own stuck mail goes to the owner.
 
 Routine lines from scripts to the Router can wait instead. List them in `bus.hold`

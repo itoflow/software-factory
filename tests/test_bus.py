@@ -50,14 +50,22 @@ def test_who_groups_unread(cfg):
     assert (rows["b"]["oldest_id"], rows["b"]["newest_id"]) == (m3, m3)
 
 
-def test_send_touches_bus_wake_marker(cfg):
+def test_send_and_inbox_read_touch_bus_wake_marker(cfg):
     wake = bus.wake_path(cfg.db)
     assert not wake.exists()
     bus.send(cfg.db, "builder", "first", sender="router")
     assert wake.exists()
     first = wake.read_text()
     bus.send(cfg.db, "builder", "second", sender="router")
-    assert wake.read_text() != first
+    second = wake.read_text()
+    assert second != first
+    bus.inbox(cfg.db, "builder", peek=True)
+    assert wake.read_text() == second
+    bus.inbox(cfg.db, "builder")
+    third = wake.read_text()
+    assert third != second
+    bus.inbox(cfg.db, "builder")
+    assert wake.read_text() == third
 
 
 def test_inbox_says_text_is_not_the_owner(cfg, capsys):

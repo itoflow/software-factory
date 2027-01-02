@@ -135,9 +135,11 @@ def inbox(db_path, name: str, peek: bool = False) -> list[dict]:
         if rows and not peek:
             _mark(con, [r["id"] for r in rows])
         con.execute("COMMIT")
-        return rows
     finally:
         con.close()
+    if rows and not peek:
+        touch_wake(db_path)
+    return rows
 
 
 def mark_read(db_path, ids: list[int]) -> None:

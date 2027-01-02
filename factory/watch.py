@@ -251,12 +251,16 @@ class Watcher:
                             self.say(f"NUDGE-REFUSED {name}: {reason}")
                         else:
                             self.state[f"nudge:{name}"] = now
-                            self.state[f"nudged_max:{name}"] = g["newest_id"]
                             seen = bool(newest) and not self.dry and self.took(target, line)
                             if seen:
                                 self.state[f"shown:{name}"] = newest
                                 if whole:
                                     bus.mark_read(self.cfg.db, whole)
+                            self.state[f"nudged_max:{name}"] = newest if (seen and newest) else g["newest_id"]
+                            if seen and whole and newest < g["newest_id"]:
+                                rem = next((x for x in bus.waiting(self.cfg) if x["recipient"] == name), None)
+                                if rem and rem["oldest_id"] > newest:
+                                    self._record_due(b["new_mail_cooldown_s"])
                             self.say(f"NUDGE {name} unread={g['unread']}" + (f" delivered={len(whole) if seen else 0}" if whole else "")
                                      + ("" if seen or not newest else " NOT-SEEN"))
                     else:
@@ -507,8 +511,10 @@ class Watcher:
         for t in threads:
             n = free.get(t.name)
             # mail goes first, and a window holding a live lease under any alias gets no second task
-            if (not n or t.window in unread_windows or t.window in busy_windows
-                    or t.window in nudged_windows or live is None or t.window not in live):
+            if not n or t.window in unread_windows or t.window in busy_windows or t.window in nudged_windows or live is None:
+                continue
+            if t.window not in live:
+                self._retry_blocked = True
                 continue
             st = panes.state(self.pane(t.window))
             if st != "idle":

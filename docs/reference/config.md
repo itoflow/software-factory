@@ -15,7 +15,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `charters/<name>.md` | A thread's standing mandate, put in its system prompt at every start and resume. |
 | `threads/<name>/prompt.md` | The header plus brief each thread was started with. |
 | `runs/<name>/` | One folder per run: `prompt.md`, `started`, `owner`, `kind`, `last.md`, and the watcher's marks `reported`, `fallback`. |
-| `watch_state.json`, `watch.heartbeat`, `watch.lock`, `.bus_wake` | The watcher's memory, last pass time, single-pass lock, and wake marker touched by `bus send` and `board post`. |
+| `watch_state.json`, `watch.heartbeat`, `watch.lock`, `.bus_wake` | The watcher's memory, last pass time, single-pass lock, and wake marker touched by `bus send`, `bus inbox`, and `board` transitions. |
 | `.last_full_scan` | When the last full sweep finished. The attention view reads it. |
 | `.digest_state.json`, `digests/` | The digest's last message id and pass time, and the digest files. |
 | `traces/` | `pointers.json` maps each example pointer to its run (keep it private); `last_day` keeps the digest to one cohort section a day. |
