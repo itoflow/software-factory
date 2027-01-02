@@ -12,6 +12,7 @@ production, publish docs), and that step is the one people forget.
 ```sh
 factory pre-ready ../app-builder
 factory ship ready 42
+factory ship stack 7
 factory ship hold 42 "waits for the release"
 factory ship add login --title "New login page" --prs 41,42 --owner builder \
   --after-release "turn on the login flag for everyone" --watch "sign-ins per day above last week's"
@@ -141,6 +142,7 @@ watching (the launch step was seen working), done.
 - During a move from one runtime to another, list the pair in `ships.pairs`:
   `ship ready` then blocks a change to the old side alone unless the PR body
   says why the new side needs nothing.
+- With `ships.stacks` on, bring linked pull requests as one request: `factory ship stack N` checks each open layer by the bar of `ship ready`, bottom first, and writes one ask for those that pass.
 - After a batch of merges, check that every change you queued merged or is
   still queued. A merge queue can drop an entry when others merge first.
 - You own what you build through production. Add the ship row with

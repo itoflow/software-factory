@@ -24,6 +24,7 @@ from another lab than the builder's reads the exact code and must pass before me
   factory ship add ID --title T --prs 12,13 --owner NAME --after-release "turn on the flag" --watch "daily users > 0"
   factory ship set ID [--prs 12,14] [--after-release ..] [--watch ..] [--title ..] [--owner ..]
   factory ship ready N [--reread]
+  factory ship stack N        (needs ships.stacks = true: check every open layer of stack N bottom first, one ask up to the highest ready)
   factory ship hold N "why"   (a ready pull request waits: good for its head, ships.hold_days at most)
   factory ship staged ID --note "what ran on staging and what it showed"
   factory ship release-check
@@ -81,6 +82,8 @@ def paged_json(text: str) -> list:
         if i >= len(text):
             return items
         page, i = dec.raw_decode(text, i)
+        if not isinstance(page, list):
+            raise ValueError("expected a JSON array page")
         items.extend(page)
 
 
@@ -98,8 +101,37 @@ class Git:
         rc, repo = self._run("gh", "repo", "view", "--json", "owner,name", "-q", '.owner.login + "/" + .name')
         return repo if not rc and "/" in repo else None
 
+    def stacks(self) -> list[dict] | None:
+        repo = self.slug()
+        if not repo:
+            return None
+        rc, raw = self._run("gh", "api", "--paginate", f"repos/{repo}/stacks")
+        if rc or not raw.strip():
+            return None
+        try:
+            items = paged_json(raw)
+        except (ValueError, TypeError):
+            return None
+        return items if all(isinstance(s, dict) for s in items) else None
+
+    def _checks(self, number: str) -> list[dict] | None:
+        args = ("gh", "pr", "checks", number, "--json", "name,bucket,link")
+        if type(self)._run is Git._run:
+            r = subprocess.run(args, cwd=self.repo, capture_output=True, text=True, timeout=60)
+            rc, out, err = r.returncode, r.stdout.strip(), r.stderr
+        else:
+            rc, out = self._run(*args)
+            err = ""
+        if not out:
+            return [] if (rc == 0 or "no checks reported" in err.lower()) else None
+        try:
+            cks = json.loads(out)
+        except ValueError:
+            return None
+        return cks if isinstance(cks, list) else None
+
     def ready(self, number: str, patches: bool = False, reads: int = 4, wait_s: float = 15,
-              known: dict | None = None) -> dict | None:
+              known: dict | None = None, stack_bases: list[str] | None = None, stack: dict | None = None) -> dict | None:
         q = ("query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){"
              "state title body bodyHTML mergeable headRefOid baseRefName isDraft mergeStateStatus reviewThreads(first:100){nodes{isResolved}}}}}")
         repo = self.slug()
@@ -116,8 +148,9 @@ class Git:
             if "UNKNOWN" not in (pr["mergeStateStatus"], pr.get("mergeable")) or i == reads - 1:
                 break
             time.sleep(wait_s)
-        _, cj = self._run("gh", "pr", "checks", number, "--json", "name,bucket,link")
-        cks = json.loads(cj or "[]")
+        cks = self._checks(number)
+        if cks is None:
+            return None
         checks = json.dumps([c["bucket"] for c in cks])
         file_list = self.pr_files(number)
         if file_list is None:
@@ -128,14 +161,19 @@ class Git:
             if rc:
                 return None
             pages = paged_json(raw)
+        base, tested, extra = pr["baseRefName"], pr["baseRefName"], {}
+        if pr.get("state", "OPEN") == "OPEN" and (stack is not None or (stack_bases is not None and base not in stack_bases)):
+            found = stack if stack is not None else (None if (got := self.stacks()) is None else find_stack(got, number, stack_bases))
+            extra = {"stack": found}
+            tested = (found["base"] if number in found["prs"] else "") if found else ("" if (stack_bases and base not in stack_bases) or found is None else base)
         failing = [c for c in cks if c["bucket"] == "fail"]
-        found = inherited.verdicts(failing, self.required(repo, pr["baseRefName"]), set(file_list), known or {},
-                                   lambda link: self.job_log(repo, link), lambda name: self.base_run(repo, pr["baseRefName"], name)) if failing else []
-        return {"head": pr["headRefOid"][:11], "head_oid": pr["headRefOid"], "patches": pages, "base": pr["baseRefName"], "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
+        found_inh = inherited.verdicts(failing, self.required(repo, tested), set(file_list), known or {},
+                                       lambda link: self.job_log(repo, link), lambda name: self.base_run(repo, tested, name)) if failing and tested else []
+        return {"head": pr["headRefOid"][:11], "head_oid": pr["headRefOid"], "patches": pages, "base": base, "tested_on": tested, "draft": pr["isDraft"], "merge": pr["mergeStateStatus"],
                 "state": pr.get("state", "OPEN"), "mergeable": pr.get("mergeable", ""),
                 "open_threads": sum(not t["isResolved"] for t in pr["reviewThreads"]["nodes"]),
-                "checks": json.loads(checks or "[]"), "runs": cks, "inherited": found,
-                "files": file_list, "title": pr.get("title") or "", "body": pr.get("body") or "", "body_html": pr.get("bodyHTML") or ""}
+                "checks": json.loads(checks or "[]"), "runs": cks, "inherited": found_inh,
+                "files": file_list, "title": pr.get("title") or "", "body": pr.get("body") or "", "body_html": pr.get("bodyHTML") or "", **extra}
 
     def _remote(self) -> str:
         first = self.ref.partition("/")[0]   # a remote's name, or the start of a local branch's
@@ -354,6 +392,22 @@ def pair_blocks(d: dict, pairs: list[dict]) -> list[str]:
     return out
 
 
+def find_stack(stacks: list[dict], key: str, ci_bases: list[str], by_stack: bool = False) -> dict:
+    """The open stack on one of ci_bases (any base when ci_bases is empty) that holds unmerged PR KEY, or with by_stack
+    has number KEY itself; {} when there is none. Only landed layers (merged_at set) are skipped; a layer closed without
+    merging ends prs and sets closed so it and every layer above it stay blocked."""
+    for s in stacks:
+        if not s["open"] or (ci_bases and s["base"]["ref"] not in ci_bases):
+            continue
+        unmerged = [p for p in s["pull_requests"] if not p.get("merged_at")]
+        nums = [str(p["number"]) for p in unmerged]
+        if (by_stack and str(s["number"]) == key and nums) or (not by_stack and key in nums):
+            stop = next((i for i, p in enumerate(unmerged) if p["state"] != "open"), len(unmerged))
+            return {"number": str(s["number"]), "base": s["base"]["ref"], "prs": nums[:stop],
+                    "rest": nums[stop:], "closed": nums[stop] if stop < len(unmerged) else ""}
+    return {}
+
+
 def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
                  ci_bases: list[str] | None = None, agent_text: dict | None = None,
                  proof_cfg: dict | None = None, shots_dir: str = "") -> tuple[list[str], bool]:
@@ -367,11 +421,21 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
         return lines, False
     if d["draft"]:
         lines.append("BLOCK: still a draft")
-    # CI often runs its test workflows only on pull requests into a few branches. A stacked pull request
-    # (based on another feature branch) then shows a short, all-green rollup: its tests never ran.
-    if ci_bases and d.get("base") and d["base"] not in ci_bases:
-        lines.append(f"BLOCK: base is {d['base']}, not {' or '.join(ci_bases)}: CI does not test pull requests into this base. "
-                     "Retarget it once the one below merges")
+    # CI often runs its test workflows only on pull requests into a few branches. A pull request on another feature branch then
+    # shows a short, all-green rollup: its tests never ran. In a stack the code host tests every layer as if it went into the
+    # stack's base (docs.github.com, stacked pull requests).
+    st = d.get("stack", {})
+    if st is None:
+        lines.append("BLOCK: not checked: the code host's stacks could not be read; run again later")
+    elif st and st.get("closed") and number not in st["prs"]:
+        lines.append(f"BLOCK: stack {st['number']} has #{st['closed']} closed without merging below #{number}; reopen or rebase it")
+    elif (ci_bases and d.get("base") and d["base"] not in ci_bases) or (st and d.get("base") and d["base"] != st["base"]):
+        if st:
+            lines.append(f"STACK {st['number']}, bottom first: {' '.join('#' + p for p in st['prs'])}, into {st['base']}. "
+                         f"One ask for all of them: 'factory ship stack {st['number']}'")
+        else:
+            lines.append(f"BLOCK: base is {d['base']}, not {' or '.join(ci_bases)}: CI does not test pull requests into this base. "
+                         "Retarget it once the one below merges" + (", or link the two as a stack" if "stack" in d else ""))
     if d["open_threads"]:
         lines.append(f"BLOCK: {d['open_threads']} unresolved review thread(s)")
     if counts.get("pending"):
@@ -379,7 +443,8 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     if counts.get("fail"):
         found = d.get("inherited")
         if not found:  # nothing judged the failures: they are this pull request's
-            lines.append("BLOCK: checks failing")
+            if not (st is None and not d.get("tested_on")):
+                lines.append("BLOCK: checks failing")
         else:
             lines += [line for _, line in found]
     if d["merge"] == "DIRTY" or d.get("mergeable") == "CONFLICTING":
@@ -387,7 +452,7 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
     if "UNKNOWN" in (d["merge"], d.get("mergeable")):
         lines.append("BLOCK: merge state unknown: GitHub has not computed mergeability; run again later")
     if "required" in d and not d["draft"]:
-        lines += not_run(d.get("runs", []), d["required"], d.get("base") or "the base")
+        lines += not_run(d.get("runs", []), d["required"], d.get("tested_on") or d.get("base") or "the base")
     lines += d.get("try_merge", [])
     lines += pair_blocks(d, pairs or [])
     if proof_cfg:
@@ -410,22 +475,65 @@ def ready_report(number: str, d: dict, pairs: list[dict] | None = None,
 
 
 def _ready(git, number: str, ships_cfg: dict, shots_dir: str = "", strip: str = "",
-           cfg=None, start_read: bool = False, reread: bool = False) -> tuple[list[str], bool] | None:
+           cfg=None, start_read: bool = False, reread: bool = False, stack: dict | None = None) -> tuple[list[str], bool] | None:
     """One shared ready check for both 'ship ready' and 'ship gate', so both make the same decision."""
     text_cfg = ships_cfg if ships_cfg.get("agent_text_paths") else None
-    d = git.ready(number, patches=bool(text_cfg or ships_cfg.get("size") or ships_cfg.get("terms")), known=ships_cfg.get("known_base_failures", {}))
+    extra = {"stack": stack} if stack is not None else {}
+    if ships_cfg.get("stacks"):
+        extra["stack_bases"] = ships_cfg.get("ci_bases", [])
+    d = git.ready(number, patches=bool(text_cfg or ships_cfg.get("size") or ships_cfg.get("terms")),
+                  known=ships_cfg.get("known_base_failures", {}), **extra)
     if d is None:
         return None
-    if not d["draft"] and d.get("state", "OPEN") == "OPEN":
+    target = d.get("tested_on", d.get("base"))
+    if not d["draft"] and d.get("state", "OPEN") == "OPEN" and target:
         if ships_cfg.get("required_checks_ran"):
-            d["required"] = git.required(git.slug(), d["base"])
+            d["required"] = git.required(git.slug(), target)
         if ships_cfg.get("try_merge") and d["merge"] != "DIRTY" and d.get("mergeable") != "CONFLICTING":
-            d["try_merge"] = git.try_merge(number, d["base"], ships_cfg.get("try_merge_command", ""), strip)
+            d["try_merge"] = git.try_merge(number, target, ships_cfg.get("try_merge_command", ""), strip)
     lines, ok = ready_report(number, d, ships_cfg.get("pairs", []), ships_cfg.get("ci_bases", []), text_cfg, ships_cfg, shots_dir)
     if ships_cfg.get("outside_read") and cfg is not None and d.get("state", "OPEN") == "OPEN":
         lines += outsideread.check(cfg, number, d, git, start=bool(start_read and ok), reread=reread)
         ok = not any(x.startswith("BLOCK") for x in lines)
     return lines, ok
+
+
+def stack_ready(git, key: str, cfg) -> tuple[list[str], int]:
+    """The layers of an open stack, bottom first, by the bar of 'ship ready', up to the first that fails; one ask for those that pass."""
+    s = cfg["ships"]
+    if not s.get("stacks"):
+        return ["stacks are off (ships.stacks)"], 2
+    stacks = git.stacks()
+    if stacks is None:
+        return ["the code host's stacks could not be read"], 2
+    stack = find_stack(stacks, key, s.get("ci_bases", []), by_stack=True)
+    if not stack:
+        return [f"no open stack #{key} on {' or '.join(s.get('ci_bases', [])) or 'any base'}"], 2
+    head = f"STACK {stack['number']}, bottom first: {' '.join('#' + p for p in stack['prs'] + stack['rest'])}, into {stack['base']}."
+    out, ready, carried, code = [head], [], [], 0
+    for p in stack["prs"]:
+        res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg, start_read=True, stack=stack)
+        lines, ok = res or ([f"BLOCK: could not read pull request {p} with gh"], False)
+        lines = [ln for ln in lines if not ln.startswith("STACK ")]
+        out += [f"== #{p}", *lines]
+        if not ok:
+            code = 1 if res else 2
+            break
+        ready.append(p)
+        for ln in lines:
+            if ln.startswith(inherited.PREFIX) and (h := ln.split(" (")[0]) not in carried:
+                carried.append(h)
+    rest = stack["prs"][len(ready):] + stack["rest"]
+    if rest:
+        why = f" (#{stack['closed']} closed without merging)" if stack["closed"] and len(ready) == len(stack["prs"]) else ""
+        if stack["closed"] and not stack["prs"]:
+            out.append(f"BLOCK: stack {stack['number']} has #{stack['closed']} closed without merging; reopen or rebase it")
+        out.append("NOT YET: " + " ".join(f"#{x}" for x in rest) + why)
+        code = code or 1
+    if ready:
+        tail = "".join(f" {h}." for h in carried)
+        out.append(f"MERGE ASK stack {stack['number']}: {', '.join('#' + p for p in ready)}. Merge the top one, #{ready[-1]}; the ones below land with it, in order.{tail}")
+    return out, code
 
 
 def connect(db):
@@ -577,6 +685,7 @@ def check(con, git, rows: bool = False, router: str = "router", ships_cfg: dict 
 
 MERGE_WORD = re.compile(r"\b(merge|queue)\b", re.IGNORECASE)   # "merged" and "queued" do not match
 PR_NUM = re.compile(r"#(\d+)\b")
+STACK_ASK = re.compile(r"\bMERGE ASK stack (\d+):([^\n.]*)")
 
 
 def merge_prs(row) -> list[str]:
@@ -611,36 +720,85 @@ def gate(con, git, cfg) -> list[str]:
     push or a new thread takes the row off (tier 0, waiting) and tells its owner; a merged pull request closes it."""
     out, notices = [], []
     s = cfg["ships"]
-    for r in con.execute("SELECT * FROM items WHERE tier > 0 AND state IN ('open','waiting')").fetchall():
-        prs = merge_prs(r)
-        if not prs:
-            continue
-        states = {p: git.pr(p)[0] for p in prs}
-        if all(st in ("MERGED", "CLOSED") for st in states.values()) and "MERGED" in states.values():
-            merged = ", ".join(f"#{p}" for p, st in states.items() if st == "MERGED")
-            tracker.close(con, r["id"], WHO, "done", f"merged on GitHub: {merged}")
-            con.commit()
-            out.append(f"DONE {r['id']}: {merged} merged")
-            continue
-        for p in [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]:
-            res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg)
-            if res is None:
-                out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
+    all_stacks, stacks_read = None, False
+    orig_stacks = getattr(git, "stacks", None)
+
+    def cached_stacks():
+        nonlocal all_stacks, stacks_read
+        if not stacks_read:
+            all_stacks, stacks_read = orig_stacks(), True
+        return all_stacks
+
+    if s.get("stacks") and orig_stacks is not None:
+        git.stacks = cached_stacks
+    try:
+        for r in con.execute("SELECT * FROM items WHERE tier > 0 AND state IN ('open','waiting')").fetchall():
+            prs = merge_prs(r)
+            if not prs:
                 continue
-            lines, ok = res
-            missing = missing_lines(lines, f"{r['title']}\n{r['ask'] or ''}")
-            if ok and not missing:
-                out.append(f"ok   {r['id']} #{p}")
+            states = {p: git.pr(p)[0] for p in prs}
+            text = f"{r['title']}\n{r['ask'] or ''}"
+            stack_match = STACK_ASK.search(text)
+            named_list = PR_NUM.findall(stack_match.group(2)) if stack_match else []
+            named = set(named_list)
+            closed_prs = [p for p, st in states.items() if st == "CLOSED" and p in named]
+            if not closed_prs and all(st in ("MERGED", "CLOSED") for st in states.values()) and "MERGED" in states.values():
+                merged = ", ".join(f"#{p}" for p, st in states.items() if st == "MERGED")
+                tracker.close(con, r["id"], WHO, "done", f"merged on GitHub: {merged}")
+                con.commit()
+                out.append(f"DONE {r['id']}: {merged} merged")
                 continue
-            why = [x[7:] for x in lines if x.startswith("BLOCK: ")] + [f"the ask does not carry {m!r}" for m in missing]
-            tracker.set_fields(con, r["id"], WHO, {"tier": 0, "state": "waiting"},
-                               note=f"off the owner's list: 'ship ready {p}' no longer passes: {'; '.join(why)[:600]}")
-            con.commit()
-            if r["owner"]:
-                notices.append((r["owner"], f"MERGE GATE: {r['id']} came off the owner's list: #{p} {'; '.join(why)[:300]}. "
-                                            f"Fix it, then put the ask back."))
-            out.append(f"PULLED {r['id']} #{p}")
-            break
+            open_prs = [p for p, st in states.items() if st not in ("MERGED", "CLOSED")]
+            stale_why = ""
+            stacks_unreadable_label = ""
+            if s.get("stacks") and stack_match and open_prs and not closed_prs:
+                got = cached_stacks()
+                if got is None:
+                    stacks_unreadable_label = f"stack {stack_match.group(1)}"
+                else:
+                    st = find_stack(got, stack_match.group(1), s.get("ci_bases", []), by_stack=True)
+                    top = named_list[-1]
+                    if st and top in st["prs"]:
+                        extra = [x for x in st["prs"][:st["prs"].index(top) + 1] if x not in named]
+                        if extra:
+                            stale_why = f"stack {stack_match.group(1)} now includes unchecked layer(s) {', '.join('#' + x for x in extra)}; run 'factory ship stack {stack_match.group(1)}'"
+            pulled = False
+            for p in open_prs + closed_prs:
+                if stale_why:
+                    res = ([f"BLOCK: {stale_why}"], False)
+                elif p in closed_prs:
+                    res = (["BLOCK: closed, not open"], False)
+                else:
+                    p_stack = (find_stack(all_stacks, p, s.get("ci_bases", []))
+                               if s.get("stacks") and stacks_read and all_stacks is not None else None)
+                    res = _ready(git, p, s, cfg.get("shots", {}).get("dir", ""), cfg["runs"]["strip_env"], cfg=cfg, stack=p_stack)
+                if res is None:
+                    out.append(f"?? {r['id']} #{p}: could not read it with gh; left on the list")
+                    continue
+                lines, ok = res
+                missing = missing_lines(lines, text)
+                if ok and not missing:
+                    out.append(f"ok   {r['id']} #{p}")
+                    continue
+                why = [x[7:] for x in lines if x.startswith("BLOCK: ")] + [f"the ask does not carry {m!r}" for m in missing]
+                if why == ["not checked: the code host's stacks could not be read; run again later"]:
+                    if not stacks_unreadable_label:
+                        stacks_unreadable_label = f"stack {stack_match.group(1)}" if stack_match else f"#{p}"
+                    continue
+                tracker.set_fields(con, r["id"], WHO, {"tier": 0, "state": "waiting"},
+                                   note=f"off the owner's list: 'ship ready {p}' no longer passes: {'; '.join(why)[:600]}")
+                con.commit()
+                if r["owner"]:
+                    notices.append((r["owner"], f"MERGE GATE: {r['id']} came off the owner's list: #{p} {'; '.join(why)[:300]}. "
+                                                f"Fix it, then put the ask back."))
+                out.append(f"PULLED {r['id']} #{p}")
+                pulled = True
+                break
+            if not pulled and stacks_unreadable_label:
+                out.append(f"?? {r['id']} {stacks_unreadable_label}: could not read stacks with gh; left on the list")
+    finally:
+        if s.get("stacks") and orig_stacks is not None:
+            git.stacks = orig_stacks
     con.commit()
     if notices:
         from . import bus
@@ -795,6 +953,9 @@ def _open_ask(con, git, cfg, number: str, title: str, first: dt.datetime, sender
     lines, ok = res
     if not ok:
         return "'ship ready' does not pass: " + next((x[7:] for x in lines if x.startswith("BLOCK: ")), "")[:120]
+    if cfg["ships"].get("stacks") and (stack := next((x for x in lines if x.startswith("STACK ")), "")):
+        n = stack.split(",", 1)[0].removeprefix("STACK ").strip()
+        return f"upper layer of stack {n}: run 'factory ship stack {n}'"
 
     def alone(words: str) -> str:   # the merge gate takes every other #number in a merge row for one to check
         return re.sub(rf"#(?!{number}\b)(?=\d)", "", " ".join(words.split()))
@@ -982,6 +1143,8 @@ def main(argv=None, cfg=None, git=None) -> int:
         s.add_argument(flag)
     s = sub.add_parser("ready"); s.add_argument("number")
     s.add_argument("--reread", action="store_true", help="retry a failed outside read on this head")
+    s = sub.add_parser("stack", help="check every open layer of a code-host stack bottom first, one ask up to the highest ready")
+    s.add_argument("number", help="stack number")
     s = sub.add_parser("hold", help="write why a ready pull request waits, for its head, ships.hold_days at most")
     s.add_argument("number"); s.add_argument("why")
     s = sub.add_parser("staged", help="record the staging check after merge")
@@ -1044,6 +1207,10 @@ def main(argv=None, cfg=None, git=None) -> int:
         lines, ok = res
         print("\n".join(lines))
         return 0 if ok else 1
+    if a.cmd == "stack":
+        lines, code = stack_ready(git or Git(cfg["ships"]["repo"], cfg["ships"]["release_ref"]), a.number.lstrip("#"), cfg)
+        print("\n".join(lines))
+        return code
     if a.cmd == "list":
         for s in con.execute("SELECT id, stage, prs, owner, title FROM ships ORDER BY stage, id"):
             print(f"{s['stage']:9} {s['id']:24} {s['prs']:12} {s['owner'] or cfg['router']['name']:10} {s['title']}")

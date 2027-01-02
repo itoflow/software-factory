@@ -132,8 +132,8 @@
 
 ### A stacked pull request looked green
 **What happened.** CI ran its test workflows only on pull requests into the main branches. A pull request stacked on another feature branch showed one passing check and four skipped, so the merge-ready check passed it with its tests never run. Several pull requests sat in that state.
-**Rule.** A pull request is merge-ready only on a base CI tests. Retarget it once the one below merges, then read the checks again.
-**Check.** `factory ship ready` blocks any base outside `ships.ci_bases`.
+**Rule.** A pull request is merge-ready only on a base CI tests. Retarget it once the one below merges, or link the two as a stack on the code host: GitHub tests every layer of a stack as if it went into the stack's base. Then bring the owner one request for the whole stack.
+**Check.** `factory ship ready` blocks any base outside `ships.ci_bases`. With `ships.stacks` on it accepts a layer of an open stack on one of them (skipping only landed layers with `merged_at` set; a layer closed without merging blocks everything above it), and `factory ship stack N` writes the one request for stack N.
 
 ### A large change passed a check unread
 **What happened.** A pull request with 360 changed files passed a check that looks at which files changed. The file list it read stopped at the first 100.
