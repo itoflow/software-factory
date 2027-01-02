@@ -314,3 +314,8 @@
 **What happened.** Agents put a cache in front of a slow job and cut two hours to one. The fault was in how the job spread its work; done in batches, it took seconds.
 **Rule.** Before you add a cache, ask what makes the work slow: the algorithm, the way the data is fetched, or the concurrency. Fix that and time it again. A cache over work that is already done well is fine.
 **Check.** The [review bar](../../skills/factory-runs/templates/review-bar.md) asks for the time without the cache.
+
+### Workarounds and first-working hot paths stopped short of hardware limits
+**What happened.** Under pressure, agents masked slow or flaky paths with caches, raised timeouts, or artificial caps, or stopped as soon as a hot-path change first turned green without comparing measured speed to what the hardware can do — while occasionally over-optimizing cold bugfixes.
+**Rule.** Fix root causes instead of adding workaround caches, raised timeouts, limits, or caps that mask slow or broken code (keep genuine safety, correctness, and external-dependency bounds). On hot paths and scale work, never stop at the first working result: agree on the representative workload and metric, compute the relevant hardware bound (bandwidth, cycles, cores, or frame time), iterate on measured gains until near that bound or explain what accounts for any material remaining gap, and keep only measured gains. Leave cold bugfixes simple.
+**Check.** The [review bar](../../skills/factory-runs/templates/review-bar.md) flags workaround caches/timeouts/caps that mask a fault or duplicate a fast uncached path, hot-path changes without a hardware bound and measured gains, and hot-path complexity added to cold bugfixes.
