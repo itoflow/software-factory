@@ -208,6 +208,7 @@ def test_eight_dot_spinner_running_tool_and_queued_footer_are_busy_even_over_emp
 @pytest.mark.parametrize("prose", [
     '● Explaining the footer "press ↑ to edit queued messages" in prose.',
     '● Mentioning "(alt+m to send immediately)" inside a sentence.',
+    '▸ Use the "urgent" shortcut (alt+m to send immediately)',
     '● The spinner uses Braille glyph ⣾ when busy.',
     '● The note says ● Running (check) mid-sentence.',
 ])

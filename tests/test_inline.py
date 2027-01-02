@@ -58,6 +58,12 @@ def test_a_preview_whose_added_dots_read_like_a_running_turn_is_announced_not_sh
     assert ids == [] and "#1 not shown" in line and POINTER in line
 
 
+def test_quoted_queued_hint_with_single_space_prose_stays_inline():
+    msg = 'The note says "always press ↑ to edit queued messages · the help text is easy to miss."'
+    line, ids = build(row(1, msg))
+    assert ids == [1] and msg in line
+
+
 @pytest.mark.parametrize("row_id,whole", [("ship-" + "a" * 60, True), ("ship-" + "a" * 300, False), ("ship@12", False)])
 def test_mail_counts_as_whole_only_with_its_full_row_name(row_id, whole):
     line, ids = build(row(1, "done", row_id=row_id))
