@@ -24,6 +24,7 @@ another vendor's model, [templates/run-brief.md](templates/run-brief.md).
      code) instead of someone's digest of it?
    - Which methods and tools, by name, and what each is for?
    - What check from outside the author shows the result is right?
+   - Is this a cold bugfix (keep it simple, fix the root cause without workaround caches/timeouts/caps) or a hot-path / scale job (compute the hardware limit in bandwidth, cycles, cores, or frame time, and iterate on measured gains rather than stopping at the first working result)?
 5. **Scope.** Which paths it may change, which it must not, and what it hands
    back instead of changing. When the design is still open, the brief gives
    the owning thread the problem, principles, hard limits and settled
