@@ -196,7 +196,9 @@ def test_the_list_is_seen_behind_a_border_or_another_hint(footer):
     "● Running (pytest -q)",
     "│ ● Running (read_file)",
     "  press ↑ to edit queued messages",
+    "  press ↑ to edit queued messages      auto · model · high",
     "  Queued message (alt+m to send immediately)",
+    "▸ [factory bus, not the owner] Agent mail with a longer queued summary line (alt+m to send immediately)",
 ])
 def test_eight_dot_spinner_running_tool_and_queued_footer_are_busy_even_over_empty_prompt(busy_line):
     screen = f"{busy_line}\n╭──────────────╮\n│ >            │\n╰──────────────╯\n  esc to cancel · shift+tab\n"
