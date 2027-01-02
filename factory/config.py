@@ -28,6 +28,8 @@ DEFAULTS: dict = {
         "max_chars": 4000,
         "nudge_after_s": 120,
         "nudge_cooldown_s": 600,
+        # Shorter cooldown once every previously nudged message was read and new mail arrived; set equal to nudge_cooldown_s to disable.
+        "new_mail_cooldown_s": 15,
         # Threads whose nudge holds their short messages themselves; ["all"] for every thread. See factory/inline.py.
         "inline_mail": [],
         # Script lines to the Router that wait for 'factory sweep': [{from = "sender", starts = "text"}]. See factory/bus.py.
@@ -53,7 +55,8 @@ DEFAULTS: dict = {
     # factory traces: agent runs over a waste threshold, added to the digest. See factory/traces.py.
     "traces": {"days": 7, "sources": [], "counters": {}, "spread": ["minutes", "tokens", "turns"], "shares": {}, "splits": {}, "cuts": []},
     "watch": {"dialog_after_s": 180, "dialog_realert_s": [900, 3600, 14400, 43200], "run_idle_s": 1200, "leave_scroll_after_s": 1800, "notify": True, "close_read_runs": True, "close_quiet_s": 600,
-              "router_unreached_minutes": 0, "router_unreached_tell": []},
+              "router_unreached_minutes": 0, "router_unreached_tell": [],
+              "loop_poll_s": 1, "loop_full_s": 120, "loop_busy_retry_s": 5, "loop_blocked_retry_s": 30},
     "disk": {"path": "/", "min_free_gb": 20, "alert_cooldown_s": 21600, "recover_margin_gb": 5},
     # factory reap: worktrees with no open PR and no commits younger than this are candidates.
     "reap": {"repos": [], "min_age_days": 7},

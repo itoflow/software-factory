@@ -60,8 +60,12 @@ LIMIT_RE = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 BUSY_RE = re.compile(
-    r"esc to interrupt|ctrl\+c to interrupt|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]"
-    r"|^\s*(?:Thinking|Working|Generating)\b(?:\.\.\.|…|\s*\(\d)|^\s*[·✢✳✶✻✽]\s+\S+…",
+    r"esc to interrupt|ctrl\+c to interrupt|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]"
+    r"|^\s*(?:Thinking|Working|Generating)\b(?:\.\.\.|…|\s*\(\d)"
+    r"|^\s*[·✢✳✶✻✽]\s+\S+…"
+    r"|^\s*│?\s*●\s+Running\s*\("
+    r"|press\s+↑\s+to\s+edit\s+queued\s+messages"
+    r"|\(alt\+m\s+to\s+send\s+immediately\)",
     re.MULTILINE | re.IGNORECASE,
 )
 PROMPT_RE = re.compile(r"^\s*│?\s*(❯|›|>(?!>))(.*?)\s*│?\s*$")

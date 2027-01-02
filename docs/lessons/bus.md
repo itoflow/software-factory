@@ -87,3 +87,8 @@ in one day.
 **What happened.** Over a week, a quarter of the Router's 490 messages a day came from scripts. Each woke it, routine or not.
 **Rule.** A script line that asks for nothing this hour waits for the hourly scan and arrives in one list.
 **Check.** `bus.hold` and `factory sweep`, with a test. Off until you list a sender.
+
+### Threads waited minutes for replies to mail they had already read
+**What happened.** Measuring send-to-read latency across hundreds of messages showed a 4-minute median and 13-minute p90, with almost all of the wait before delivery. Three causes accounted for it: a 2-minute cron poll plus a 2-minute minimum unread age; a flat 10-minute nudge cooldown that throttled brand-new messages even after every previously nudged message had been read; and a CLI whose 8-dot Braille spinner and running-tool indicator were missing from the busy regex, so busy panes looked idle and queued nudges mid-turn.
+**Rule.** Keep the long cooldown only while a previously nudged message is still unread; once prior mail is read, deliver new mail after a short cooldown. Wake the watcher on writes (`.bus_wake`) instead of waiting for a 2-minute cron tick, and match every supported CLI's busy spinner and queued-message footer before typing.
+**Check.** `bus.new_mail_cooldown_s`, `factory watch --loop` (serialized with `watch.lock`), and the expanded `panes.BUSY_RE`, with tests.
