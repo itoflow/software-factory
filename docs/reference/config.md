@@ -15,7 +15,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `charters/<name>.md` | A thread's standing mandate, put in its system prompt at every start and resume. |
 | `threads/<name>/prompt.md` | The header plus brief each thread was started with. |
 | `runs/<name>/` | One folder per run: `prompt.md`, `started`, `owner`, `kind`, `last.md`, and the watcher's marks `reported`, `fallback`. |
-| `watch_state.json`, `watch.heartbeat` | The watcher's memory and its last pass time. |
+| `watch_state.json`, `watch.heartbeat`, `watch.lock`, `.bus_wake` | The watcher's memory, last pass time, single-pass lock, and wake marker touched by `bus send`, `bus inbox`, and `board` transitions. |
 | `.last_full_scan` | When the last full sweep finished. The attention view reads it. |
 | `.digest_state.json`, `digests/` | The digest's last message id and pass time, and the digest files. |
 | `traces/` | `pointers.json` maps each example pointer to its run (keep it private); `last_day` keeps the digest to one cohort section a day. |
@@ -46,7 +46,7 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `router.keep_informed` | `{}` | Thread name to hours. The sweep warns when the Router has sent that thread nothing for longer. |
 | `tracker.quiet_hours`, `tracker.stall_hours` | `24`, `48` | For `quiet`, `doctor` and objective rows. |
 | `bus.max_chars` | `4000` | Longer messages are refused: send a file path. |
-| `bus.nudge_after_s`, `bus.nudge_cooldown_s` | `120`, `600` | When and how often the watcher nudges. |
+| `bus.nudge_after_s`, `bus.nudge_cooldown_s`, `bus.new_mail_cooldown_s` | `120`, `600`, `15` | Minimum age before nudging, repeat ceiling while nudged mail stays unread, and shorter cooldown for brand-new mail once prior nudged mail has been read (set equal to `nudge_cooldown_s` to disable). |
 | `bus.inline_mail` | `[]` | Threads whose nudge holds their short messages themselves, marked read on delivery; `["all"]` for every thread. The others get a fixed line that names the inbox command. |
 | `bus.hold` | `[]` | Script lines to the Router that wait for the next sweep: `{from = "ship-check", starts = "STALLED:"}` (no `starts`: every line from that sender). Nothing is nudged or alerted for them; `factory sweep` prints them in one list and marks them read. List only lines that can wait an hour. |
 | `bus.stuck_alert_s` | `3600` | Unread this long: alert the Router, also when the pane is idle and gets the notices. The Router's own stuck mail goes to the owner as a notification instead (needs `watch.notify`). |
@@ -76,6 +76,8 @@ Everything private lives in the **factory home**: `$FACTORY_HOME`, default
 | `watch.close_read_runs`, `watch.close_quiet_s` | `true`, `600` | The watcher closes a finished run's window once its owner marked the run-done row done and the window's text has not changed for `close_quiet_s`. Text decides, not the terminal's activity time, which an idle agent interface keeps fresh. |
 | `watch.router_unreached_minutes`, `watch.router_unreached_tell` | `0`, `[]` | When mail waits for the Router and no mail has reached it for this many minutes, each listed thread gets one bus line, again every hour while it lasts. No mail reaches it through a menu or draft, a long turn, a usage limit, or a scrolled or missing window. The minutes start again once the Router reads its mail. `0` or an empty list turns it off. The notification under `bus.stuck_alert_s` stays as it is. |
 | `watch.notify` | `true` | macOS notifications for blocked panes and finished runs. |
+| `watch.loop_poll_s`, `watch.loop_full_s` | `1`, `120` | For `factory watch --loop`: how often to check `.bus_wake`, and how often to run a full pass (blockers, runs, disk). |
+| `watch.loop_busy_retry_s`, `watch.loop_blocked_retry_s` | `5`, `30` | For `factory watch --loop`: how soon to re-check a busy pane, or a dialog/limit/scrolled/missing pane, that has waiting mail or board work. |
 | `disk.path`, `disk.min_free_gb` | `/`, `20` | The sweep warns below this, and the watcher alerts the Router. |
 | `disk.alert_cooldown_s`, `disk.recover_margin_gb` | `21600`, `5` | The watcher repeats a low-disk alert this often, and says "recovered" once free space is this far above the floor. |
 | `reap.repos`, `reap.min_age_days` | `[]`, `7` | Repos `reap` checks (default: `ships.repo`); a branch with no pull request is kept until its last commit is this old. |

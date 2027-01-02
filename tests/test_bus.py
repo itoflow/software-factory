@@ -41,11 +41,31 @@ def test_send_to_a_missing_row_sends_nothing(cfg):
 
 
 def test_who_groups_unread(cfg):
-    bus.send(cfg.db, "a", "1", sender="router")
-    bus.send(cfg.db, "a", "2", sender="router")
-    bus.send(cfg.db, "b", "3", sender="router")
-    got = {r["recipient"]: r["unread"] for r in bus.unread_by_recipient(cfg.db)}
-    assert got == {"a": 2, "b": 1}
+    m1 = bus.send(cfg.db, "a", "1", sender="router")
+    m2 = bus.send(cfg.db, "a", "2", sender="router")
+    m3 = bus.send(cfg.db, "b", "3", sender="router")
+    rows = {r["recipient"]: r for r in bus.unread_by_recipient(cfg.db)}
+    assert {k: r["unread"] for k, r in rows.items()} == {"a": 2, "b": 1}
+    assert (rows["a"]["oldest_id"], rows["a"]["newest_id"]) == (m1, m2)
+    assert (rows["b"]["oldest_id"], rows["b"]["newest_id"]) == (m3, m3)
+
+
+def test_send_and_inbox_read_touch_bus_wake_marker(cfg):
+    wake = bus.wake_path(cfg.db)
+    assert not wake.exists()
+    bus.send(cfg.db, "builder", "first", sender="router")
+    assert wake.exists()
+    first = wake.read_text()
+    bus.send(cfg.db, "builder", "second", sender="router")
+    second = wake.read_text()
+    assert second != first
+    bus.inbox(cfg.db, "builder", peek=True)
+    assert wake.read_text() == second
+    bus.inbox(cfg.db, "builder")
+    third = wake.read_text()
+    assert third != second
+    bus.inbox(cfg.db, "builder")
+    assert wake.read_text() == third
 
 
 def test_inbox_says_text_is_not_the_owner(cfg, capsys):

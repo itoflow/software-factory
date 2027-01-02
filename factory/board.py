@@ -83,6 +83,20 @@ def _get(con, task_id: str):
     return row
 
 
+def _touch_wake(con) -> None:
+    """Signal an event-driven watcher that board work became ready. Best-effort."""
+    try:
+        rows = con.execute("PRAGMA database_list").fetchall()
+        db_file = next((r[2] for r in rows if r[1] == "main" and r[2]), "")
+        if not db_file:
+            return
+        wake = os.path.join(os.path.dirname(os.path.abspath(db_file)), ".bus_wake")
+        with open(wake, "w", encoding="utf-8") as fh:
+            fh.write(f"{time.time_ns()}\n")
+    except OSError:
+        pass
+
+
 def post(con, who: str, lane: str, title: str, brief: str | None = None, after: list[str] | None = None,
          task_id: str | None = None, at: dt.datetime | None = None) -> str:
     at = at or now()
@@ -106,7 +120,9 @@ def post(con, who: str, lane: str, title: str, brief: str | None = None, after: 
                     (task_id, lane, title, brief, who, ",".join(after) or None, fmt_s(at), fmt_s(at)))
         _log(con, task_id, who, f"posted to {lane}: {title}", at)
         return task_id
-    return _write(con, insert)
+    out = _write(con, insert)
+    _touch_wake(con)
+    return out
 
 
 # Claimable: ready, or claimed with a lapsed lease; and every task it waits on is done.
@@ -170,6 +186,7 @@ def _finish(con, who: str, task_id: str, state: str, text: str, at: dt.datetime 
     at = at or now()
     t = fmt_s(at)
     _write(con, lambda: _transition(con, who, task_id, state, text, at, t))
+    _touch_wake(con)
 
 
 def _transition(con, who: str, task_id: str, state: str, text: str, at: dt.datetime, t: str) -> None:

@@ -650,3 +650,223 @@ def test_mail_read_between_two_passes_starts_the_minutes_again(setup):
     run(900)
     run(1110)
     assert bus.inbox(cfg.db, "planner", peek=True) == []
+
+
+def test_new_mail_after_prior_mail_was_read_uses_short_cooldown_while_unread_mail_keeps_long_ceiling(setup):
+    cfg = setup
+    cfg["bus"].update({"nudge_after_s": 5, "nudge_cooldown_s": 600, "new_mail_cooldown_s": 15})
+    t0 = bus.now_s()
+    sent = []
+
+    def pass_at(offset_s):
+        w = make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + offset_s), sent)
+        w.run()
+        return w
+
+    bus.send(cfg.db, "builder", "msg 1", sender="router", at=t0)
+    pass_at(10)
+    assert len(sent) == 1
+
+    # Msg 1 still unread + msg 2 arrives behind it -> oldest_id <= nudged_max -> full 600s ceiling holds.
+    bus.send(cfg.db, "builder", "msg 2", sender="router", at=t0 + dt.timedelta(seconds=20))
+    pass_at(40)
+    assert len(sent) == 1
+
+    # Thread reads msg 1 and msg 2, then msg 3 arrives -> brand-new mail uses new_mail_cooldown_s (15s).
+    bus.inbox(cfg.db, "builder")
+    bus.send(cfg.db, "builder", "msg 3", sender="router", at=t0 + dt.timedelta(seconds=45))
+    w_wait = pass_at(55)  # 45s since last nudge (>=15s), age=10s (>=5s) -> delivered immediately
+    assert len(sent) == 2 and w_wait.next_delay_s() is None
+
+    # Msg 4 arrives right after msg 3 is read -> waits only until 15s since msg 3's nudge, not 600s.
+    bus.inbox(cfg.db, "builder")
+    bus.send(cfg.db, "builder", "msg 4", sender="router", at=t0 + dt.timedelta(seconds=56))
+    w_cd = pass_at(62)  # age=6s (>=5s), but elapsed since nudge=7s (<15s) -> reports ~8s delay
+    assert len(sent) == 2 and w_cd.next_delay_s() == pytest.approx(8.0)
+    pass_at(70)  # elapsed=15s -> delivered
+    assert len(sent) == 3
+
+
+def test_legacy_state_without_nudged_max_keeps_full_cooldown_on_upgrade(setup):
+    cfg = setup
+    cfg["bus"].update({"nudge_after_s": 5, "nudge_cooldown_s": 600, "new_mail_cooldown_s": 15})
+    t0 = bus.now_s()
+    bus.send(cfg.db, "builder", "already nudged before upgrade", sender="router", at=t0)
+    cfg.path("watch_state.json").write_text(f'{{"nudge:builder": {t0.timestamp() + 10}}}')
+    sent = []
+    make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 60), sent).run()
+    assert sent == []
+
+
+def test_fast_pass_skips_blockers_runs_and_disk_while_renewing_live_run_leases(setup):
+    from factory import board
+    cfg = setup
+    cfg["bus"]["nudge_after_s"] = 5
+    t0 = bus.now_s()
+    con = board.connect(cfg.db)
+    board.post(con, "router", "builder", "long build", at=t0)
+    board.claim(con, "builder", "builder", "30m", at=t0)
+    run = cfg.path("runs", "long")
+    run.mkdir(parents=True)
+    (run / "started").write_text("x")
+    (run / "owner").write_text("builder")
+    bus.send(cfg.db, "router", "ping", sender="builder", at=t0)
+    sent = []
+    disk_calls = []
+    w = Watcher(
+        cfg,
+        capture_fn=lambda t: {"router": IDLE_CLAUDE, "builder": MENU, "run-long": BUSY}.get(t.split(":", 1)[1]),
+        windows_fn=lambda: ["router", "builder", "run-long"],
+        send_fn=lambda t, x: sent.append((t, x)),
+        notify_fn=lambda *a: None,
+        clock=Clock(t0.timestamp() + 25 * 60),
+        mode_fn=lambda t: False,
+        free_gb_fn=lambda: disk_calls.append(1) or 1.0,
+    )
+    w.run(full=False)
+    assert sent == [("factory:router", nudge_line("router"))]
+    assert disk_calls == []  # disk skipped on fast pass
+    assert tracker.find(tracker.connect(cfg.db), "dialog-builder") is None  # blockers skipped on fast pass
+    assert con.execute("SELECT lease_until FROM board").fetchone()[0] == board.fmt_s(t0 + dt.timedelta(minutes=55))
+    assert not any("BOARD-LAPSED" in x for x in w.log)
+
+
+def test_next_delay_reflects_too_new_busy_and_blocked_panes(setup):
+    cfg = setup
+    cfg["bus"]["nudge_after_s"] = 5
+    cfg["watch"].update({"loop_busy_retry_s": 5, "loop_blocked_retry_s": 30})
+    t0 = bus.now_s()
+    bus.send(cfg.db, "builder", "hi", sender="router", at=t0)
+
+    w_new = make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 2), [])
+    w_new.run(full=False)
+    assert w_new.next_delay_s() == pytest.approx(3.0)
+
+    w_busy = make(cfg, {"builder": BUSY, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 10), [])
+    w_busy.run(full=False)
+    assert w_busy.next_delay_s() == pytest.approx(5.0)
+
+    w_dlg = make(cfg, {"builder": MENU, "router": IDLE_CLAUDE}, Clock(t0.timestamp() + 10), [])
+    w_dlg.run(full=False)
+    assert w_dlg.next_delay_s() == pytest.approx(30.0)
+
+
+def test_watch_loop_wakes_on_bus_wake_retries_and_runs_periodic_full_pass(setup):
+    from factory import board
+    cfg = setup
+    cfg["watch"].update({"loop_poll_s": 1, "loop_full_s": 120})
+    clk = Clock(1000.0)
+    calls = []
+    emitted = []
+
+    def runner(full):
+        calls.append((clk.t, full))
+        if len(calls) == 1:
+            return (["pass1"], None)
+        if len(calls) == 2:
+            # Simulate a mid-pass wake: bus.send fires while pass 2 is executing.
+            bus.send(cfg.db, "builder", "mid-pass", sender="router")
+            return (["pass2"], 4.0)
+        if len(calls) == 3:
+            raise RuntimeError("transient sqlite busy")
+        return (["pass4"], None)
+
+    def fake_sleep(dt_s):
+        clk.t += dt_s
+        if len(calls) == 1 and clk.t >= 1002.0:
+            board.post(board.connect(cfg.db), "router", "builder", "wake via board")
+
+    watch.watch_loop(cfg, runner=runner, clock=clk, sleep_fn=fake_sleep, max_passes=5, on_lines=emitted.extend)
+    # Pass 1: startup full pass at t=1000; Pass 2: fast wake at t=1002; Pass 3: immediate mid-pass wake at t=1002;
+    # Pass 4: blocked retry (+30s after exception) at t=1032; Pass 5: periodic full pass (+120s) at t=1120.
+    assert [full for _, full in calls] == [True, False, False, False, True]
+    assert calls[0][0] == pytest.approx(1000.0)
+    assert calls[1][0] == pytest.approx(1002.0)
+    assert calls[2][0] == pytest.approx(1002.0)
+    assert calls[3][0] == pytest.approx(1032.0)
+    assert calls[4][0] == pytest.approx(1120.0)
+    assert any("WATCH-ERROR RuntimeError" in x for x in emitted)
+
+
+def test_watch_main_skips_cleanly_when_lock_is_held(setup, monkeypatch):
+    cfg = setup
+    ran = []
+    monkeypatch.setattr(watch.Watcher, "run", lambda self, full=True: ran.append(full) or [])
+    with watch._watch_lock(cfg, blocking=True) as got:
+        assert got is True
+        assert watch.main([], cfg=cfg) == 0
+    assert ran == []
+    assert watch.main([], cfg=cfg) == 0
+    assert ran == [True]
+
+
+def test_inline_burst_schedules_short_cooldown_for_unshown_messages(setup, monkeypatch):
+    import textwrap
+    monkeypatch.setattr(watch, "TOOK_WAITS", (0,))
+    cfg = setup
+    cfg["bus"].update({"inline_mail": ["builder"], "nudge_after_s": 5, "nudge_cooldown_s": 600, "new_mail_cooldown_s": 15})
+    t0 = bus.now_s()
+    # 4 ordinary messages (~607 chars each): only #1 fits whole in inline.LIMIT (780 chars), leaving #2-#4 unshown.
+    for i in range(1, 5):
+        bus.send(cfg.db, "builder", f"item {i} " + ("x" * 600), sender="router", at=t0)
+
+    def nudge_at(offset_s):
+        typed, screen = [], [IDLE_CLAUDE]
+
+        def send_fn(_t, line):
+            typed.append(line)
+            screen[0] = "❯ " + "\n  ".join(textwrap.wrap(line, 70)) + "\n" + IDLE_CLAUDE
+
+        w = Watcher(cfg, capture_fn=lambda t: screen[0], windows_fn=lambda: ["builder", "router"],
+                    send_fn=send_fn, notify_fn=lambda *a: None, clock=Clock(t0.timestamp() + offset_s),
+                    mode_fn=lambda t: False)
+        w.run(full=False)
+        return typed, w
+
+    typed1, w1 = nudge_at(10)
+    assert len(typed1) == 1 and "#1 router:" in typed1[0] and "#2" not in typed1[0]
+    assert [m["id"] for m in bus.inbox(cfg.db, "builder", peek=True)] == [2, 3, 4]
+    assert w1.next_delay_s() == pytest.approx(15.0)
+
+    # At +25s (15s later, NOT 600s): #2 is delivered and marked read.
+    typed2, w2 = nudge_at(25)
+    assert len(typed2) == 1 and "#2 router:" in typed2[0]
+    assert [m["id"] for m in bus.inbox(cfg.db, "builder", peek=True)] == [3, 4]
+    assert w2.next_delay_s() == pytest.approx(15.0)
+
+    # Drain remaining, then verify a long previewed message (#5) + unshown (#6) stays on full 600s cooldown.
+    bus.inbox(cfg.db, "builder")
+    bus.send(cfg.db, "builder", "z" * 900, sender="router", at=t0 + dt.timedelta(seconds=30))
+    bus.send(cfg.db, "builder", "after long", sender="router", at=t0 + dt.timedelta(seconds=30))
+    typed3, w3 = nudge_at(45)
+    assert len(typed3) == 1 and "«zzz" in typed3[0]
+    assert w3.next_delay_s() is None
+    typed4, _ = nudge_at(70)
+    assert typed4 == []  # #5 was previewed and stays unread -> full 600s ceiling holds
+
+
+def test_inbox_read_wakes_loop_for_ready_board_work(setup):
+    from factory import board
+    cfg = setup
+    cfg["bus"].update({"nudge_after_s": 5, "nudge_cooldown_s": 600})
+    cfg["watch"].update({"loop_poll_s": 1, "loop_full_s": 120})
+    t0 = bus.now_s()
+    bus.send(cfg.db, "builder", "urgent note", sender="router", at=t0)
+    board.post(board.connect(cfg.db), "router", "builder", "queued board task", at=t0)
+    clk = Clock(t0.timestamp() + 5)
+    sent = []
+
+    def runner(full):
+        w = make(cfg, {"builder": IDLE_CLAUDE, "router": IDLE_CLAUDE}, clk, sent)
+        return w.run(full=full), w.next_delay_s()
+
+    def fake_sleep(dt_s):
+        clk.t += dt_s
+        if len(sent) == 1 and clk.t >= t0.timestamp() + 7:
+            bus.inbox(cfg.db, "builder")
+
+    watch.watch_loop(cfg, runner=runner, clock=clk, sleep_fn=fake_sleep, max_passes=2, on_lines=lambda _: None)
+    assert len(sent) == 2
+    assert sent[0][1] == nudge_line("builder")
+    assert sent[1][1] == watch.board_line("builder", 1)
+    assert clk.t < t0.timestamp() + 15  # woke right after inbox read, not at +120s full pass

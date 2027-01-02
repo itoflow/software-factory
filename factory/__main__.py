@@ -10,7 +10,7 @@
   factory pane-state T     idle, busy, dialog, limit or unknown
   factory run ...          start a cross-model run in its own window
   factory runs --headless  Codex sessions started with 'codex exec' (runs belong in visible windows)
-  factory watch            the 2-minute cron pass: nudges, blocked panes, finished runs
+  factory watch [--loop]   nudges, blocked panes, finished runs (cron or event-driven daemon)
   factory sweep            the Router's mechanical scan
   factory ship ...         follow a feature from merge to users; 'ship ready N' before saying merge-ready
   factory shots PR IMG...  upload screenshots to the images-only branch and print the tags for the PR body

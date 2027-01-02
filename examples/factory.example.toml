@@ -22,8 +22,9 @@ stall_hours = 48
 
 [bus]
 max_chars = 4000                # long details go in a file; send the path
-nudge_after_s = 120
+nudge_after_s = 120             # set to 5 when running 'factory watch --loop' for fast delivery
 nudge_cooldown_s = 600
+new_mail_cooldown_s = 15        # shorter cooldown for brand-new mail once prior nudged mail was read
 stuck_alert_s = 3600
 extra_names = []                # mailboxes that are not threads; 'bus send' refuses other unknown names
 # Routine script lines to the Router that wait for 'factory sweep': no nudge, no alert. Off when unset.
@@ -36,6 +37,10 @@ run_idle_s = 1200               # a run window unchanged this long, with no last
 notify = true                   # macOS notification on blocked panes and finished runs
 router_unreached_minutes = 0    # nothing can be typed to the Router for this long: tell these threads, hourly. 0 = off
 router_unreached_tell = []      # example: ["planner"]
+# loop_poll_s = 1               # 'factory watch --loop': check .bus_wake every N s
+# loop_full_s = 120             # 'factory watch --loop': full pass (blockers, runs, disk) every N s
+# loop_busy_retry_s = 5         # 'factory watch --loop': re-check busy panes with waiting mail
+# loop_blocked_retry_s = 30     # 'factory watch --loop': re-check dialog/limit/scrolled panes
 
 [disk]
 path = "/"

@@ -31,11 +31,18 @@ Cron runs with a bare PATH. Give the full path to `factory`, and make sure
 the log after the first run: a cron line that never ran looks the same as one
 that found nothing.
 
+For event-driven delivery (seconds instead of minutes), set
+`bus.nudge_after_s = 5` in `factory.toml` and run `factory watch --loop` under
+`launchd` or `systemd` instead of (or alongside) the 2-minute cron entry: it
+wakes when `bus send` or `board post` touches `.bus_wake`, runs a fast
+mail/board pass, and runs the full pass every `watch.loop_full_s` (default
+120 s). Both modes share `watch.lock`, so they never race on `watch_state.json`.
+
 ## The watcher (`factory watch`)
 
 | Sees | Does |
 | --- | --- |
-| Unread mail older than 2 min, pane idle | Types one notice line, at most once per 10 min per thread. [factory-bus](../factory-bus/SKILL.md#delivery) says when it holds the mail itself |
+| Unread mail older than `bus.nudge_after_s`, pane idle | Types one notice line: at most once per `bus.nudge_cooldown_s` while nudged mail stays unread, or `bus.new_mail_cooldown_s` (default 15 s) for brand-new mail after prior mail was read. [factory-bus](../factory-bus/SKILL.md#delivery) says when it holds the mail itself |
 | Unread mail, pane seen scrolled back for 30 min with no terminal on it touched in that time | Returns the pane to the live view, then the notice line. While someone is reading, it only logs the refusal |
 | Unread mail stuck for an hour | Bus alert to the Router. If it is the Router's own mail, a notification to the owner |
 | Pane on a permission menu or dialog for 3 min | Tier-1 row on the owner's view and one Router alert naming the pane and the kind of dialog; the alert repeats while it stays open, at the gaps in [`watch.dialog_realert_s`](../../docs/reference/config.md), and the row closes when the pane clears |

@@ -1,11 +1,13 @@
-"""The watcher: one cron job, every 2 minutes, no model tokens.
+"""The watcher: cron every 2 minutes, or event-driven with --loop, no model tokens.
 
 Each pass:
   1. Mail: a thread with unread bus mail older than nudge_after_s and an idle
      pane gets one line typed in: a fixed one, or, for a thread that
      bus.inline_mail names, its short messages themselves (factory/inline.py),
-     marked read once the pane has taken the line. At most one nudge per thread
-     per nudge_cooldown_s. Mail stuck longer than
+     marked read once the pane has taken the line. Ignored unread mail keeps
+     the nudge_cooldown_s ceiling; brand-new mail arriving after every
+     previously nudged message was read uses bus.new_mail_cooldown_s instead.
+     Mail stuck longer than
      stuck_alert_s gets a bus alert to the Router; the Router's own stuck mail
      goes to the owner as a notification. A Router that nothing can be typed to
      for router_unreached_minutes is also told to the threads in
@@ -34,23 +36,31 @@ Each pass:
      recovers. A full disk can corrupt the tracker database, so an hourly scan
      is too slow to catch it.
 
-  factory watch [--dry-run]
+  factory watch [--dry-run] [--loop]
 
 Cron:  */2 * * * * FACTORY_HOME=... /path/to/factory watch >> <home>/watch.log 2>&1
+Loop:  FACTORY_HOME=... /path/to/factory watch --loop >> <home>/watch.log 2>&1
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import hashlib
 import json
 import re
 import shlex
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
 import time
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 from . import board, bus, inline, panes, tracker
 from . import config as cfgmod
@@ -120,6 +130,25 @@ class Watcher:
         self._pending_mail: list[tuple[str, str]] = []
         self._scrolls: set[str] = set()   # scrolls still open in this pass; a timer outside it is stale
         self._working: set[str] = set()   # owners of runs still working this pass
+        self._due_s: float | None = None
+        self._retry_busy = False
+        self._retry_blocked = False
+
+    def _record_due(self, wait_s: float) -> None:
+        if wait_s > 0:
+            self._due_s = wait_s if self._due_s is None else min(self._due_s, wait_s)
+
+    def next_delay_s(self) -> float | None:
+        """Earliest seconds until a fast re-check makes sense (for --loop), or None when idle."""
+        w = self.cfg["watch"]
+        waits: list[float] = []
+        if self._due_s is not None:
+            waits.append(max(0.5, self._due_s))
+        if self._retry_busy:
+            waits.append(max(0.5, float(w["loop_busy_retry_s"])))
+        if self._retry_blocked:
+            waits.append(max(1.0, float(w["loop_blocked_retry_s"])))
+        return min(waits) if waits else None
 
     def pane(self, window: str) -> str | None:
         if window not in self._panes:
@@ -189,6 +218,7 @@ class Watcher:
         for g in unread:
             name, age = g["recipient"], now - parse_ts(g["oldest_utc"]).timestamp()
             if age < b["nudge_after_s"]:
+                self._record_due(b["nudge_after_s"] - age)
                 continue
             t = by_name.get(name)
             reason, reached = None, False   # reached: something can be typed into its pane
@@ -196,15 +226,28 @@ class Watcher:
                 reason = "no thread of that name in threads.tsv"
             elif live is None or t.window not in live:
                 reason = "its window is missing"
+                if live is not None:
+                    self._retry_blocked = True
             else:
                 st = panes.state(self.pane(t.window))
                 if st == "idle":
                     reason, reached = "it gets the notices but has not read them", True
-                    if now - self.state.get(f"nudge:{name}", 0) >= b["nudge_cooldown_s"]:
+                    last_nudge = self.state.get(f"nudge:{name}", 0)
+                    nudged_max = self.state.get(f"nudged_max:{name}")
+                    # Brand-new mail after every previously nudged message was read uses the short cooldown;
+                    # still-unread mail keeps the full nudge_cooldown_s anti-spam ceiling.
+                    cooldown = (
+                        b["new_mail_cooldown_s"]
+                        if nudged_max is not None and g["oldest_id"] > nudged_max
+                        else b["nudge_cooldown_s"]
+                    )
+                    elapsed = now - last_nudge
+                    if elapsed >= cooldown:
                         target, (line, whole, newest) = f"{self.cfg.session}:{t.window}", self.mail_line(name)
                         refused = None if self.dry else self.nudge(target, line, self.cfg["watch"]["leave_scroll_after_s"])
                         if refused:
                             reason, reached = refused, False
+                            self._retry_blocked = True
                             self.say(f"NUDGE-REFUSED {name}: {reason}")
                         else:
                             self.state[f"nudge:{name}"] = now
@@ -213,10 +256,21 @@ class Watcher:
                                 self.state[f"shown:{name}"] = newest
                                 if whole:
                                     bus.mark_read(self.cfg.db, whole)
+                            self.state[f"nudged_max:{name}"] = newest if (seen and newest) else g["newest_id"]
+                            if seen and whole and newest < g["newest_id"]:
+                                rem = next((x for x in bus.waiting(self.cfg) if x["recipient"] == name), None)
+                                if rem and rem["oldest_id"] > newest:
+                                    self._record_due(b["new_mail_cooldown_s"])
                             self.say(f"NUDGE {name} unread={g['unread']}" + (f" delivered={len(whole) if seen else 0}" if whole else "")
                                      + ("" if seen or not newest else " NOT-SEEN"))
+                    else:
+                        self._record_due(cooldown - elapsed)
                 else:
                     reason = f"its pane is {st}"
+                    if st == "busy":
+                        self._retry_busy = True
+                    else:
+                        self._retry_blocked = True
             if name == router:
                 self.router_unreached(reached, g["unread"], reason, now - age)
             if age < b["stuck_alert_s"]:
@@ -457,16 +511,26 @@ class Watcher:
         for t in threads:
             n = free.get(t.name)
             # mail goes first, and a window holding a live lease under any alias gets no second task
-            if (not n or t.window in unread_windows or t.window in busy_windows
-                    or t.window in nudged_windows or live is None or t.window not in live):
+            if not n or t.window in unread_windows or t.window in busy_windows or t.window in nudged_windows or live is None:
                 continue
-            if panes.state(self.pane(t.window)) != "idle":
+            if t.window not in live:
+                self._retry_blocked = True
                 continue
-            if now - self.state.get(f"board:{t.name}", 0) < self.cfg["bus"]["nudge_cooldown_s"]:
+            st = panes.state(self.pane(t.window))
+            if st != "idle":
+                if st == "busy":
+                    self._retry_busy = True
+                else:
+                    self._retry_blocked = True
+                continue
+            elapsed = now - self.state.get(f"board:{t.name}", 0)
+            if elapsed < self.cfg["bus"]["nudge_cooldown_s"]:
+                self._record_due(self.cfg["bus"]["nudge_cooldown_s"] - elapsed)
                 continue
             if not self.dry:
                 refused = self.nudge(f"{self.cfg.session}:{t.window}", board_line(t.name, n))
                 if refused:
+                    self._retry_blocked = True
                     self.say(f"BOARD-REFUSED {t.name}: {refused}")
                     continue
             self.state[f"board:{t.name}"] = now
@@ -504,24 +568,38 @@ class Watcher:
                     self.say(f"no bus message to {recipient} ({e})")
         self._pending_mail.clear()
 
-    def run(self) -> list[str]:
+    def _live_run_owners(self, live, threads) -> set[str]:
+        root = self.cfg.path("runs")
+        if live is None or not root.exists():
+            return set()
+        owners: set[str] = set()
+        for d in root.iterdir():
+            if (d / "started").exists() and not (d / "last.md").exists() and f"run-{d.name}" in live:
+                owners.add(self.run_owner(d, threads))
+        return owners
+
+    def run(self, full: bool = True) -> list[str]:
         threads = load_threads(self.cfg.threads_file)
         live = self.windows()
         live = set(live) if live is not None else None
-        con = tracker.connect(self.cfg.db)
-        con.executescript(bus.SCHEMA)
-        with con:
-            self.blockers(con, threads, live)
-            self.runs(con, live, threads)
-        con.close()
-        self.flush_mail()
+        if full:
+            con = tracker.connect(self.cfg.db)
+            con.executescript(bus.SCHEMA)
+            with con:
+                self.blockers(con, threads, live)
+                self.runs(con, live, threads)
+            con.close()
+            self.flush_mail()
+        else:
+            self._working = self._live_run_owners(live, threads)
         self.mail(threads, live)
         self.flush_mail()
         try:
             self.board(threads, live)
         except (sqlite3.Error, board.BoardError, bus.BusError) as e:   # the board must not stop the pass
             self.say(f"BOARD-ERROR {type(e).__name__}: {str(e)[:160]}")
-        self.disk()
+        if full:
+            self.disk()
         if not self.dry:
             tmp = self.state_path.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.state, sort_keys=True))
@@ -534,12 +612,130 @@ def fmt_s_ep(epoch: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
 
 
+@contextlib.contextmanager
+def _watch_lock(cfg, blocking: bool = False):
+    """Serialize watcher passes so cron and --loop never race on watch_state.json or double-nudge."""
+    if fcntl is None:
+        yield True
+        return
+    lock_path = cfg.path("watch.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "a+", encoding="utf-8") as fh:
+        flags = fcntl.LOCK_EX if blocking else (fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(fh.fileno(), flags)
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _wake_token(path) -> tuple[int, str] | None:
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, path.read_text(encoding="utf-8", errors="replace")[:64])
+    except OSError:
+        return None
+
+
+def watch_loop(cfg, *, dry_run: bool = False, runner=None, clock=time.monotonic, sleep_fn=time.sleep,
+               max_passes: int | None = None, on_lines=None) -> int:
+    """Event-driven watcher loop: fast mail/board passes on .bus_wake, full passes every watch.loop_full_s."""
+    wcfg = cfg["watch"]
+    poll_s = max(0.05, float(wcfg["loop_poll_s"]))
+    full_s = max(1.0, float(wcfg["loop_full_s"]))
+    wake = bus.wake_path(cfg.db)
+    stop = False
+
+    def _stop(*_a):
+        nonlocal stop
+        stop = True
+
+    prev_term = None
+    if max_passes is None:
+        try:
+            prev_term = signal.signal(signal.SIGTERM, _stop)
+        except ValueError:
+            prev_term = None
+
+    def emit(lines: list[str]) -> None:
+        if on_lines is not None:
+            on_lines(lines)
+        else:
+            for line in lines:
+                print(line, flush=True)
+
+    def run_pass(full: bool) -> float | None:
+        if runner is not None:
+            lines, delay = runner(full)
+            emit(lines)
+            return delay
+        if dry_run:
+            w = Watcher(cfg, dry_run=True)
+            emit(w.run(full=full))
+            return w.next_delay_s()
+        with _watch_lock(cfg, blocking=True) as got:
+            if not got:
+                return poll_s
+            w = Watcher(cfg, dry_run=False)
+            emit(w.run(full=full))
+            return w.next_delay_s()
+
+    passes = 0
+    last_wake = _wake_token(wake)
+    last_full: float | None = None
+    retry_at: float | None = None
+    try:
+        while not stop and (max_passes is None or passes < max_passes):
+            now = clock()
+            token = _wake_token(wake)
+            woke = token != last_wake
+            need_full = last_full is None or (now - last_full >= full_s)
+            retry_due = retry_at is not None and now >= retry_at
+            if need_full or woke or retry_due:
+                last_wake = token
+                try:
+                    delay = run_pass(full=need_full)
+                except Exception as e:
+                    emit([f"{fmt_s_ep(time.time())} WATCH-ERROR {type(e).__name__}: {str(e)[:160]}"])
+                    delay = float(wcfg["loop_blocked_retry_s"])
+                passes += 1
+                after = clock()
+                if need_full:
+                    last_full = after
+                retry_at = (after + delay) if delay is not None else None
+                continue
+            until_full = max(0.0, full_s - (now - last_full))
+            until_retry = max(0.0, retry_at - now) if retry_at is not None else until_full
+            sleep_fn(min(poll_s, until_full, until_retry))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if prev_term is not None:
+            signal.signal(signal.SIGTERM, prev_term)
+    return 0
+
+
 def main(argv=None, cfg=None) -> int:
     cfg = cfg or cfgmod.load()
     p = argparse.ArgumentParser(prog="factory watch", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--loop", action="store_true",
+                   help="stay running: watch .bus_wake for fast mail/board passes, plus a full pass every watch.loop_full_s")
     a = p.parse_args(argv)
     cfg.home.mkdir(parents=True, exist_ok=True)
-    for line in Watcher(cfg, dry_run=a.dry_run).run():
-        print(line, flush=True)
+    if a.loop:
+        return watch_loop(cfg, dry_run=a.dry_run)
+    if a.dry_run:
+        for line in Watcher(cfg, dry_run=True).run():
+            print(line, flush=True)
+        return 0
+    with _watch_lock(cfg, blocking=False) as got:
+        if not got:
+            return 0
+        for line in Watcher(cfg, dry_run=False).run():
+            print(line, flush=True)
     return 0

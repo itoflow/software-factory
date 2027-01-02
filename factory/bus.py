@@ -23,6 +23,8 @@ import datetime as dt
 import os
 import sqlite3
 import sys
+import time
+from pathlib import Path
 
 from . import config as cfgmod
 from . import tracker
@@ -72,16 +74,32 @@ def post(con, to: str, text: str, sender: str | None, row: str | None = None,
     return int(cur.lastrowid)
 
 
+def wake_path(db_path) -> Path:
+    return Path(db_path).with_name(".bus_wake")
+
+
+def touch_wake(db_path) -> None:
+    """Signal an event-driven watcher that new mail arrived. Best-effort; never blocks send()."""
+    if not db_path or str(db_path) == ":memory:":
+        return
+    try:
+        wake_path(db_path).write_text(f"{time.time_ns()}\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
 def send(db_path, to: str, text: str, sender: str | None, row: str | None = None,
          max_chars: int = 4000, at: dt.datetime | None = None) -> int:
     con = connect(db_path)
     try:
         with con:
-            return post(con, to, text, sender, row, max_chars, at)
+            msg_id = post(con, to, text, sender, row, max_chars, at)
     except tracker.TrackerError as e:
         raise BusError(f"not sent: {e.message}", e.code) from None
     finally:
         con.close()
+    touch_wake(db_path)
+    return msg_id
 
 
 def send_area(db_path, area: str, members: dict[str, list[str]], text: str, sender: str | None,
@@ -117,9 +135,11 @@ def inbox(db_path, name: str, peek: bool = False) -> list[dict]:
         if rows and not peek:
             _mark(con, [r["id"] for r in rows])
         con.execute("COMMIT")
-        return rows
     finally:
         con.close()
+    if rows and not peek:
+        touch_wake(db_path)
+    return rows
 
 
 def mark_read(db_path, ids: list[int]) -> None:
@@ -137,7 +157,8 @@ def unread_by_recipient(db_path, skip=()) -> list[dict]:
     con = connect(db_path)
     try:
         return [dict(r) for r in con.execute(
-            "SELECT recipient, COUNT(*) AS unread, MIN(at_utc) AS oldest_utc FROM messages "
+            "SELECT recipient, COUNT(*) AS unread, MIN(at_utc) AS oldest_utc, "
+            "MIN(id) AS oldest_id, MAX(id) AS newest_id FROM messages "
             f"WHERE read_at IS NULL AND id NOT IN ({','.join('?' * len(skip))}) GROUP BY recipient ORDER BY oldest_utc", tuple(skip))]
     finally:
         con.close()

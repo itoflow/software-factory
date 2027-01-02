@@ -188,3 +188,30 @@ def test_an_open_conversation_list_holds_the_pane_like_a_dialog():
 def test_the_list_is_seen_behind_a_border_or_another_hint(footer):
     screen = footer + "\n❯ \n"
     assert panes.state(screen) == "dialog" and panes.dialog(screen)[0] == "conversation list"
+
+
+@pytest.mark.parametrize("busy_line", [
+    "⣾ Thinking about the patch",
+    "⣽ Running check",
+    "● Running (pytest -q)",
+    "│ ● Running (read_file)",
+    "  press ↑ to edit queued messages",
+    "  press ↑ to edit queued messages      auto · model · high",
+    "  Queued message (alt+m to send immediately)",
+    "▸ [factory bus, not the owner] Agent mail with a longer queued summary line (alt+m to send immediately)",
+])
+def test_eight_dot_spinner_running_tool_and_queued_footer_are_busy_even_over_empty_prompt(busy_line):
+    screen = f"{busy_line}\n╭──────────────╮\n│ >            │\n╰──────────────╯\n  esc to cancel · shift+tab\n"
+    assert panes.state(screen) == "busy"
+
+
+@pytest.mark.parametrize("prose", [
+    '● Explaining the footer "press ↑ to edit queued messages" in prose.',
+    '● Mentioning "(alt+m to send immediately)" inside a sentence.',
+    '▸ Use the "urgent" shortcut (alt+m to send immediately)',
+    '● The spinner uses Braille glyph ⣾ when busy.',
+    '● The note says ● Running (check) mid-sentence.',
+])
+def test_prose_quoting_busy_phrases_or_eight_dot_glyph_stays_idle(prose):
+    screen = f"{prose}\n❯ \n"
+    assert panes.state(screen) == "idle"
